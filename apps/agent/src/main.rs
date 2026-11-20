@@ -118,6 +118,9 @@ fn print_banner(is_mock: bool, backend_target: &str) {
 fn main() -> io::Result<()> {
     let args: Vec<String> = env::args().collect();
     let mut is_mock = false;
+    let mut use_dabao = false;
+    let mut use_existing = false;
+    let mut custom_key_file: Option<std::path::PathBuf> = None;
     let mut signer_target = "127.0.0.1:44555".to_string();
     let mut pipe_name = r"\\.\pipe\humbled-ssh-agent".to_string();
     let mut tcp_addr: Option<String> = None;
@@ -127,6 +130,21 @@ fn main() -> io::Result<()> {
     while i < args.len() {
         match args[i].as_str() {
             "--mock" => is_mock = true,
+            "--dabao" | "--static" => {
+                is_mock = true;
+                use_dabao = true;
+            }
+            "--existing" => {
+                is_mock = true;
+                use_existing = true;
+            }
+            "--key-file" | "-k" => {
+                if i + 1 < args.len() {
+                    is_mock = true;
+                    custom_key_file = Some(std::path::PathBuf::from(&args[i + 1]));
+                    i += 1;
+                }
+            }
             "--signer" | "-s" => {
                 if i + 1 < args.len() {
                     signer_target = args[i + 1].clone();
@@ -156,6 +174,11 @@ fn main() -> io::Result<()> {
                 println!("Options:");
                 println!("  --mock               Run in mock mode with internal ephemeral key");
                 println!(
+                    "  --dabao, --static    Run in mock mode with hardcoded Dabao static test key"
+                );
+                println!("  --existing           Run in mock mode with existing user key (~/.ssh/id_ed25519)");
+                println!("  --key-file, -k <P>   Run in mock mode loading key from specified file");
+                println!(
                     "  --signer, -s <ADDR>  Address of hosted signer (default: 127.0.0.1:44555)"
                 );
                 println!("  --pipe, -p <NAME>    Named pipe name (default: \\\\.\\pipe\\humbled-ssh-agent)");
@@ -174,18 +197,81 @@ fn main() -> io::Result<()> {
     print_banner(is_mock, &signer_target);
 
     let backend: Arc<dyn AgentBackend> = if is_mock {
-        println!(
-            "[INFO] Initializing MockBackend with comment '{}'...",
-            comment
-        );
-        let mock = Arc::new(MockBackend::new(&comment));
-        if let Ok(ids) = mock.get_identities() {
-            for (wire_pub, comm) in ids {
-                let fp = calculate_fingerprint(&wire_pub);
-                println!("[INFO] Mock identity loaded: {} ({})", fp, comm);
+        if use_dabao {
+            println!("[INFO] Initializing MockBackend with hardcoded Dabao static test key...");
+            let mock = Arc::new(MockBackend::dabao_static());
+            if let Ok(ids) = mock.get_identities() {
+                for (wire_pub, comm) in ids {
+                    let fp = calculate_fingerprint(&wire_pub);
+                    println!("[INFO] Dabao static identity loaded: {} ({})", fp, comm);
+                }
             }
+            mock
+        } else if use_existing {
+            let home =
+                env::var("USERPROFILE").unwrap_or_else(|_| env::var("HOME").unwrap_or_default());
+            let default_path = std::path::PathBuf::from(home)
+                .join(".ssh")
+                .join("id_ed25519");
+            println!(
+                "[INFO] Loading existing key from {} for MockBackend...",
+                default_path.display()
+            );
+            match MockBackend::from_openssh_key_file(&default_path) {
+                Ok(mock) => {
+                    let arc_mock = Arc::new(mock);
+                    if let Ok(ids) = arc_mock.get_identities() {
+                        for (wire_pub, comm) in ids {
+                            let fp = calculate_fingerprint(&wire_pub);
+                            println!("[INFO] Existing identity loaded: {} ({})", fp, comm);
+                        }
+                    }
+                    arc_mock
+                }
+                Err(e) => {
+                    eprintln!(
+                        "[ERROR] Could not load existing key: {e}. Falling back to ephemeral key."
+                    );
+                    Arc::new(MockBackend::new(&comment))
+                }
+            }
+        } else if let Some(ref path) = custom_key_file {
+            println!(
+                "[INFO] Loading key from {} for MockBackend...",
+                path.display()
+            );
+            match MockBackend::from_openssh_key_file(path) {
+                Ok(mock) => {
+                    let arc_mock = Arc::new(mock);
+                    if let Ok(ids) = arc_mock.get_identities() {
+                        for (wire_pub, comm) in ids {
+                            let fp = calculate_fingerprint(&wire_pub);
+                            println!("[INFO] Key file identity loaded: {} ({})", fp, comm);
+                        }
+                    }
+                    arc_mock
+                }
+                Err(e) => {
+                    eprintln!(
+                        "[ERROR] Could not load key file: {e}. Falling back to ephemeral key."
+                    );
+                    Arc::new(MockBackend::new(&comment))
+                }
+            }
+        } else {
+            println!(
+                "[INFO] Initializing MockBackend with comment '{}'...",
+                comment
+            );
+            let mock = Arc::new(MockBackend::new(&comment));
+            if let Ok(ids) = mock.get_identities() {
+                for (wire_pub, comm) in ids {
+                    let fp = calculate_fingerprint(&wire_pub);
+                    println!("[INFO] Mock identity loaded: {} ({})", fp, comm);
+                }
+            }
+            mock
         }
-        mock
     } else {
         println!(
             "[INFO] Initializing HostedBackend pointing to tcp://{}...",

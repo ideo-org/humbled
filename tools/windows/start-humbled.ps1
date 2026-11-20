@@ -4,6 +4,9 @@
 #>
 
 param(
+    [switch]$Dabao,
+    [switch]$Existing,
+    [string]$KeyFile = "",
     [string]$Comment = "humbled-hosted@xous",
     [string]$PipeName = "\\.\pipe\humbled-ssh-agent",
     [int]$SignerPort = 44555
@@ -26,7 +29,22 @@ Write-Host "Your laptop can ask. The chip decides." -ForegroundColor Yellow
 Write-Host "================================================================================" -ForegroundColor Cyan
 Write-Host "Starting Humbled Hosted Signer Service on 127.0.0.1:$SignerPort..." -ForegroundColor Yellow
 
-$signerProc = Start-Process -FilePath $signerBin -ArgumentList "--listen", "127.0.0.1:$SignerPort", "--comment", $Comment -NoNewWindow -PassThru
+$signerArgs = @("--listen", "127.0.0.1:$SignerPort")
+if ($Dabao) {
+    $signerArgs += "--dabao"
+    Write-Host "Mode: HARDCODED DABAO STATIC KEY (constant seed for testing)" -ForegroundColor Green
+} elseif ($Existing) {
+    $signerArgs += "--existing"
+    Write-Host "Mode: EXISTING USER KEY (~/.ssh/id_ed25519)" -ForegroundColor Green
+} elseif ($KeyFile -ne "") {
+    $signerArgs += @("--key-file", $KeyFile)
+    Write-Host "Mode: CUSTOM KEY FILE ($KeyFile)" -ForegroundColor Green
+} else {
+    $signerArgs += @("--comment", $Comment)
+    Write-Host "Mode: EPHEMERAL IDENTITY ($Comment)" -ForegroundColor Green
+}
+
+$signerProc = Start-Process -FilePath $signerBin -ArgumentList $signerArgs -NoNewWindow -PassThru
 Start-Sleep -Milliseconds 800
 
 Write-Host "Starting Humbled SSH-Agent Adapter on $PipeName..." -ForegroundColor Yellow

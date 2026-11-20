@@ -500,6 +500,101 @@ pub fn make_authorized_keys_line(wire_blob: &[u8], comment: &str) -> String {
     format!("{} {} {}", SSH_KEY_TYPE, b64, comment)
 }
 
+pub const DABAO_STATIC_SEED: [u8; 32] = *b"humbled-dabao-chip-static-seed26";
+
+/// Parses an unencrypted OpenSSH Ed25519 private key ("-----BEGIN OPENSSH PRIVATE KEY-----")
+/// and extracts the 32-byte private seed and optional comment.
+pub fn parse_openssh_ed25519_private_key(pem: &str) -> Result<([u8; 32], String), ProtocolError> {
+    let mut b64_lines = String::new();
+    let mut in_block = false;
+    for line in pem.lines() {
+        let trimmed = line.trim();
+        if trimmed.starts_with("-----BEGIN OPENSSH PRIVATE KEY-----") {
+            in_block = true;
+            continue;
+        }
+        if trimmed.starts_with("-----END OPENSSH PRIVATE KEY-----") {
+            break;
+        }
+        if in_block {
+            b64_lines.push_str(trimmed);
+        }
+    }
+
+    if !in_block {
+        return Err(ProtocolError::Serialization(
+            "Not an OpenSSH private key PEM block".into(),
+        ));
+    }
+
+    let raw = base64_decode(&b64_lines).map_err(ProtocolError::Serialization)?;
+    if raw.len() < 15 || !raw.starts_with(b"openssh-key-v1\0") {
+        return Err(ProtocolError::Serialization(
+            "Invalid openssh-key-v1 magic header".into(),
+        ));
+    }
+
+    let needle = b"ssh-ed25519";
+    let first_idx = raw
+        .windows(needle.len())
+        .position(|w| w == needle)
+        .ok_or_else(|| ProtocolError::Serialization("Key algorithm is not ssh-ed25519".into()))?;
+
+    let second_idx = raw[first_idx + needle.len()..]
+        .windows(needle.len())
+        .position(|w| w == needle)
+        .map(|idx| first_idx + needle.len() + idx)
+        .ok_or_else(|| {
+            ProtocolError::Serialization("Missing private key section in OpenSSH key".into())
+        })?;
+
+    let pos = second_idx + needle.len();
+    if raw.len() < pos + 4 {
+        return Err(ProtocolError::Serialization("Truncated key blob".into()));
+    }
+
+    let pub_len = u32::from_be_bytes([raw[pos], raw[pos + 1], raw[pos + 2], raw[pos + 3]]) as usize;
+    let pos = pos + 4 + pub_len;
+    if raw.len() < pos + 4 {
+        return Err(ProtocolError::Serialization(
+            "Truncated private key blob".into(),
+        ));
+    }
+
+    let priv_len =
+        u32::from_be_bytes([raw[pos], raw[pos + 1], raw[pos + 2], raw[pos + 3]]) as usize;
+    let pos = pos + 4;
+    if raw.len() < pos + priv_len || priv_len < 32 {
+        return Err(ProtocolError::Serialization(
+            "Truncated private seed bytes".into(),
+        ));
+    }
+
+    let mut seed = [0u8; 32];
+    seed.copy_from_slice(&raw[pos..pos + 32]);
+
+    let pos_comment = pos + priv_len;
+    let comment = if raw.len() >= pos_comment + 4 {
+        let comment_len = u32::from_be_bytes([
+            raw[pos_comment],
+            raw[pos_comment + 1],
+            raw[pos_comment + 2],
+            raw[pos_comment + 3],
+        ]) as usize;
+        if raw.len() >= pos_comment + 4 + comment_len {
+            let s = String::from_utf8_lossy(&raw[pos_comment + 4..pos_comment + 4 + comment_len]);
+            s.trim_matches(|c: char| c.is_control() || c.is_whitespace())
+                .to_string()
+        } else {
+            "humbled-imported@xous".to_string()
+        }
+    } else {
+        "humbled-imported@xous".to_string()
+    };
+
+    Ok((seed, comment))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -582,5 +677,46 @@ mod tests {
         let auth_line = make_authorized_keys_line(&wire, "test@host");
         assert!(auth_line.starts_with("ssh-ed25519 "));
         assert!(auth_line.ends_with(" test@host"));
+    }
+
+    #[test]
+    fn test_parse_openssh_key() {
+        let test_pem = "-----BEGIN OPENSSH PRIVATE KEY-----\n\
+b3BlbnNzaC1rZXktdjEAAAAABG5vbmUAAAAEbm9uZQAAAAAAAAABAAAAMwAAAAtzc2gtZW\n\
+QyNTUxOQAAACByRYRoPD9dt4Dke2UXdSSi1jpCh/8atUWcTY16GUX7hgAAAKDVLz0o1S89\n\
+KAAAAAtzc2gtZWQyNTUxOQAAACByRYRoPD9dt4Dke2UXdSSi1jpCh/8atUWcTY16GUX7hg\n\
+AAAEBVwo0Z2ip3Kq4j3b0MEHI8RyGjznA+gOk76xNXhmLaEXJFhGg8P123gOR7ZRd1JKLW\n\
+OkKH/xq1RZxNjXoZRfuGAAAAHGh1bWJsZWQtdGVzdC1lZDI1NTE5QGZpeHR1cmUB\n\
+-----END OPENSSH PRIVATE KEY-----";
+
+        let (seed, comment) = parse_openssh_ed25519_private_key(test_pem).unwrap();
+        assert_eq!(seed.len(), 32);
+        assert_eq!(comment, "humbled-test-ed25519@fixture");
+    }
+
+    #[test]
+    fn test_parse_openssh_rsa_rejected() {
+        let rsa_pem = "-----BEGIN OPENSSH PRIVATE KEY-----\n\
+b3BlbnNzaC1rZXktdjEAAAAABG5vbmUAAAAEbm9uZQAAAAAAAAABAAABFwAAAAdzc2gtcn\n\
+NhAAAAAwEAAQAAAQEA1XN6eq/P9+lZExiF+zlshrIO4PiOM+e3Y9H9V7sVeaXvlQnt1qqs\n\
+VswyZutO55Cd1knfI9z7MzlmxSRs56FehhVCMOt3Smxjyxk4x/PlTZ5EXCgZsYye4CZ1C8\n\
+yZ5tQVKKvsEBwGP2Kx3nit5C+HcWqzDhublBGojFSddeJ+ofvE3G8oQFCPBV1VRVe2sCdB\n\
+LUA3imanmsvXcbyFk42lje5Z/XaehVApTZTG4H3bIs6FP4IHHolI5Z0cVSUEe+XU8IpPcP\n\
+NqBn2/N8E9SdACRDZ92eoZZAiP6lNNGjXzl8rJRRylR85ghcyKNxcxZ/N6Czlj1TgnF0C9\n\
+uv7N6zH1TwAAA9AWJIPFFiSDxQAAAAdzc2gtcnNhAAABAQDVc3p6r8/36VkTGIX7OWyGsg\n\
+7g+I4z57dj0f1XuxV5pe+VCe3WqqxWzDJm607nkJ3WSd8j3PszOWbFJGznoV6GFUIw63dK\n\
+bGPLGTjH8+VNnkRcKBmxjJ7gJnULzJnm1BUoq+wQHAY/YrHeeK3kL4dxarMOG5uUEaiMVJ\n\
+114n6h+8TcbyhAUI8FXVVFV7awJ0EtQDeKZqeay9dxvIWTjaWN7ln9dp6FUClNlMbgfdsi\n\
+zoU/ggceiUjlnRxVJQR75dTwik9w82oGfb83wT1J0AJENn3Z6hlkCI/qU00aNfOXyslFHK\n\
+VHzmCFzIo3FzFn83oLOWPVOCcXQL26/s3rMfVPAAAAAwEAAQAAAQEAnVcbQJaacX8z5syb\n\
+7pzcr8lPCGyPvhkfaNhgrCu+38X+fdks1aFHmk+5E35+0lkaz9vyPShmjtLQO5/nGzMrTy\n\
+Eagp7/dv/A6/Qyk8noDDgO4fO5RNSIRGh0vPbbt3g8BJf+Ub2mqVCiFoDUhbC3YVYqmMqm\n\
+-----END OPENSSH PRIVATE KEY-----";
+
+        let result = parse_openssh_ed25519_private_key(rsa_pem);
+        assert!(matches!(
+            result,
+            Err(ProtocolError::Serialization(msg)) if msg.contains("not ssh-ed25519")
+        ));
     }
 }
