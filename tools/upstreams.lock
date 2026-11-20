@@ -1,0 +1,17 @@
+# Pinned Upstream Repositories and Commits for Humbled PoC
+# Generated during Phase 0 & Phase 1 Environment Discovery
+
+[upstream.bio-sim]
+repository = "https://github.com/baochip/bio-sim.git"
+commit = "7e9c9615e1c900c7ddae1c4645a87078b217abc3"
+container_image = "ghcr.io/baochip/bio-sim:latest"
+license = "Apache-2.0"
+role = "BIO simulation and APB/GPIO smoke/blink verification"
+
+[upstream.xous-core]
+repository = "https://github.com/betrusted-io/xous-core.git"
+commit = "31fbe2306db5bc2df737b12369e350f1a1eec58b"
+kernel_version = "0.9.38"
+xous_version = "0.9.71"
+license = "Apache-2.0 / MIT"
+role = "Xous microkernel, hosted environment, IPC message contract"

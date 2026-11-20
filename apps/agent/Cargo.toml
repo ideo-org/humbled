@@ -1,0 +1,19 @@
+[package]
+name = "humbled-agent"
+version.workspace = true
+edition.workspace = true
+authors.workspace = true
+license.workspace = true
+
+[dependencies]
+humbled-protocol = { path = "../../crates/protocol" }
+humbled-xous-bridge = { path = "../../integration/xous" }
+ed25519-dalek = { workspace = true }
+rand = { workspace = true }
+rand_core = { workspace = true }
+serde = { workspace = true }
+serde_json = { workspace = true }
+thiserror = { workspace = true }
+
+[dev-dependencies]
+humbled-test-support = { path = "../../crates/test-support" }

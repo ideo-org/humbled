@@ -1,0 +1,140 @@
+<#
+.SYNOPSIS
+    Humbled Phase 5 - End-to-End SSH Authentication Verification Script
+    Executes real SSH logins with Windows OpenSSH client against live SSH test server:
+    - Test 1: Successful login with key generated and held inside hosted signer
+    - Test 2: Negative test - Signer stopped (must fail, no password fallback)
+    - Test 3: Negative test - Wrong key in authorized_keys (must fail, no password fallback)
+#>
+
+$ErrorActionPreference = "Continue"
+
+Write-Host "================================================================================" -ForegroundColor Cyan
+Write-Host "         Humbled Phase 5 - End-to-End SSH Authentication Verification          " -ForegroundColor Cyan
+Write-Host "================================================================================" -ForegroundColor Cyan
+
+$env:PATH = "N:\Apps\scoop\shims;N:\Apps\scoop\apps\mingw\current\bin;C:\Users\hiro\.cargo\bin;" + $env:PATH
+
+$expDir = "N:\hack\humbled\.ai\experiments\ssh_e2e"
+New-Item -ItemType Directory -Force -Path $expDir | Out-Null
+
+$signerBin = "N:\hack\humbled\target\debug\humbled-signer.exe"
+$bridgeBin = "N:\hack\humbled\target\debug\humbled-xous-bridge.exe"
+$agentBin = "N:\hack\humbled\target\debug\humbled-agent.exe"
+$sshdScript = "N:\hack\humbled\tools\ssh\test_sshd.py"
+
+$signerPort = 44558
+$sshPort = 22226
+$pipeName = "\\.\pipe\humbled-ssh-e2e-suite"
+
+# Clean any leftover processes
+Get-Process -Name "humbled-signer", "humbled-agent" -ErrorAction SilentlyContinue | Stop-Process -Force
+
+# -----------------------------------------------------------------------------
+# TEST 1: Real SSH Authentication Success
+# -----------------------------------------------------------------------------
+Write-Host "`n[PHASE 5 - TEST 1] Starting Hosted Signer + SSH Agent Adapter..." -ForegroundColor Yellow
+$signerProc1 = Start-Process -FilePath $signerBin -ArgumentList "--listen", "127.0.0.1:$signerPort", "--comment", "e2e-user@humbled" -PassThru
+Start-Sleep -Milliseconds 700
+
+# Retrieve active public key authorized_keys entry
+$infoOut = & $bridgeBin --info --target 127.0.0.1:$signerPort 2>&1
+$authLine = ($infoOut | Select-String "ssh-ed25519 AAA").ToString().Trim()
+Set-Content -Path "$expDir\authorized_keys" -Value $authLine
+
+Write-Host "[PHASE 5 - TEST 1] Generated Ephemeral Public Key:"
+Write-Host "                   $authLine"
+
+# Start agent
+$agentProc = Start-Process -FilePath $agentBin -ArgumentList "--signer", "127.0.0.1:$signerPort", "--pipe", $pipeName -PassThru
+Start-Sleep -Milliseconds 700
+
+# Start test SSH server with matching authorized_keys
+Write-Host "[PHASE 5 - TEST 1] Launching test SSH server on port $sshPort..." -ForegroundColor Yellow
+$sshdProc = Start-Process -FilePath "uv" -ArgumentList "run", "--with", "asyncssh", "--with", "cryptography", "python", $sshdScript, "--port", "$sshPort", "--authorized-keys", "$expDir\authorized_keys" -PassThru
+Start-Sleep -Milliseconds 1500
+
+$env:SSH_AUTH_SOCK = $pipeName
+
+Write-Host "[PHASE 5 - TEST 1] Executing OpenSSH client authentication..." -ForegroundColor Yellow
+$sshSuccessOut = & "C:\Windows\System32\OpenSSH\ssh.exe" -p $sshPort -o StrictHostKeyChecking=no -o UserKnownHostsFile=NUL -o PasswordAuthentication=no -o PubkeyAuthentication=yes -o BatchMode=yes testuser@127.0.0.1 test 2>&1
+Write-Host "$sshSuccessOut"
+
+$test1Passed = ($sshSuccessOut -match "HUMBLED_SSH_AUTH_SUCCESS")
+if ($test1Passed) {
+    Write-Host "[PASS] TEST 1 SUCCEEDED: Real SSH authentication succeeded via hosted Xous signer!" -ForegroundColor Green
+} else {
+    Write-Host "[FAIL] TEST 1 FAILED: Could not authenticate via hosted signer!" -ForegroundColor Red
+}
+
+# -----------------------------------------------------------------------------
+# TEST 2: Signer Stopped Failure Test
+# -----------------------------------------------------------------------------
+Write-Host "`n[PHASE 5 - TEST 2] Stopping hosted signer service (Negative Test)..." -ForegroundColor Yellow
+Stop-Process -Id $signerProc1.Id -Force -ErrorAction SilentlyContinue
+Start-Sleep -Milliseconds 600
+
+Write-Host "[PHASE 5 - TEST 2] Attempting SSH authentication while signer is down..." -ForegroundColor Yellow
+$sshDownOut = & "C:\Windows\System32\OpenSSH\ssh.exe" -p $sshPort -o StrictHostKeyChecking=no -o UserKnownHostsFile=NUL -o PasswordAuthentication=no -o PubkeyAuthentication=yes -o BatchMode=yes -o ConnectTimeout=3 testuser@127.0.0.1 test 2>&1
+Write-Host "$sshDownOut"
+
+$test2Passed = ($sshDownOut -match "Permission denied") -and ($sshDownOut -notmatch "HUMBLED_SSH_AUTH_SUCCESS")
+if ($test2Passed) {
+    Write-Host "[PASS] TEST 2 SUCCEEDED: Authentication correctly rejected when signer is stopped (No password fallback)!" -ForegroundColor Green
+} else {
+    Write-Host "[FAIL] TEST 2 FAILED: Unexpected behavior when signer is stopped!" -ForegroundColor Red
+}
+
+# -----------------------------------------------------------------------------
+# TEST 3: Wrong Key Failure Test
+# -----------------------------------------------------------------------------
+Write-Host "`n[PHASE 5 - TEST 3] Restarting signer and configuring DIFFERENT valid key in authorized_keys (Negative Test)..." -ForegroundColor Yellow
+$signerProc2 = Start-Process -FilePath $signerBin -ArgumentList "--listen", "127.0.0.1:$signerPort", "--comment", "e2e-user@humbled" -PassThru
+Start-Sleep -Milliseconds 700
+
+# Generate a legitimate but different Ed25519 key to test wrong-key rejection
+$otherKeyPath = "$expDir\unauthorized_id_ed25519"
+if (Test-Path $otherKeyPath) { Remove-Item -Force "$otherKeyPath*" }
+& "C:\Windows\System32\OpenSSH\ssh-keygen.exe" -t ed25519 -f $otherKeyPath -N '""' -C "different-user@other" -q
+$differentAuthLine = (Get-Content "$otherKeyPath.pub").Trim()
+Set-Content -Path "$expDir\authorized_keys_wrong" -Value $differentAuthLine
+
+Write-Host "[PHASE 5 - TEST 3] Launching test SSH server configured with different authorized key..." -ForegroundColor Yellow
+$sshPort3 = 22227
+$sshdProc3 = Start-Process -FilePath "uv" -ArgumentList "run", "--with", "asyncssh", "--with", "cryptography", "python", $sshdScript, "--port", "$sshPort3", "--authorized-keys", "$expDir\authorized_keys_wrong" -PassThru
+Start-Sleep -Milliseconds 1500
+
+Write-Host "[PHASE 5 - TEST 3] Attempting SSH authentication with mismatched key..." -ForegroundColor Yellow
+$sshWrongKeyOut = & "C:\Windows\System32\OpenSSH\ssh.exe" -p $sshPort3 -o StrictHostKeyChecking=no -o UserKnownHostsFile=NUL -o PasswordAuthentication=no -o PubkeyAuthentication=yes -o BatchMode=yes -o ConnectTimeout=3 testuser@127.0.0.1 test 2>&1
+Write-Host "$sshWrongKeyOut"
+
+Stop-Process -Id $sshdProc3.Id -Force -ErrorAction SilentlyContinue
+
+$test3Passed = ($sshWrongKeyOut -match "Permission denied") -and ($sshWrongKeyOut -notmatch "HUMBLED_SSH_AUTH_SUCCESS")
+if ($test3Passed) {
+    Write-Host "[PASS] TEST 3 SUCCEEDED: Authentication correctly rejected for wrong key (No password fallback)!" -ForegroundColor Green
+} else {
+    Write-Host "[FAIL] TEST 3 FAILED: Unexpected behavior with wrong key!" -ForegroundColor Red
+}
+
+# -----------------------------------------------------------------------------
+# Clean up
+# -----------------------------------------------------------------------------
+Stop-Process -Id $sshdProc.Id -Force -ErrorAction SilentlyContinue
+Stop-Process -Id $agentProc.Id -Force -ErrorAction SilentlyContinue
+Stop-Process -Id $signerProc2.Id -Force -ErrorAction SilentlyContinue
+
+Write-Host "`n================================================================================" -ForegroundColor Cyan
+Write-Host "PHASE 5 END-TO-END TEST SUMMARY:" -ForegroundColor Cyan
+Write-Host "  Test 1 (Success Authentication): $(if ($test1Passed) {'PASS'} else {'FAIL'})" -ForegroundColor $(if ($test1Passed) {'Green'} else {'Red'})
+Write-Host "  Test 2 (Signer Stopped Failure): $(if ($test2Passed) {'PASS'} else {'FAIL'})" -ForegroundColor $(if ($test2Passed) {'Green'} else {'Red'})
+Write-Host "  Test 3 (Wrong Key Failure):      $(if ($test3Passed) {'PASS'} else {'FAIL'})" -ForegroundColor $(if ($test3Passed) {'Green'} else {'Red'})
+Write-Host "================================================================================" -ForegroundColor Cyan
+
+if ($test1Passed -and $test2Passed -and $test3Passed) {
+    Write-Host "ALL PHASE 5 TESTS PASSED SUCCESSFULLY!" -ForegroundColor Green
+    exit 0
+} else {
+    Write-Host "SOME PHASE 5 TESTS FAILED!" -ForegroundColor Red
+    exit 1
+}

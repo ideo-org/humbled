@@ -1,0 +1,53 @@
+# Justfile for Humbled
+# Fast, one-off commands & scripting automation
+# Docs: https://just.systems
+
+# Default: list all available recipes
+default:
+    @just --list
+
+# Fast workspace syntax and type checking
+check:
+    cargo check --workspace --all-targets
+
+# Run workspace tests (optionally pass test name/filter, e.g. `just test signing`)
+test filter="":
+    cargo test --workspace {{filter}}
+
+# Format all Rust files using rustfmt
+fmt:
+    cargo fmt --all
+
+# Check formatting without modifying files
+fmt-check:
+    cargo fmt --all -- --check
+
+# Run clippy with warnings treated as errors
+clippy:
+    cargo clippy --workspace --all-targets -- -D warnings
+
+# Alias for clippy
+lint: clippy
+
+# Run the 16-point environment health doctor
+doctor:
+    powershell.exe -ExecutionPolicy Bypass -File .\tools\windows\doctor.ps1
+
+# Query active running signer identity and SHA256 fingerprint via bridge CLI
+info target="127.0.0.1:44555":
+    cargo run -q -p humbled-xous-bridge -- --info --target {{target}}
+
+# Sign a one-off challenge string via the bridge CLI
+sign challenge="humbled-quick-test" target="127.0.0.1:44555":
+    cargo run -q -p humbled-xous-bridge -- --sign "{{challenge}}" --target {{target}}
+
+# Fast cleanup of cargo target build artifacts
+clean:
+    cargo clean
+
+# Install or sync Lefthook git hooks
+hooks:
+    lefthook install
+
+# Run quick local CI verification in one shot
+ci: fmt-check clippy test
