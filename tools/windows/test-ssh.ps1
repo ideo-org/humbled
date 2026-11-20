@@ -34,6 +34,24 @@ $signerPort = 44558
 $sshPort = 22226
 $pipeName = "\\.\pipe\humbled-ssh-e2e-suite"
 
+function Wait-PortListening($port, $maxWaitSec = 10) {
+    $sw = [System.Diagnostics.Stopwatch]::StartNew()
+    while ($sw.Elapsed.TotalSeconds -lt $maxWaitSec) {
+        try {
+            $client = [System.Net.Sockets.TcpClient]::new()
+            $iar = $client.BeginConnect("127.0.0.1", $port, $null, $null)
+            if ($iar.AsyncWaitHandle.WaitOne(300, $false)) {
+                $client.EndConnect($iar)
+                $client.Close()
+                return $true
+            }
+            $client.Close()
+        } catch {}
+        Start-Sleep -Milliseconds 200
+    }
+    return $false
+}
+
 # Clean any leftover processes
 Get-Process -Name "humbled-signer", "humbled-agent" -ErrorAction SilentlyContinue | Stop-Process -Force
 
@@ -59,7 +77,9 @@ Start-Sleep -Milliseconds 800
 # Start test SSH server with matching authorized_keys
 Write-Host "[PHASE 5 - TEST 1] Launching test SSH server on port $sshPort..." -ForegroundColor Yellow
 $sshdProc = Start-Process -FilePath $uvBin -ArgumentList "run", "--with", "asyncssh", "--with", "cryptography", "python", $sshdScript, "--port", "$sshPort", "--authorized-keys", "$expDir\authorized_keys" -PassThru
-Start-Sleep -Milliseconds 2500
+if (-not (Wait-PortListening $sshPort)) {
+    Write-Host "[WARN] Timed out waiting for test SSH server to bind to port $sshPort" -ForegroundColor Yellow
+}
 
 $env:SSH_AUTH_SOCK = $pipeName
 
@@ -109,7 +129,9 @@ Set-Content -Path "$expDir\authorized_keys_wrong" -Value $differentAuthLine
 Write-Host "[PHASE 5 - TEST 3] Launching test SSH server configured with different authorized key..." -ForegroundColor Yellow
 $sshPort3 = 22227
 $sshdProc3 = Start-Process -FilePath $uvBin -ArgumentList "run", "--with", "asyncssh", "--with", "cryptography", "python", $sshdScript, "--port", "$sshPort3", "--authorized-keys", "$expDir\authorized_keys_wrong" -PassThru
-Start-Sleep -Milliseconds 2500
+if (-not (Wait-PortListening $sshPort3)) {
+    Write-Host "[WARN] Timed out waiting for test SSH server to bind to port $sshPort3" -ForegroundColor Yellow
+}
 
 Write-Host "[PHASE 5 - TEST 3] Attempting SSH authentication with mismatched key..." -ForegroundColor Yellow
 $sshWrongKeyOut = & "C:\Windows\System32\OpenSSH\ssh.exe" -p $sshPort3 -o StrictHostKeyChecking=no -o UserKnownHostsFile=NUL -o PasswordAuthentication=no -o PubkeyAuthentication=yes -o BatchMode=yes -o ConnectTimeout=3 testuser@127.0.0.1 test 2>&1
