@@ -23,6 +23,13 @@ $bridgeBin = "N:\hack\humbled\target\debug\humbled-xous-bridge.exe"
 $agentBin = "N:\hack\humbled\target\debug\humbled-agent.exe"
 $sshdScript = "N:\hack\humbled\tools\ssh\test_sshd.py"
 
+$uvBin = "uv"
+if (Test-Path "N:\Apps\scoop\shims\uv.exe") {
+    $uvBin = "N:\Apps\scoop\shims\uv.exe"
+} elseif (Test-Path "C:\Users\hiro\scoop\shims\uv.exe") {
+    $uvBin = "C:\Users\hiro\scoop\shims\uv.exe"
+}
+
 $signerPort = 44558
 $sshPort = 22226
 $pipeName = "\\.\pipe\humbled-ssh-e2e-suite"
@@ -35,7 +42,7 @@ Get-Process -Name "humbled-signer", "humbled-agent" -ErrorAction SilentlyContinu
 # -----------------------------------------------------------------------------
 Write-Host "`n[PHASE 5 - TEST 1] Starting Hosted Signer + SSH Agent Adapter..." -ForegroundColor Yellow
 $signerProc1 = Start-Process -FilePath $signerBin -ArgumentList "--listen", "127.0.0.1:$signerPort", "--comment", "e2e-user@humbled" -PassThru
-Start-Sleep -Milliseconds 700
+Start-Sleep -Milliseconds 800
 
 # Retrieve active public key authorized_keys entry
 $infoOut = & $bridgeBin --info --target 127.0.0.1:$signerPort 2>&1
@@ -47,12 +54,12 @@ Write-Host "                   $authLine"
 
 # Start agent
 $agentProc = Start-Process -FilePath $agentBin -ArgumentList "--signer", "127.0.0.1:$signerPort", "--pipe", $pipeName -PassThru
-Start-Sleep -Milliseconds 700
+Start-Sleep -Milliseconds 800
 
 # Start test SSH server with matching authorized_keys
 Write-Host "[PHASE 5 - TEST 1] Launching test SSH server on port $sshPort..." -ForegroundColor Yellow
-$sshdProc = Start-Process -FilePath "uv" -ArgumentList "run", "--with", "asyncssh", "--with", "cryptography", "python", $sshdScript, "--port", "$sshPort", "--authorized-keys", "$expDir\authorized_keys" -PassThru
-Start-Sleep -Milliseconds 1500
+$sshdProc = Start-Process -FilePath $uvBin -ArgumentList "run", "--with", "asyncssh", "--with", "cryptography", "python", $sshdScript, "--port", "$sshPort", "--authorized-keys", "$expDir\authorized_keys" -PassThru
+Start-Sleep -Milliseconds 2500
 
 $env:SSH_AUTH_SOCK = $pipeName
 
@@ -101,8 +108,8 @@ Set-Content -Path "$expDir\authorized_keys_wrong" -Value $differentAuthLine
 
 Write-Host "[PHASE 5 - TEST 3] Launching test SSH server configured with different authorized key..." -ForegroundColor Yellow
 $sshPort3 = 22227
-$sshdProc3 = Start-Process -FilePath "uv" -ArgumentList "run", "--with", "asyncssh", "--with", "cryptography", "python", $sshdScript, "--port", "$sshPort3", "--authorized-keys", "$expDir\authorized_keys_wrong" -PassThru
-Start-Sleep -Milliseconds 1500
+$sshdProc3 = Start-Process -FilePath $uvBin -ArgumentList "run", "--with", "asyncssh", "--with", "cryptography", "python", $sshdScript, "--port", "$sshPort3", "--authorized-keys", "$expDir\authorized_keys_wrong" -PassThru
+Start-Sleep -Milliseconds 2500
 
 Write-Host "[PHASE 5 - TEST 3] Attempting SSH authentication with mismatched key..." -ForegroundColor Yellow
 $sshWrongKeyOut = & "C:\Windows\System32\OpenSSH\ssh.exe" -p $sshPort3 -o StrictHostKeyChecking=no -o UserKnownHostsFile=NUL -o PasswordAuthentication=no -o PubkeyAuthentication=yes -o BatchMode=yes -o ConnectTimeout=3 testuser@127.0.0.1 test 2>&1
