@@ -63,6 +63,65 @@ impl SignerService {
         service
     }
 
+    /// Creates a signer service pre-seeded with a specific 32-byte Ed25519 seed.
+    pub fn from_seed(seed: [u8; 32], comment: &str) -> Self {
+        let service = Self::new();
+        service.load_from_seed(seed, comment).expect("valid seed");
+        service
+    }
+
+    /// Creates a signer service initialized with the hardcoded Dabao static identity.
+    pub fn dabao_static() -> Self {
+        Self::from_seed(DABAO_STATIC_SEED, "dabao@humbled-chip")
+    }
+
+    /// Loads an identity from an OpenSSH private key file (e.g. ~/.ssh/id_ed25519).
+    pub fn from_openssh_key_file<P: AsRef<std::path::Path>>(path: P) -> Result<Self, SignerError> {
+        let content =
+            std::fs::read_to_string(path).map_err(|e| SignerError::Internal(e.to_string()))?;
+        let (seed, comment) = parse_openssh_ed25519_private_key(&content)
+            .map_err(|e| SignerError::InvalidPayload(e.to_string()))?;
+        let service = Self::new();
+        service.load_from_seed(seed, &comment)?;
+        Ok(service)
+    }
+
+    /// Loads a private key from a 32-byte seed.
+    pub fn load_from_seed(
+        &self,
+        seed: [u8; 32],
+        comment: &str,
+    ) -> Result<PublicKeyInfo, SignerError> {
+        let signing_key = SigningKey::from_bytes(&seed);
+        let verifying_key = signing_key.verifying_key();
+        let pub_bytes = *verifying_key.as_bytes();
+
+        let ssh_wire_blob = encode_ed25519_public_wire(&pub_bytes);
+        let authorized_keys_line = make_authorized_keys_line(&ssh_wire_blob, comment);
+        let fingerprint = calculate_fingerprint(&ssh_wire_blob);
+
+        let pubkey_info = PublicKeyInfo {
+            algorithm: SSH_KEY_TYPE.to_string(),
+            public_key_raw: pub_bytes.to_vec(),
+            ssh_wire_blob,
+            authorized_keys_line,
+            fingerprint,
+        };
+
+        let mut lock = self
+            .state
+            .lock()
+            .map_err(|e| SignerError::Internal(e.to_string()))?;
+        *lock = Some(KeyState {
+            signing_key,
+            _verifying_key: verifying_key,
+            _comment: comment.to_string(),
+            pubkey_info: pubkey_info.clone(),
+        });
+
+        Ok(pubkey_info)
+    }
+
     /// Generates a fresh ephemeral Ed25519 identity inside the service.
     /// The private key is retained in memory and never exported.
     pub fn generate_identity(&self, comment: &str) -> Result<PublicKeyInfo, SignerError> {
@@ -259,6 +318,29 @@ mod tests {
         let valid =
             verify_ssh_wire_signature(&id.public_key_raw, data, &sign_resp.ssh_signature_blob);
         assert!(valid, "SSH wire signature verification must succeed");
+    }
+
+    #[test]
+    fn test_dabao_static_identity() {
+        let signer1 = SignerService::dabao_static();
+        let signer2 = SignerService::dabao_static();
+
+        let pk1 = signer1.get_public_key().unwrap();
+        let pk2 = signer2.get_public_key().unwrap();
+
+        // Dabao static key must be perfectly reproducible across instances
+        assert_eq!(pk1.public_key_raw, pk2.public_key_raw);
+        assert_eq!(pk1.fingerprint, pk2.fingerprint);
+        assert!(pk1.authorized_keys_line.contains("dabao@humbled-chip"));
+
+        // Signature must verify against static public key
+        let challenge = b"DABAO_CHALLENGE";
+        let sig = signer1.sign(challenge).unwrap();
+        assert!(verify_ssh_wire_signature(
+            &pk1.public_key_raw,
+            challenge,
+            &sig.ssh_signature_blob
+        ));
     }
 
     #[test]

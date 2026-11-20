@@ -68,18 +68,32 @@ Execute the complete End-to-End SSH test suite using the Windows OpenSSH client:
 
 ---
 
-## Step 6: Interactive Agent Session
+## Step 6: Interactive Agent Session (Ephemeral, Dabao Static, or Existing Key)
 Start the Humbled stack for interactive shell use:
 
+### Option A: Standard Ephemeral Key (Generates fresh key on start)
 ```powershell
 .\tools\windows\start-humbled.ps1
 ```
-In a new shell window:
+
+### Option B: Hardcoded Dabao Static Key (Deterministic for testing & server whitelisting)
+```powershell
+.\tools\windows\start-humbled.ps1 -Dabao
+```
+*Public key:* `ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIJVI2NsM3IAoEPnAmnl741iHmVxw8D1Dssn5Q8w57aTm humbled-hosted@xous`
+*Fingerprint:* `SHA256:gfG5ozXA3gHT0teJdf+p/+KHvh6DO3Xr1o0p18tZvkk`
+
+### Option C: Existing User Key (Loads from `~/.ssh/id_ed25519`)
+```powershell
+.\tools\windows\start-humbled.ps1 -Existing
+```
+
+In any open shell window:
 ```powershell
 $env:SSH_AUTH_SOCK = "\\.\pipe\humbled-ssh-agent"
 ssh-add.exe -l
 ```
-You will see the ephemeral Ed25519 identity listed directly from the hosted service.
+You will see the identity listed directly from the hosted microkernel/service without the private key ever touching the SSH client.
 
 ---
 

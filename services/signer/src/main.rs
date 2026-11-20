@@ -1,6 +1,7 @@
 use std::env;
 use std::io::{self, BufReader, BufWriter};
 use std::net::{TcpListener, TcpStream};
+use std::path::PathBuf;
 use std::sync::Arc;
 use std::thread;
 
@@ -66,13 +67,21 @@ fn print_banner() {
     println!("================================================================================");
 }
 
+enum KeyMode {
+    Ephemeral,
+    DabaoStatic,
+    ExistingKey,
+    KeyFile(PathBuf),
+    None,
+}
+
 fn main() -> io::Result<()> {
     print_banner();
 
     let args: Vec<String> = env::args().collect();
     let mut listen_addr = "127.0.0.1:44555".to_string();
     let mut comment = "humbled-hosted@xous".to_string();
-    let mut auto_generate = true;
+    let mut key_mode = KeyMode::Ephemeral;
 
     let mut i = 1;
     while i < args.len() {
@@ -89,8 +98,20 @@ fn main() -> io::Result<()> {
                     i += 1;
                 }
             }
+            "--dabao" | "--static" => {
+                key_mode = KeyMode::DabaoStatic;
+            }
+            "--existing" => {
+                key_mode = KeyMode::ExistingKey;
+            }
+            "--key-file" | "-k" => {
+                if i + 1 < args.len() {
+                    key_mode = KeyMode::KeyFile(PathBuf::from(&args[i + 1]));
+                    i += 1;
+                }
+            }
             "--no-auto-generate" => {
-                auto_generate = false;
+                key_mode = KeyMode::None;
             }
             "--help" | "-h" => {
                 println!("Usage: humbled-signer [OPTIONS]");
@@ -98,8 +119,13 @@ fn main() -> io::Result<()> {
                 println!(
                     "  --listen, -l <ADDR>      Address to listen on (default: 127.0.0.1:44555)"
                 );
+                println!("  --dabao, --static        Use hardcoded Dabao static key (deterministic for testing)");
+                println!("  --existing               Use existing user key (~/.ssh/id_ed25519)");
+                println!(
+                    "  --key-file, -k <PATH>    Load private key from specified OpenSSH key file"
+                );
                 println!("  --comment, -c <COMMENT>  Comment for ephemeral identity");
-                println!("  --no-auto-generate       Do not generate ephemeral identity on start");
+                println!("  --no-auto-generate       Do not load or generate identity on start");
                 println!("  --help, -h               Show this help message");
                 return Ok(());
             }
@@ -110,8 +136,70 @@ fn main() -> io::Result<()> {
 
     let signer = Arc::new(SignerService::new());
 
-    if auto_generate {
-        match signer.generate_identity(&comment) {
+    match key_mode {
+        KeyMode::DabaoStatic => {
+            match signer.load_from_seed(DABAO_STATIC_SEED, "dabao@humbled-chip") {
+                Ok(pubkey) => {
+                    println!("[INFO] Loaded hardcoded Dabao static test identity:");
+                    println!("       Fingerprint: {}", pubkey.fingerprint);
+                    println!(
+                        "       Authorized Keys Line:\n       {}",
+                        pubkey.authorized_keys_line
+                    );
+                }
+                Err(e) => eprintln!("[ERROR] Failed to load Dabao static key: {e}"),
+            }
+        }
+        KeyMode::ExistingKey => {
+            let home =
+                env::var("USERPROFILE").unwrap_or_else(|_| env::var("HOME").unwrap_or_default());
+            let default_path = PathBuf::from(home).join(".ssh").join("id_ed25519");
+            println!(
+                "[INFO] Loading existing OpenSSH key from {}...",
+                default_path.display()
+            );
+            match std::fs::read_to_string(&default_path) {
+                Ok(content) => match parse_openssh_ed25519_private_key(&content) {
+                    Ok((seed, comment)) => match signer.load_from_seed(seed, &comment) {
+                        Ok(pubkey) => {
+                            println!("[INFO] Successfully loaded existing identity:");
+                            println!("       Fingerprint: {}", pubkey.fingerprint);
+                            println!(
+                                "       Authorized Keys Line:\n       {}",
+                                pubkey.authorized_keys_line
+                            );
+                        }
+                        Err(e) => eprintln!("[ERROR] Failed to load existing key into signer: {e}"),
+                    },
+                    Err(e) => eprintln!("[ERROR] Failed to parse existing OpenSSH key: {e}"),
+                },
+                Err(e) => eprintln!(
+                    "[ERROR] Failed to read key file {}: {e}",
+                    default_path.display()
+                ),
+            }
+        }
+        KeyMode::KeyFile(ref path) => {
+            println!("[INFO] Loading OpenSSH key from {}...", path.display());
+            match std::fs::read_to_string(path) {
+                Ok(content) => match parse_openssh_ed25519_private_key(&content) {
+                    Ok((seed, comment)) => match signer.load_from_seed(seed, &comment) {
+                        Ok(pubkey) => {
+                            println!("[INFO] Successfully loaded key from file:");
+                            println!("       Fingerprint: {}", pubkey.fingerprint);
+                            println!(
+                                "       Authorized Keys Line:\n       {}",
+                                pubkey.authorized_keys_line
+                            );
+                        }
+                        Err(e) => eprintln!("[ERROR] Failed to load key into signer: {e}"),
+                    },
+                    Err(e) => eprintln!("[ERROR] Failed to parse key file: {e}"),
+                },
+                Err(e) => eprintln!("[ERROR] Failed to read key file {}: {e}", path.display()),
+            }
+        }
+        KeyMode::Ephemeral => match signer.generate_identity(&comment) {
             Ok(pubkey) => {
                 println!("[INFO] Generated ephemeral identity:");
                 println!("       Fingerprint: {}", pubkey.fingerprint);
@@ -120,9 +208,10 @@ fn main() -> io::Result<()> {
                     pubkey.authorized_keys_line
                 );
             }
-            Err(e) => {
-                eprintln!("[ERROR] Failed to generate initial identity: {e}");
-            }
+            Err(e) => eprintln!("[ERROR] Failed to generate initial identity: {e}"),
+        },
+        KeyMode::None => {
+            println!("[INFO] Running without initial identity. Waiting for GenerateEphemeralIdentity request.");
         }
     }
 

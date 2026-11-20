@@ -30,11 +30,12 @@
 | **Phase 5** | Failure Test: Wrong Key | **PASS** | When wrong key configured in server, authentication fails with `Permission denied (publickey)` |
 | **Phase 6** | Developer Entry Point Scripts | **PASS** | `doctor.ps1`, `bootstrap.ps1`, `test-bio.ps1`, `test-xous.ps1`, `start-humbled.ps1`, `test-ssh.ps1`, `cleanup.ps1` verified |
 | **Phase 6** | Documentation Suite | **PASS** | `PRD.md`, `environment.md`, `architecture.md`, `simulator-bringup.md`, `hosted-development.md`, `ssh-test-setup.md`, `threat-model.md`, `demo.md`, `status.md` complete |
+| **Extension** | Dabao Static Key & Existing Key Support | **PASS** | Added deterministic Dabao test identity (`--dabao`) & existing user key loader (`--existing`, `~/.ssh/id_ed25519`) |
 
 ---
 
 ## Test Execution Summary
-- **Workspace Unit & Integration Tests:** 29 passed, 0 failed, 0 warnings.
+- **Workspace Unit & Integration Tests:** 30 passed, 0 failed, 0 warnings.
 - **Environment Doctor (`doctor.ps1`):** 16 passed, 0 failed (16/16).
 - **BIO Simulator (`test-bio.ps1`):** Smoke test PASS, Blink test PASS.
 - **Hosted Signer & Bridge (`test-xous.ps1`):** Ping PASS, Info PASS, Signing PASS.

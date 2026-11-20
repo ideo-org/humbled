@@ -64,6 +64,30 @@ impl MockBackend {
             comment: comment.to_string(),
         }
     }
+
+    pub fn from_seed(seed: [u8; 32], comment: &str) -> Self {
+        let signing_key = SigningKey::from_bytes(&seed);
+        let verifying_key = signing_key.verifying_key();
+        let pub_bytes = *verifying_key.as_bytes();
+        let wire_public_key = encode_ed25519_public_wire(&pub_bytes);
+
+        Self {
+            signing_key,
+            wire_public_key,
+            comment: comment.to_string(),
+        }
+    }
+
+    pub fn dabao_static() -> Self {
+        Self::from_seed(DABAO_STATIC_SEED, "dabao@humbled-chip")
+    }
+
+    pub fn from_openssh_key_file<P: AsRef<std::path::Path>>(path: P) -> Result<Self, AgentError> {
+        let content = std::fs::read_to_string(path).map_err(AgentError::Io)?;
+        let (seed, comment) = parse_openssh_ed25519_private_key(&content)
+            .map_err(|e| AgentError::Protocol(e.to_string()))?;
+        Ok(Self::from_seed(seed, &comment))
+    }
 }
 
 impl AgentBackend for MockBackend {
