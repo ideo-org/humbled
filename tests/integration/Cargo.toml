@@ -1,0 +1,16 @@
+[package]
+name = "humbled-integration-tests"
+version.workspace = true
+edition.workspace = true
+authors.workspace = true
+license.workspace = true
+
+[dependencies]
+humbled-protocol = { path = "../../crates/protocol" }
+humbled-signer = { path = "../../services/signer" }
+humbled-xous-bridge = { path = "../../integration/xous" }
+humbled-agent = { path = "../../apps/agent" }
+humbled-test-support = { path = "../../crates/test-support" }
+serde_json = { workspace = true }
+ed25519-dalek = { workspace = true }
+rand = { workspace = true }

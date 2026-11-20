@@ -1,0 +1,63 @@
+name: Release
+
+on:
+  push:
+    tags:
+      - 'v*'
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build-release:
+    name: Build Release Asset (${{ matrix.target }})
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: ubuntu-latest
+            target: x86_64-unknown-linux-gnu
+            archive_suffix: tar.gz
+          - os: windows-latest
+            target: x86_64-pc-windows-msvc
+            archive_suffix: zip
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Install Rust toolchain
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: ${{ matrix.target }}
+
+      - name: Build release binaries
+        run: cargo build --workspace --release --target ${{ matrix.target }}
+
+      - name: Package Windows artifacts
+        if: matrix.os == 'windows-latest'
+        shell: pwsh
+        run: |
+          $ver = "${{ github.ref_name }}"
+          if (-not $ver) { $ver = "snapshot" }
+          $archive = "humbled-$ver-${{ matrix.target }}.zip"
+          Compress-Archive -Path target/${{ matrix.target }}/release/humbled-agent.exe, target/${{ matrix.target }}/release/humbled-signer.exe, target/${{ matrix.target }}/release/humbled-xous-bridge.exe -DestinationPath $archive
+          echo "ARCHIVE_PATH=$archive" >> $env:GITHUB_ENV
+
+      - name: Package Linux artifacts
+        if: matrix.os == 'ubuntu-latest'
+        run: |
+          ver="${{ github.ref_name }}"
+          [ -z "$ver" ] && ver="snapshot"
+          archive="humbled-$ver-${{ matrix.target }}.tar.gz"
+          tar -czvf "$archive" -C target/${{ matrix.target }}/release humbled-agent humbled-signer humbled-xous-bridge
+          echo "ARCHIVE_PATH=$archive" >> $GITHUB_ENV
+
+      - name: Upload Release Asset
+        uses: softprops/action-gh-release@v2
+        if: startsWith(github.ref, 'refs/tags/')
+        with:
+          files: ${{ env.ARCHIVE_PATH }}
+          generate_release_notes: true

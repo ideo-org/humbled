@@ -1,0 +1,14 @@
+[package]
+name = "humbled-xous-bridge"
+version.workspace = true
+edition.workspace = true
+authors.workspace = true
+license.workspace = true
+
+[dependencies]
+humbled-protocol = { path = "../../crates/protocol" }
+humbled-signer = { path = "../../services/signer" }
+humbled-test-support = { path = "../../crates/test-support" }
+serde = { workspace = true }
+serde_json = { workspace = true }
+thiserror = { workspace = true }

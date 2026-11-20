@@ -1,0 +1,121 @@
+# yaml-language-server: $schema=https://taskfile.dev/schema.json
+version: '3'
+
+vars:
+  SIGNER_PORT: 44555
+  PIPE_NAME: '\\.\pipe\humbled-ssh-agent'
+  STATE_FILE: '.ai/humbled_running_state.json'
+
+tasks:
+  default:
+    desc: List all long-running services and integration pipelines
+    cmds:
+      - task --list
+    silent: true
+
+  build:
+    desc: Build all workspace binaries incrementally (skips if up-to-date)
+    sources:
+      - 'crates/**/*.rs'
+      - 'apps/**/*.rs'
+      - 'services/**/*.rs'
+      - 'integration/**/*.rs'
+      - 'Cargo.toml'
+      - '**/Cargo.toml'
+    generates:
+      - 'target/debug/humbled-agent.exe'
+      - 'target/debug/humbled-signer.exe'
+      - 'target/debug/humbled-xous-bridge.exe'
+    cmds:
+      - cargo build --workspace
+
+  build:release:
+    desc: Build optimized release binaries
+    cmds:
+      - cargo build --workspace --release
+
+  # =========================================================================
+  # Background Stack Management (Long-running Services & Daemon Topology)
+  # =========================================================================
+
+  up:
+    desc: Start full Humbled stack in background (Signer + SSH Agent named pipe)
+    aliases: [start, "stack:up"]
+    deps: [build]
+    cmds:
+      - powershell.exe -ExecutionPolicy Bypass -File ./tools/windows/start-humbled.ps1
+
+  down:
+    desc: Stop all running background Humbled services & clean up state
+    aliases: [stop, "stack:down"]
+    cmds:
+      - powershell.exe -ExecutionPolicy Bypass -File ./tools/windows/cleanup.ps1
+
+  status:
+    desc: Inspect status of background Humbled stack & active keys
+    aliases: ["stack:status"]
+    cmds:
+      - powershell.exe -ExecutionPolicy Bypass -File ./tools/windows/status.ps1
+
+  # =========================================================================
+  # Long-Running Foreground Development Servers
+  # =========================================================================
+
+  dev:signer:
+    desc: Run Signer Service in foreground with live stream output
+    deps: [build]
+    cmds:
+      - ./target/debug/humbled-signer.exe --listen 127.0.0.1:{{.SIGNER_PORT}}
+
+  dev:agent:
+    desc: Run SSH-Agent Adapter in foreground connected to hosted Signer
+    deps: [build]
+    cmds:
+      - ./target/debug/humbled-agent.exe --signer 127.0.0.1:{{.SIGNER_PORT}} --pipe {{.PIPE_NAME}}
+
+  dev:mock:
+    desc: Run SSH-Agent Adapter in foreground standalone mock mode
+    deps: [build]
+    cmds:
+      - ./target/debug/humbled-agent.exe --mock --pipe {{.PIPE_NAME}}
+
+  # =========================================================================
+  # Watchers & Continuous Feedback (Background Watch Processes)
+  # =========================================================================
+
+  watch:test:
+    desc: Continuously run tests on file changes (run with `task --watch watch:test`)
+    sources:
+      - '**/*.rs'
+      - 'Cargo.toml'
+    cmds:
+      - cargo test --workspace
+
+  watch:check:
+    desc: Continuously check workspace on file changes (run with `task --watch watch:check`)
+    sources:
+      - '**/*.rs'
+      - 'Cargo.toml'
+    cmds:
+      - cargo check --workspace --all-targets
+
+  # =========================================================================
+  # Complex End-to-End Verification Lifecycles
+  # =========================================================================
+
+  e2e:ssh:
+    desc: Run full end-to-end SSH authentication test suite with Windows OpenSSH
+    deps: [build]
+    cmds:
+      - powershell.exe -ExecutionPolicy Bypass -File ./tools/windows/test-ssh.ps1
+
+  e2e:bio:
+    desc: Run Baochip BIO simulation (APB self-test + GPIO 21 blink firmware)
+    cmds:
+      - powershell.exe -ExecutionPolicy Bypass -File ./tools/windows/test-bio.ps1
+
+  e2e:xous:
+    desc: Verify hosted Xous signer service and host bridge
+    deps: [build]
+    cmds:
+      - powershell.exe -ExecutionPolicy Bypass -File ./tools/windows/test-xous.ps1

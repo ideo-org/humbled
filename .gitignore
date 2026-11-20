@@ -1,0 +1,26 @@
+# Rust
+target/
+**/*.rs.bk
+Cargo.lock
+
+# AI scratch, local experiments & prompts
+.ai/
+**/.ai/
+*.ai.md
+.cursor/
+.claude/
+.gemini/
+.antigravity/
+
+# Task runner cache
+.task/
+
+# Logs and waveforms
+*.vcd
+*.log
+
+# Sensitive / temporary
+*.pem
+*.key
+id_*
+!id_*.pub

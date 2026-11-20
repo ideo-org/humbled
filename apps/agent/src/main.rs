@@ -1,0 +1,234 @@
+use std::env;
+use std::io;
+use std::net::TcpListener;
+use std::sync::Arc;
+use std::thread;
+
+use humbled_agent::*;
+use humbled_protocol::*;
+
+#[cfg(windows)]
+#[allow(clippy::upper_case_acronyms)]
+mod win_pipe {
+    use std::ffi::CString;
+    use std::fs::File;
+    use std::os::windows::io::FromRawHandle;
+    use std::ptr;
+    use std::sync::Arc;
+    use std::thread;
+
+    use crate::AgentBackend;
+    use humbled_agent::handle_agent_stream;
+
+    type HANDLE = *mut std::ffi::c_void;
+    type BOOL = i32;
+    type DWORD = u32;
+
+    const INVALID_HANDLE_VALUE: HANDLE = -1isize as HANDLE;
+    const PIPE_ACCESS_DUPLEX: DWORD = 0x00000003;
+    const PIPE_TYPE_BYTE: DWORD = 0x00000000;
+    const PIPE_READMODE_BYTE: DWORD = 0x00000000;
+    const PIPE_WAIT: DWORD = 0x00000000;
+    const PIPE_UNLIMITED_INSTANCES: DWORD = 255;
+
+    extern "system" {
+        fn CreateNamedPipeA(
+            lpName: *const i8,
+            dwOpenMode: DWORD,
+            dwPipeMode: DWORD,
+            nMaxInstances: DWORD,
+            nOutBufferSize: DWORD,
+            nInBufferSize: DWORD,
+            nDefaultTimeOut: DWORD,
+            lpSecurityAttributes: *mut std::ffi::c_void,
+        ) -> HANDLE;
+
+        fn ConnectNamedPipe(hNamedPipe: HANDLE, lpOverlapped: *mut std::ffi::c_void) -> BOOL;
+        fn CloseHandle(hObject: HANDLE) -> BOOL;
+        fn GetLastError() -> DWORD;
+    }
+
+    pub fn start_named_pipe_listener(pipe_name: String, backend: Arc<dyn AgentBackend>) {
+        thread::spawn(move || {
+            let c_name = CString::new(pipe_name.clone()).expect("CString conversion");
+            println!("[INFO] Named pipe listener active on {}", pipe_name);
+
+            loop {
+                let handle = unsafe {
+                    CreateNamedPipeA(
+                        c_name.as_ptr(),
+                        PIPE_ACCESS_DUPLEX,
+                        PIPE_TYPE_BYTE | PIPE_READMODE_BYTE | PIPE_WAIT,
+                        PIPE_UNLIMITED_INSTANCES,
+                        65536,
+                        65536,
+                        0,
+                        ptr::null_mut(),
+                    )
+                };
+
+                if handle == INVALID_HANDLE_VALUE {
+                    let err = unsafe { GetLastError() };
+                    eprintln!("[ERROR] CreateNamedPipeA failed: error code {}", err);
+                    thread::sleep(std::time::Duration::from_millis(500));
+                    continue;
+                }
+
+                let connected = unsafe { ConnectNamedPipe(handle, ptr::null_mut()) };
+                let err = unsafe { GetLastError() };
+                // ERROR_PIPE_CONNECTED = 535
+                let client_ready = connected != 0 || err == 535;
+
+                if client_ready {
+                    let backend_clone = Arc::clone(&backend);
+                    let raw_handle = handle as std::os::windows::io::RawHandle;
+                    let file = unsafe { File::from_raw_handle(raw_handle) };
+                    thread::spawn(move || {
+                        println!("[INFO] Client connected to named pipe");
+                        if let Err(e) = handle_agent_stream(backend_clone.as_ref(), file) {
+                            eprintln!("[INFO] Pipe client session ended: {e}");
+                        }
+                    });
+                } else {
+                    unsafe {
+                        CloseHandle(handle);
+                    }
+                }
+            }
+        });
+    }
+}
+
+fn print_banner(is_mock: bool, backend_target: &str) {
+    println!("================================================================================");
+    println!("DEVELOPMENT MODE — AUTOMATIC SIGNING — EPHEMERAL TEST IDENTITY");
+    println!("================================================================================");
+    println!("Humbled SSH-Agent Adapter (Phase 4 Proof of Concept)");
+    if is_mock {
+        println!("Mode: STANDALONE MOCK MODE (in-memory Ed25519 key)");
+    } else {
+        println!(
+            "Mode: HOSTED MODE (connected to signer at {})",
+            backend_target
+        );
+    }
+    println!("================================================================================");
+}
+
+fn main() -> io::Result<()> {
+    let args: Vec<String> = env::args().collect();
+    let mut is_mock = false;
+    let mut signer_target = "127.0.0.1:44555".to_string();
+    let mut pipe_name = r"\\.\pipe\humbled-ssh-agent".to_string();
+    let mut tcp_addr: Option<String> = None;
+    let mut comment = "humbled-agent@xous".to_string();
+
+    let mut i = 1;
+    while i < args.len() {
+        match args[i].as_str() {
+            "--mock" => is_mock = true,
+            "--signer" | "-s" => {
+                if i + 1 < args.len() {
+                    signer_target = args[i + 1].clone();
+                    i += 1;
+                }
+            }
+            "--pipe" | "-p" => {
+                if i + 1 < args.len() {
+                    pipe_name = args[i + 1].clone();
+                    i += 1;
+                }
+            }
+            "--tcp" | "-t" => {
+                if i + 1 < args.len() {
+                    tcp_addr = Some(args[i + 1].clone());
+                    i += 1;
+                }
+            }
+            "--comment" | "-c" => {
+                if i + 1 < args.len() {
+                    comment = args[i + 1].clone();
+                    i += 1;
+                }
+            }
+            "--help" | "-h" => {
+                println!("Usage: humbled-agent [OPTIONS]");
+                println!("Options:");
+                println!("  --mock               Run in mock mode with internal ephemeral key");
+                println!(
+                    "  --signer, -s <ADDR>  Address of hosted signer (default: 127.0.0.1:44555)"
+                );
+                println!("  --pipe, -p <NAME>    Named pipe name (default: \\\\.\\pipe\\humbled-ssh-agent)");
+                println!(
+                    "  --tcp, -t <ADDR>     Also listen on TCP address (e.g. 127.0.0.1:44557)"
+                );
+                println!("  --comment, -c <TXT>  Identity comment for mock mode");
+                println!("  --help, -h           Show this help message");
+                return Ok(());
+            }
+            _ => {}
+        }
+        i += 1;
+    }
+
+    print_banner(is_mock, &signer_target);
+
+    let backend: Arc<dyn AgentBackend> = if is_mock {
+        println!(
+            "[INFO] Initializing MockBackend with comment '{}'...",
+            comment
+        );
+        let mock = Arc::new(MockBackend::new(&comment));
+        if let Ok(ids) = mock.get_identities() {
+            for (wire_pub, comm) in ids {
+                let fp = calculate_fingerprint(&wire_pub);
+                println!("[INFO] Mock identity loaded: {} ({})", fp, comm);
+            }
+        }
+        mock
+    } else {
+        println!(
+            "[INFO] Initializing HostedBackend pointing to tcp://{}...",
+            signer_target
+        );
+        Arc::new(HostedBackend::new(&signer_target))
+    };
+
+    #[cfg(windows)]
+    {
+        win_pipe::start_named_pipe_listener(pipe_name.clone(), Arc::clone(&backend));
+    }
+
+    // If TCP listening is specified (or as fallback)
+    if let Some(ref addr) = tcp_addr {
+        let listener = TcpListener::bind(addr)?;
+        println!("[INFO] Agent TCP socket active on tcp://{}", addr);
+
+        for stream in listener.incoming() {
+            match stream {
+                Ok(stream) => {
+                    let b = Arc::clone(&backend);
+                    thread::spawn(move || {
+                        println!("[INFO] Client connected to TCP agent socket");
+                        if let Err(e) = handle_agent_stream(b.as_ref(), stream) {
+                            eprintln!("[INFO] TCP client session ended: {e}");
+                        }
+                    });
+                }
+                Err(e) => eprintln!("[WARN] TCP accept failed: {e}"),
+            }
+        }
+    } else {
+        // Keep main thread alive for named pipe listener
+        println!("[INFO] Agent is running. Press Ctrl+C to terminate.");
+        println!("[HINT] Point OpenSSH to this agent using:");
+        println!("       $env:SSH_AUTH_SOCK = \"{}\"", pipe_name);
+        println!("       ssh-add.exe -l");
+        println!();
+        loop {
+            thread::sleep(std::time::Duration::from_secs(3600));
+        }
+    }
+
+    Ok(())
+}
