@@ -502,6 +502,37 @@ pub struct CancelRequestPayload {
 
 pub const DEFAULT_SECRET_CHAR: char = 'K';
 
+/// 64-character standard alphanumeric domain (ASCII letters + digits + #$)
+pub const DOMAIN_ALPHANUMERIC: &str =
+    "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789#$";
+
+/// 64 distinct emoji visual glyphs (adapted from ideo-mind/auth.money 1P domain)
+pub const DOMAIN_EMOJI: &str =
+    "🚀💎🔥⭐🎯🎨🎉🤖👀✨❤👍🙏😍😎🏆👑⚡🌟🌈🐱🐶🦊🐼🦁🐯🐸🍎🍕☕🎲🎸🎮🕹🔑🔒💡📡🛸🚁🚗🚴⛵⚓⏰⏳📦🎁🔔📣💬💭⚙🔧🛡🗡🔮🧿🪐☀🌙🌊🌲🌸";
+
+/// 64 distinct technical, mathematical, and cryptographic symbols
+pub const DOMAIN_SYMBOLS: &str =
+    "!@#$%^&*()_+-=[]{}|;:,.<>?~/\\§±×÷≠≤≥∞∑∏√∫≈≡°µπ€£¥¢₹₿•¶†‡¬↵αβγδεζ";
+
+/// Extensible domain preset for 1P visual challenge grids.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, serde::Serialize, serde::Deserialize)]
+pub enum DomainPreset {
+    #[default]
+    Alphanumeric,
+    Emoji,
+    Symbols,
+}
+
+impl DomainPreset {
+    pub fn characters(&self) -> Vec<char> {
+        match self {
+            DomainPreset::Alphanumeric => DOMAIN_ALPHANUMERIC.chars().collect(),
+            DomainPreset::Emoji => DOMAIN_EMOJI.chars().collect(),
+            DomainPreset::Symbols => DOMAIN_SYMBOLS.chars().collect(),
+        }
+    }
+}
+
 pub fn default_color_hex_map() -> std::collections::HashMap<String, String> {
     let mut map = std::collections::HashMap::new();
     map.insert("red".to_string(), "#EF4444".to_string());
@@ -521,20 +552,21 @@ pub fn default_direction_legend() -> std::collections::HashMap<String, String> {
     map
 }
 
-pub fn generate_1p_challenge<R: rand::Rng>(
+/// Generates a visual 1P challenge using an explicit domain preset.
+pub fn generate_1p_challenge_with_preset<R: rand::Rng>(
     session_id: &str,
     challenge_id: &str,
     payload_digest: &str,
     key_fingerprint: &str,
     timeout_remaining_secs: u64,
     secret_char: char,
+    preset: DomainPreset,
     legend: &std::collections::HashMap<String, String>,
     rng: &mut R,
 ) -> (ChallengeData, String) {
-    // 64 unique characters so every character in the challenge grid appears exactly once
-    const DOMAIN: &[u8] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789#$";
-    let mut grid_chars: Vec<char> = DOMAIN.iter().map(|&b| b as char).collect();
-    
+    let mut grid_chars = preset.characters();
+    assert_eq!(grid_chars.len(), 64, "1P challenge grid requires exactly 64 unique characters");
+
     use rand::seq::SliceRandom;
     grid_chars.shuffle(rng);
 
@@ -593,6 +625,39 @@ pub fn generate_1p_challenge<R: rand::Rng>(
     };
 
     (data, expected)
+}
+
+/// Generates a visual 1P challenge, automatically selecting the matching domain preset
+/// for the given secret character (Emoji, Symbols, or Alphanumeric).
+pub fn generate_1p_challenge<R: rand::Rng>(
+    session_id: &str,
+    challenge_id: &str,
+    payload_digest: &str,
+    key_fingerprint: &str,
+    timeout_remaining_secs: u64,
+    secret_char: char,
+    legend: &std::collections::HashMap<String, String>,
+    rng: &mut R,
+) -> (ChallengeData, String) {
+    let preset = if DOMAIN_EMOJI.contains(secret_char) {
+        DomainPreset::Emoji
+    } else if DOMAIN_SYMBOLS.contains(secret_char) {
+        DomainPreset::Symbols
+    } else {
+        DomainPreset::Alphanumeric
+    };
+
+    generate_1p_challenge_with_preset(
+        session_id,
+        challenge_id,
+        payload_digest,
+        key_fingerprint,
+        timeout_remaining_secs,
+        secret_char,
+        preset,
+        legend,
+        rng,
+    )
 }
 
 pub fn verify_1p_response(expected: &str, user_input: &str) -> bool {
@@ -994,5 +1059,60 @@ Eagp7/dv/A6/Qyk8noDDgO4fO5RNSIRGh0vPbbt3g8BJf+Ub2mqVCiFoDUhbC3YVYqmMqm\n\
         for wrong in wrong_answers {
             assert!(!verify_1p_response(&expected, wrong));
         }
+    }
+
+    #[test]
+    fn test_1p_challenge_emoji_domain() {
+        let mut rng = rand::thread_rng();
+        let legend = default_direction_legend();
+        let secret = '🚀';
+
+        let (challenge, expected) = generate_1p_challenge(
+            "sess-emoji",
+            "chal-emoji",
+            "deadbeef",
+            "SHA256:fingerprint",
+            60,
+            secret,
+            &legend,
+            &mut rng,
+        );
+
+        assert_eq!(challenge.grid.chars().count(), 64);
+        assert!(challenge.grid.contains('🚀'));
+        assert_eq!(challenge.color_groups.red.len(), 16);
+        assert_eq!(challenge.color_groups.green.len(), 16);
+        assert_eq!(challenge.color_groups.blue.len(), 16);
+        assert_eq!(challenge.color_groups.yellow.len(), 16);
+
+        // Verification passes with expected direction
+        assert!(verify_1p_response(&expected, &expected));
+    }
+
+    #[test]
+    fn test_1p_challenge_symbols_domain() {
+        let mut rng = rand::thread_rng();
+        let legend = default_direction_legend();
+        let secret = 'Ω';
+
+        let (challenge, expected) = generate_1p_challenge(
+            "sess-sym",
+            "chal-sym",
+            "deadbeef",
+            "SHA256:fingerprint",
+            60,
+            secret,
+            &legend,
+            &mut rng,
+        );
+
+        assert_eq!(challenge.grid.chars().count(), 64);
+        assert!(challenge.grid.contains('Ω'));
+        assert_eq!(challenge.color_groups.red.len(), 16);
+        assert_eq!(challenge.color_groups.green.len(), 16);
+        assert_eq!(challenge.color_groups.blue.len(), 16);
+        assert_eq!(challenge.color_groups.yellow.len(), 16);
+
+        assert!(verify_1p_response(&expected, &expected));
     }
 }
