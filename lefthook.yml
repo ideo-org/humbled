@@ -12,6 +12,12 @@ pre-commit:
       glob: "**/*.rs"
       run: cargo clippy --workspace --all-targets -- -D warnings
 
+post-commit:
+  parallel: false
+  commands:
+    autopush:
+      run: git push origin HEAD
+
 pre-push:
   parallel: false
   commands:
