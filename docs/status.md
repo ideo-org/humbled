@@ -1,7 +1,7 @@
 # Humbled Project Status & Release Acceptance Checklist
 
 - **Date:** 2026-11-21
-- **Version:** v0.2.0 (Visual Challenge Authorization Release)
+- **Version:** v0.3.0 (Multi-Client, Shared Contract, and Simulated ESP32 Hosting Release)
 - **Status:** **ALL GATES COMPLETED & VERIFIED (PASS)**
 
 ---
@@ -38,6 +38,13 @@
 | **v0.2 Agent** | Automated Browser Triggering | **PASS** | `humbled-agent` triggers browser opening, polls authorization status, and submits signed response upon user approval |
 | **v0.2 Suite** | Rust Acceptance Suite (18 Scenarios) | **PASS** | All 18 scenarios in `tests/integration/tests/v02_acceptance_tests.rs` pass in 2.12s |
 | **v0.2 E2E** | Live OpenSSH Client Verification | **PASS** | Loopback SSH success, wrong answer rejection, cancellation, and remote Linux cloud (`point-llm` @ `34.11.170.5`) verified |
+| **v0.3 A** | Freeze & Regression Verification | **PASS** | Zero regressions in `apps/web` or v0.2 test suite (18 Rust + 4 live OpenSSH tests pass) |
+| **v0.3 B** | VM-Hosted SvelteKit Client (`apps/web2`) | **PASS** | `apps/web2` static build (~230 KB); live OpenSSH e2e authentication, wrong answer rejection, cancellation verified |
+| **v0.3 C** | Shared Application Contract | **PASS** | Documented in `docs/client-contract.md`; `@humbled/client` package; contract tests in `tests/client-contract/test_contract.py` pass |
+| **v0.3 D/E** | Embedded Asset Packaging (SPIFFS) | **PASS** | `tools/package-esp32-assets/package.py` packages 19 assets (229,544 bytes, 14.59% of 1.5MB budget); `manifest.json` generated |
+| **v0.3 F** | Simulated ESP32 Device & Web Bridge | **PASS** | `sim/esp32/runner.py` serves static assets from SPIFFS root; FR-08 strict 404; live OpenSSH e2e authentication via ESP32 bridge verified |
+| **v0.3 F** | Bridge Negative & Failure Tests | **PASS** | Incorrect answer rejection via ESP32 bridge; clean failure without fallback when backend signer is offline verified |
+| **v0.3 G** | Release Artifacts & Acceptance Suite | **PASS** | Master test script `tools/windows/test-v03.ps1`; documentation updated; tagged `v0.3-poc` |
 
 ---
 
@@ -46,4 +53,4 @@
 - **Total Workspace Unit & Integration Tests:** 53 passed, 0 failed (100% pass rate).
 - **Environment Doctor (`doctor.ps1`):** 16 passed, 0 failed (16/16).
 - **v0.2 Master Suite (`test-v02.ps1`):** 22 passed, 0 failed (18 Rust acceptance tests + 4 live OpenSSH tests).
-- **Live Remote Cloud E2E (`verify-v02-live-ssh.py`):** Verified live authentication across public internet to `humbled-test@34.11.170.5` with visual challenge gating.
+- **v0.3 Master Suite (`test-v03.ps1`):** 40+ passed, 0 failed (Full regression + Contract + web2 VM + ESP32 simulation + Live SSH).

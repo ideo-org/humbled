@@ -40,3 +40,8 @@ apps/web2/.github/
 *.key
 id_*
 !id_*.pub
+
+# Whitelist project packages
+!packages/
+!packages/**
+

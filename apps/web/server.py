@@ -1,7 +1,10 @@
 #!/usr/bin/env python3
 """
-Humbled Local Web UI Server (PRD v0.2)
-Serves the browser-based visual challenge interface on loopback.
+Humbled Local Web UI Server (PRD v0.2 & v0.3)
+Serves browser-based visual challenge interfaces on loopback:
+- Client 'web'  (default, v0.2): apps/web/static
+- Client 'web2' (v0.3):          apps/web2/build (SvelteKit static bundle)
+
 Relays challenge queries and responses to the Humbled hosted signer microkernel
 using the native HMBL wire protocol.
 """
@@ -12,8 +15,16 @@ import json
 import socket
 import struct
 import argparse
+import mimetypes
 from http.server import HTTPServer, BaseHTTPRequestHandler
 from urllib.parse import urlparse, parse_qs
+
+mimetypes.init()
+mimetypes.add_type("application/javascript", ".js")
+mimetypes.add_type("text/css", ".css")
+mimetypes.add_type("image/svg+xml", ".svg")
+mimetypes.add_type("application/json", ".json")
+mimetypes.add_type("text/html; charset=utf-8", ".html")
 
 MAGIC = b"HMBL"
 PROTOCOL_VERSION = 1
@@ -83,6 +94,7 @@ def call_signer(signer_addr: str, opcode: int, payload_dict=None) -> dict:
 class HumbledWebHandler(BaseHTTPRequestHandler):
     signer_addr = "127.0.0.1:44555"
     static_dir = os.path.join(os.path.dirname(os.path.abspath(__file__)), "static")
+    client_name = "web"
 
     def _send_json(self, status_code: int, data: dict):
         body = json.dumps(data).encode("utf-8")
@@ -91,19 +103,31 @@ class HumbledWebHandler(BaseHTTPRequestHandler):
         self.send_header("Content-Length", str(len(body)))
         self.send_header("Access-Control-Allow-Origin", "*")
         self.send_header("Cache-Control", "no-cache, no-store, must-revalidate")
+        self.send_header("X-Humbled-Client", self.client_name)
         self.end_headers()
         self.wfile.write(body)
 
-    def _serve_file(self, filepath: str, content_type: str):
-        if not os.path.exists(filepath):
+    def _serve_file(self, filepath: str, content_type: str = None, cache_control: str = "no-cache"):
+        if not os.path.exists(filepath) or not os.path.isfile(filepath):
             self.send_error(404, "File not found")
             return
+
+        if not content_type:
+            content_type, _ = mimetypes.guess_type(filepath)
+            if not content_type:
+                content_type = "application/octet-stream"
+            if content_type.startswith("text/") or content_type == "application/javascript":
+                if "charset" not in content_type:
+                    content_type += "; charset=utf-8"
+
         with open(filepath, "rb") as f:
             content = f.read()
         self.send_response(200)
         self.send_header("Content-Type", content_type)
         self.send_header("Content-Length", str(len(content)))
-        self.send_header("Cache-Control", "no-cache")
+        self.send_header("Cache-Control", cache_control)
+        self.send_header("X-Humbled-Client", self.client_name)
+        self.send_header("Access-Control-Allow-Origin", "*")
         self.end_headers()
         self.wfile.write(content)
 
@@ -112,18 +136,7 @@ class HumbledWebHandler(BaseHTTPRequestHandler):
         path = parsed.path
         query = parse_qs(parsed.query)
 
-        # Static assets
-        if path == "/" or path == "/index.html":
-            self._serve_file(os.path.join(self.static_dir, "index.html"), "text/html; charset=utf-8")
-            return
-        elif path == "/app.js":
-            self._serve_file(os.path.join(self.static_dir, "app.js"), "application/javascript; charset=utf-8")
-            return
-        elif path == "/style.css":
-            self._serve_file(os.path.join(self.static_dir, "style.css"), "text/css; charset=utf-8")
-            return
-
-        # REST API endpoints
+        # 1. REST API endpoints
         if path == "/api/challenge":
             session_id = query.get("session", [""])[0]
             res = call_signer(self.signer_addr, OP_GET_CHALLENGE, {"session_id": session_id})
@@ -143,10 +156,44 @@ class HumbledWebHandler(BaseHTTPRequestHandler):
             return
 
         elif path == "/api/info":
-            # Retrieve signer version & capabilities
             ver = call_signer(self.signer_addr, OP_GET_VERSION)
             pk = call_signer(self.signer_addr, OP_GET_PUBLIC_KEY)
             self._send_json(200, {"ok": True, "version": ver.get("data"), "public_key": pk.get("data")})
+            return
+
+        # 2. Static Assets Serving
+        if path == "/" or path == "/index.html":
+            self._serve_file(os.path.join(self.static_dir, "index.html"), "text/html; charset=utf-8")
+            return
+
+        # Normalized relative path
+        rel_path = path.lstrip("/")
+        norm_path = os.path.normpath(os.path.join(self.static_dir, rel_path))
+        base_real = os.path.realpath(self.static_dir)
+
+        # Prevent directory traversal
+        if not os.path.realpath(norm_path).startswith(base_real):
+            self.send_error(403, "Access denied")
+            return
+
+        if os.path.isfile(norm_path):
+            cache_ctrl = "public, max-age=31536000, immutable" if "/_app/immutable/" in path else "no-cache"
+            self._serve_file(norm_path, cache_control=cache_ctrl)
+            return
+
+        # Strict FR-08: Missing JS/CSS must return 404, NEVER fallback to HTML
+        is_asset_request = (
+            path.startswith("/_app/")
+            or path.endswith((".js", ".css", ".map", ".json", ".svg", ".png", ".ico", ".woff", ".woff2"))
+        )
+        if is_asset_request:
+            self.send_error(404, "Asset not found")
+            return
+
+        # SPA direct navigation fallback (e.g. /sandbox or /?session=...)
+        index_file = os.path.join(self.static_dir, "index.html")
+        if os.path.isfile(index_file):
+            self._serve_file(index_file, "text/html; charset=utf-8")
             return
 
         self.send_error(404, "Endpoint not found")
@@ -196,17 +243,32 @@ class HumbledWebHandler(BaseHTTPRequestHandler):
         self.send_error(404, "Endpoint not found")
 
     def log_message(self, format, *args):
-        # Concise logging to standard output
         sys.stdout.write("[HTTP] %s - - [%s] %s\n" % (self.address_string(), self.log_date_time_string(), format % args))
         sys.stdout.flush()
 
 
-def run_server(port: int = 44556, signer_addr: str = "127.0.0.1:44555"):
+def run_server(port: int = 44556, signer_addr: str = "127.0.0.1:44555", client: str = "web", static_dir: str = None):
+    base_dir = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+    if static_dir:
+        resolved_static = os.path.abspath(static_dir)
+    elif client == "web2":
+        resolved_static = os.path.join(base_dir, "apps", "web2", "build")
+    else:
+        resolved_static = os.path.join(base_dir, "apps", "web", "static")
+
+    if not os.path.exists(resolved_static):
+        print(f"[WARN] Static directory does not exist: {resolved_static}")
+
     HumbledWebHandler.signer_addr = signer_addr
+    HumbledWebHandler.static_dir = resolved_static
+    HumbledWebHandler.client_name = client
+
     server_address = ("127.0.0.1", port)
     httpd = HTTPServer(server_address, HumbledWebHandler)
     print("=" * 80)
-    print("Humbled Visual Authorization Web Server (PRD v0.2)")
+    print("Humbled Visual Authorization Web Server (PRD v0.2 & v0.3)")
+    print(f"Active Client:        {client}")
+    print(f"Serving Static Dir:   {resolved_static}")
     print(f"Serving UI at:        http://127.0.0.1:{port}/")
     print(f"Relaying to Signer:   tcp://{signer_addr}")
     print("Tagline: Your laptop can ask. The chip decides.")
@@ -223,5 +285,7 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser(description="Humbled Visual Authorization Web UI Server")
     parser.add_argument("--port", "-p", type=int, default=44556, help="Port to listen on (default: 44556)")
     parser.add_argument("--signer", "-s", type=str, default="127.0.0.1:44555", help="Address of Humbled signer (default: 127.0.0.1:44555)")
+    parser.add_argument("--client", "-c", type=str, choices=["web", "web2"], default="web", help="Client UI to serve: web (default v0.2) or web2 (v0.3 SvelteKit)")
+    parser.add_argument("--static-dir", type=str, default=None, help="Explicit static directory to serve (overrides --client)")
     args = parser.parse_args()
-    run_server(port=args.port, signer_addr=args.signer)
+    run_server(port=args.port, signer_addr=args.signer, client=args.client, static_dir=args.static_dir)
