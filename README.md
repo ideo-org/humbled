@@ -83,7 +83,9 @@ task e2e:xous         # Run hosted Xous signer verification suite
 
 ### Git Hooks (`lefthook`)
 Git hooks are managed automatically via Lefthook:
-- **`pre-commit`**: Runs `cargo fmt --check` and `cargo clippy` in parallel on staged files.
+- **`pre-commit`**: Runs in parallel on staged files:
+  - **Rust**: `cargo fmt --check` and `cargo clippy` with `-D warnings`
+  - **Web (`apps/web2`)**: `svelte-check` diagnostics and `bun run build` static production build verification
 - **`post-commit`**: Automatically pushes committed changes to remote origin (`git push origin HEAD`).
 - **`pre-push`**: Runs full test suite `cargo test --workspace` before any push goes through.
 
@@ -94,7 +96,8 @@ lefthook run pre-commit
 ```
 
 ### CI / CD Workflows
-- **Push to `main` & Pull Requests**: `.github/workflows/ci.yml` runs automated multi-platform builds (Linux + Windows), formatting checks, clippy lints, test suites, and security advisory audits.
+- **Rust Backend CI**: `.github/workflows/ci.yml` runs automated multi-platform builds (Linux + Windows), formatting checks, clippy lints, test suites, and security advisory audits.
+- **SvelteKit Frontend CI**: `.github/workflows/web-ci.yml` runs independent frontend diagnostics (`svelte-check`), static production build, artifact packaging, and Playwright Chromium E2E tests.
 - **Releases**: `.github/workflows/release.yml` automatically packages and publishes release binaries upon pushing `v*` tags.
 
 ---

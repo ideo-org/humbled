@@ -1,10 +1,16 @@
-name: CI
+name: CI - Rust Backend
 
 on:
   push:
     branches: [main]
+    paths-ignore:
+      - 'apps/web2/**'
+      - 'docs/**'
   pull_request:
     branches: [main]
+    paths-ignore:
+      - 'apps/web2/**'
+      - 'docs/**'
     types: [opened, synchronize, reopened]
   workflow_dispatch:
 

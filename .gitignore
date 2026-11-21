@@ -3,13 +3,29 @@ target/
 **/*.rs.bk
 Cargo.lock
 
-# AI scratch, local experiments & prompts
+# Web & Node dependencies / build artifacts
+node_modules/
+**/node_modules/
+.svelte-kit/
+**/.svelte-kit/
+build/
+**/build/
+test-results/
+**/test-results/
+.output/
+
+# AI scratch, local experiments, prompts & agent docs
 .ai/
 **/.ai/
 *.ai.md
+**/*.agent.md
+**/GEMINI.md
+**/AGENTS.md
+apps/web2/.github/
 .cursor/
 .claude/
 .gemini/
+**/.gemini/
 .antigravity/
 
 # Task runner cache
