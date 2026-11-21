@@ -84,7 +84,8 @@ task e2e:xous         # Run hosted Xous signer verification suite
 ### Git Hooks (`lefthook`)
 Git hooks are managed automatically via Lefthook:
 - **`pre-commit`**: Runs `cargo fmt --check` and `cargo clippy` in parallel on staged files.
-- **`pre-push`**: Runs `cargo test --workspace` before pushing to remotes.
+- **`post-commit`**: Automatically pushes committed changes to remote origin (`git push origin HEAD`).
+- **`pre-push`**: Runs full test suite `cargo test --workspace` before any push goes through.
 
 Install or run manually:
 ```bash
