@@ -110,4 +110,75 @@ impl HumbledClient {
         let sign_resp: SignResponsePayload = serde_json::from_slice(&resp.payload)?;
         Ok(sign_resp)
     }
+
+    /// Begin a pending signing request bound to a challenge session (v0.2).
+    pub fn begin_signing_request(
+        &mut self,
+        payload_digest: &str,
+        payload_len: usize,
+        timeout_secs: u64,
+    ) -> Result<BeginSigningResponsePayload, BridgeError> {
+        let req_payload = serde_json::to_vec(&BeginSigningRequestPayload {
+            payload_digest: payload_digest.to_string(),
+            payload_len,
+            key_type: SSH_KEY_TYPE.to_string(),
+            timeout_secs,
+        })?;
+        let resp = self.call(Opcode::BeginSigningRequest, req_payload)?;
+        let begin_resp: BeginSigningResponsePayload = serde_json::from_slice(&resp.payload)?;
+        Ok(begin_resp)
+    }
+
+    /// Get renderable challenge data for a session (v0.2).
+    pub fn get_challenge(&mut self, session_id: &str) -> Result<ChallengeData, BridgeError> {
+        let req_payload = serde_json::to_vec(&GetChallengePayload {
+            session_id: session_id.to_string(),
+        })?;
+        let resp = self.call(Opcode::GetChallenge, req_payload)?;
+        let chal_resp: ChallengeData = serde_json::from_slice(&resp.payload)?;
+        Ok(chal_resp)
+    }
+
+    /// Submit a user challenge response (v0.2).
+    pub fn submit_response(
+        &mut self,
+        session_id: &str,
+        round: u32,
+        response: &str,
+    ) -> Result<SubmitResponseResult, BridgeError> {
+        let req_payload = serde_json::to_vec(&SubmitResponsePayload {
+            session_id: session_id.to_string(),
+            round,
+            response: response.to_string(),
+        })?;
+        let resp = self.call(Opcode::SubmitResponse, req_payload)?;
+        let sub_resp: SubmitResponseResult = serde_json::from_slice(&resp.payload)?;
+        Ok(sub_resp)
+    }
+
+    /// Get current status of a signing session (v0.2).
+    pub fn get_session_status(
+        &mut self,
+        session_id: &str,
+    ) -> Result<SessionStatusResponse, BridgeError> {
+        let req_payload = serde_json::to_vec(&SessionStatusPayload {
+            session_id: session_id.to_string(),
+        })?;
+        let resp = self.call(Opcode::GetSessionStatus, req_payload)?;
+        let status_resp: SessionStatusResponse = serde_json::from_slice(&resp.payload)?;
+        Ok(status_resp)
+    }
+
+    /// Cancel an active signing session (v0.2).
+    pub fn cancel_request(
+        &mut self,
+        session_id: &str,
+    ) -> Result<SessionStatusResponse, BridgeError> {
+        let req_payload = serde_json::to_vec(&CancelRequestPayload {
+            session_id: session_id.to_string(),
+        })?;
+        let resp = self.call(Opcode::CancelRequest, req_payload)?;
+        let cancel_resp: SessionStatusResponse = serde_json::from_slice(&resp.payload)?;
+        Ok(cancel_resp)
+    }
 }

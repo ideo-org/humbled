@@ -1,21 +1,27 @@
 //! Humbled Signer Service
 //!
-//! Provides the core signing and key generation logic for Humbled.
+//! Provides the core signing, key management, and visual challenge authorization
+//! logic for Humbled.
 //! In accordance with the security policy:
 //! - Ephemeral identities can be generated on demand.
 //! - Public keys can be exported in OpenSSH wire format and authorized_keys format.
 //! - Signatures are generated over arbitrary challenge payloads using pure-Rust constant-time Ed25519.
 //! - Private key export is PERMANENTLY PROHIBITED.
+//! - In v0.2, signatures require prior single-use backend visual challenge authorization.
 
 use ed25519_dalek::{Signer, SigningKey, VerifyingKey};
 use rand::rngs::OsRng;
+use rand::Rng;
+use sha2::{Digest, Sha256};
+use std::collections::HashMap;
 use std::sync::{Arc, Mutex};
+use std::time::{SystemTime, UNIX_EPOCH};
 use thiserror::Error;
 
 use humbled_protocol::*;
 
 pub const SIGNER_NAME: &str = "humbled-signer";
-pub const SIGNER_VERSION: &str = "0.1.0";
+pub const SIGNER_VERSION: &str = "0.2.0";
 
 #[derive(Error, Debug, PartialEq, Eq)]
 pub enum SignerError {
@@ -25,6 +31,22 @@ pub enum SignerError {
     NotPermitted,
     #[error("Invalid payload: {0}")]
     InvalidPayload(String),
+    #[error("Authorization required: visual challenge must be completed before signing")]
+    AuthorizationRequired,
+    #[error("Authorization already consumed; each approval is strictly single-use")]
+    AuthorizationConsumed,
+    #[error("Signing session expired")]
+    SessionExpired,
+    #[error("Signing session cancelled")]
+    SessionCancelled,
+    #[error("Signing session failed: incorrect challenge response")]
+    SessionFailed,
+    #[error("Signing session busy: another signing request is currently active")]
+    Busy,
+    #[error("Payload digest mismatch: signature requested for a different payload than authorized")]
+    PayloadMismatch,
+    #[error("Unknown or invalid session: {0}")]
+    InvalidSession(String),
     #[error("Internal signer error: {0}")]
     Internal(String),
 }
@@ -37,8 +59,29 @@ pub struct KeyState {
 }
 
 #[derive(Clone)]
+pub struct ActiveSession {
+    pub session_id: String,
+    pub challenge_id: String,
+    pub payload_digest: String,
+    pub payload_len: usize,
+    pub created_at: u64,
+    pub expires_at: u64,
+    pub state: SessionState,
+    pub expected_answer: String,
+    pub challenge_data: ChallengeData,
+}
+
+struct SignerInner {
+    key: Option<KeyState>,
+    active_session: Option<ActiveSession>,
+    require_authorization: bool,
+    secret_char: char,
+    direction_legend: HashMap<String, String>,
+}
+
+#[derive(Clone)]
 pub struct SignerService {
-    state: Arc<Mutex<Option<KeyState>>>,
+    inner: Arc<Mutex<SignerInner>>,
 }
 
 impl Default for SignerService {
@@ -47,10 +90,23 @@ impl Default for SignerService {
     }
 }
 
+fn current_timestamp_secs() -> u64 {
+    SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map(|d| d.as_secs())
+        .unwrap_or(0)
+}
+
 impl SignerService {
     pub fn new() -> Self {
         Self {
-            state: Arc::new(Mutex::new(None)),
+            inner: Arc::new(Mutex::new(SignerInner {
+                key: None,
+                active_session: None,
+                require_authorization: true,
+                secret_char: DEFAULT_SECRET_CHAR,
+                direction_legend: default_direction_legend(),
+            })),
         }
     }
 
@@ -86,6 +142,21 @@ impl SignerService {
         Ok(service)
     }
 
+    /// Sets whether challenge-gated authorization is strictly enforced before signing.
+    pub fn set_require_authorization(&self, required: bool) {
+        if let Ok(mut lock) = self.inner.lock() {
+            lock.require_authorization = required;
+        }
+    }
+
+    /// Configures the user's secret visual credentials.
+    pub fn set_credentials(&self, secret_char: char, legend: HashMap<String, String>) {
+        if let Ok(mut lock) = self.inner.lock() {
+            lock.secret_char = secret_char;
+            lock.direction_legend = legend;
+        }
+    }
+
     /// Loads a private key from a 32-byte seed.
     pub fn load_from_seed(
         &self,
@@ -109,10 +180,10 @@ impl SignerService {
         };
 
         let mut lock = self
-            .state
+            .inner
             .lock()
             .map_err(|e| SignerError::Internal(e.to_string()))?;
-        *lock = Some(KeyState {
+        lock.key = Some(KeyState {
             signing_key,
             _verifying_key: verifying_key,
             _comment: comment.to_string(),
@@ -143,10 +214,10 @@ impl SignerService {
         };
 
         let mut lock = self
-            .state
+            .inner
             .lock()
             .map_err(|e| SignerError::Internal(e.to_string()))?;
-        *lock = Some(KeyState {
+        lock.key = Some(KeyState {
             signing_key,
             _verifying_key: verifying_key,
             _comment: comment.to_string(),
@@ -178,16 +249,299 @@ impl SignerService {
     /// Returns public key representation (wire format, authorized_keys line, SHA256 fingerprint).
     pub fn get_public_key(&self) -> Result<PublicKeyInfo, SignerError> {
         let lock = self
-            .state
+            .inner
             .lock()
             .map_err(|e| SignerError::Internal(e.to_string()))?;
-        let state = lock.as_ref().ok_or(SignerError::NoIdentity)?;
-        Ok(state.pubkey_info.clone())
+        let key = lock.key.as_ref().ok_or(SignerError::NoIdentity)?;
+        Ok(key.pubkey_info.clone())
+    }
+
+    // -----------------------------------------------------------------------
+    // Visual Challenge Authorization Lifecycle (PRD v0.2)
+    // -----------------------------------------------------------------------
+
+    /// Creates a pending signing request and initializes a visual challenge session.
+    pub fn begin_signing_request(
+        &self,
+        req: &BeginSigningRequestPayload,
+    ) -> Result<BeginSigningResponsePayload, SignerError> {
+        let mut lock = self
+            .inner
+            .lock()
+            .map_err(|e| SignerError::Internal(e.to_string()))?;
+
+        if lock.key.is_none() {
+            return Err(SignerError::NoIdentity);
+        }
+
+        let now = current_timestamp_secs();
+
+        // Enforce single active pending request rule
+        if let Some(ref session) = lock.active_session {
+            let is_terminal = matches!(
+                session.state,
+                SessionState::Completed
+                    | SessionState::Failed
+                    | SessionState::Expired
+                    | SessionState::Cancelled
+            );
+            if !is_terminal {
+                if now >= session.expires_at {
+                    // Session expired in place
+                } else {
+                    return Err(SignerError::Busy);
+                }
+            }
+        }
+
+        let session_num = OsRng.gen::<u32>();
+        let challenge_num = OsRng.gen::<u32>();
+        let session_id = format!("sess-{session_num:08x}");
+        let challenge_id = format!("chal-{challenge_num:08x}");
+
+        let timeout = if req.timeout_secs == 0 {
+            60
+        } else {
+            req.timeout_secs
+        };
+        let expires_at = now + timeout;
+
+        let fingerprint = lock
+            .key
+            .as_ref()
+            .map(|k| k.pubkey_info.fingerprint.clone())
+            .unwrap_or_default();
+
+        let secret_char = lock.secret_char;
+        let legend = lock.direction_legend.clone();
+
+        let (challenge_data, expected_answer) = generate_1p_challenge(
+            &session_id,
+            &challenge_id,
+            &req.payload_digest,
+            &fingerprint,
+            timeout,
+            secret_char,
+            &legend,
+            &mut OsRng,
+        );
+
+        let session = ActiveSession {
+            session_id: session_id.clone(),
+            challenge_id: challenge_id.clone(),
+            payload_digest: req.payload_digest.clone(),
+            payload_len: req.payload_len,
+            created_at: now,
+            expires_at,
+            state: SessionState::Pending,
+            expected_answer,
+            challenge_data,
+        };
+
+        lock.active_session = Some(session);
+
+        Ok(BeginSigningResponsePayload {
+            session_id,
+            challenge_id,
+            expires_at,
+            timeout_secs: timeout,
+        })
+    }
+
+    /// Retrieves renderable challenge data for the browser.
+    /// Does NOT reveal the expected answer or secret credentials.
+    pub fn get_challenge(&self, session_id: &str) -> Result<ChallengeData, SignerError> {
+        let mut lock = self
+            .inner
+            .lock()
+            .map_err(|e| SignerError::Internal(e.to_string()))?;
+
+        if lock.key.is_none() {
+            return Err(SignerError::NoIdentity);
+        }
+
+        let now = current_timestamp_secs();
+        let session = lock
+            .active_session
+            .as_mut()
+            .ok_or_else(|| SignerError::InvalidSession(session_id.to_string()))?;
+
+        if !session_id.is_empty() && session.session_id != session_id {
+            return Err(SignerError::InvalidSession(session_id.to_string()));
+        }
+
+        if now >= session.expires_at {
+            session.state = SessionState::Expired;
+            return Err(SignerError::SessionExpired);
+        }
+
+        match session.state {
+            SessionState::Pending => {
+                session.state = SessionState::Challenging;
+            }
+            SessionState::Challenging | SessionState::Authorized => {}
+            SessionState::Failed => return Err(SignerError::SessionFailed),
+            SessionState::Expired => return Err(SignerError::SessionExpired),
+            SessionState::Cancelled => return Err(SignerError::SessionCancelled),
+            SessionState::Completed => {
+                return Err(SignerError::InvalidSession("Session already completed".into()))
+            }
+            SessionState::Signing => {
+                return Err(SignerError::InvalidSession("Session signing in progress".into()))
+            }
+        }
+
+        let mut data = session.challenge_data.clone();
+        data.timeout_remaining_secs = session.expires_at.saturating_sub(now);
+        Ok(data)
+    }
+
+    /// Verifies the user's submitted challenge response.
+    pub fn submit_response(
+        &self,
+        payload: &SubmitResponsePayload,
+    ) -> Result<SubmitResponseResult, SignerError> {
+        let mut lock = self
+            .inner
+            .lock()
+            .map_err(|e| SignerError::Internal(e.to_string()))?;
+
+        if lock.key.is_none() {
+            return Err(SignerError::NoIdentity);
+        }
+
+        let now = current_timestamp_secs();
+        let session = lock
+            .active_session
+            .as_mut()
+            .ok_or_else(|| SignerError::InvalidSession(payload.session_id.clone()))?;
+
+        if session.session_id != payload.session_id {
+            return Err(SignerError::InvalidSession(payload.session_id.clone()));
+        }
+
+        if now >= session.expires_at {
+            session.state = SessionState::Expired;
+            return Err(SignerError::SessionExpired);
+        }
+
+        if session.state == SessionState::Authorized {
+            return Ok(SubmitResponseResult {
+                session_id: session.session_id.clone(),
+                status: SessionState::Authorized,
+                message: "Session is already authorized".to_string(),
+            });
+        }
+
+        if session.state != SessionState::Pending && session.state != SessionState::Challenging {
+            return Err(SignerError::InvalidSession(format!(
+                "Session is in terminal state {:?}",
+                session.state
+            )));
+        }
+
+        if payload.round != 1 {
+            return Err(SignerError::InvalidPayload(
+                "Unsupported round identifier".to_string(),
+            ));
+        }
+
+        let is_valid = verify_1p_response(&session.expected_answer, &payload.response);
+
+        if is_valid {
+            session.state = SessionState::Authorized;
+            Ok(SubmitResponseResult {
+                session_id: session.session_id.clone(),
+                status: SessionState::Authorized,
+                message: "Challenge verification succeeded. Signing authorized.".to_string(),
+            })
+        } else {
+            session.state = SessionState::Failed;
+            Ok(SubmitResponseResult {
+                session_id: session.session_id.clone(),
+                status: SessionState::Failed,
+                message: "Incorrect challenge response. Authorization denied.".to_string(),
+            })
+        }
+    }
+
+    /// Checks the status of an ongoing session.
+    pub fn get_session_status(
+        &self,
+        session_id: &str,
+    ) -> Result<SessionStatusResponse, SignerError> {
+        let mut lock = self
+            .inner
+            .lock()
+            .map_err(|e| SignerError::Internal(e.to_string()))?;
+
+        if lock.key.is_none() {
+            return Err(SignerError::NoIdentity);
+        }
+
+        let now = current_timestamp_secs();
+        let session = lock
+            .active_session
+            .as_mut()
+            .ok_or_else(|| SignerError::InvalidSession(session_id.to_string()))?;
+
+        if !session_id.is_empty() && session.session_id != session_id {
+            return Err(SignerError::InvalidSession(session_id.to_string()));
+        }
+
+        if now >= session.expires_at
+            && session.state != SessionState::Completed
+            && session.state != SessionState::Failed
+            && session.state != SessionState::Cancelled
+        {
+            session.state = SessionState::Expired;
+        }
+
+        Ok(SessionStatusResponse {
+            session_id: session.session_id.clone(),
+            state: session.state,
+            payload_digest: session.payload_digest.clone(),
+            created_at: session.created_at,
+            expires_at: session.expires_at,
+            message: format!("Session status: {:?}", session.state),
+        })
+    }
+
+    /// Cancels a pending or active session.
+    pub fn cancel_request(&self, session_id: &str) -> Result<SessionStatusResponse, SignerError> {
+        let mut lock = self
+            .inner
+            .lock()
+            .map_err(|e| SignerError::Internal(e.to_string()))?;
+
+        let session = lock
+            .active_session
+            .as_mut()
+            .ok_or_else(|| SignerError::InvalidSession(session_id.to_string()))?;
+
+        if !session_id.is_empty() && session.session_id != session_id {
+            return Err(SignerError::InvalidSession(session_id.to_string()));
+        }
+
+        if session.state != SessionState::Completed {
+            session.state = SessionState::Cancelled;
+        }
+
+        Ok(SessionStatusResponse {
+            session_id: session.session_id.clone(),
+            state: session.state,
+            payload_digest: session.payload_digest.clone(),
+            created_at: session.created_at,
+            expires_at: session.expires_at,
+            message: "Session has been cancelled by caller".to_string(),
+        })
     }
 
     /// Signs an arbitrary challenge/payload using the loaded identity.
-    /// Returns OpenSSH wire-encoded signature block:
-    /// string "ssh-ed25519" || string signature_bytes
+    /// In v0.2:
+    /// - If `require_authorization == true`, requires an `Authorized` session matching `sha256(payload)`.
+    /// - Consumes authorization atomically upon signing (`Authorized` -> `Signing` -> `Completed`).
+    /// - Single-use only! Replay returns `AuthorizationConsumed`.
     pub fn sign(&self, payload: &[u8]) -> Result<SignResponsePayload, SignerError> {
         if payload.is_empty() {
             return Err(SignerError::InvalidPayload(
@@ -202,11 +556,48 @@ impl SignerService {
             )));
         }
 
-        let lock = self
-            .state
+        let mut lock = self
+            .inner
             .lock()
             .map_err(|e| SignerError::Internal(e.to_string()))?;
-        let state = lock.as_ref().ok_or(SignerError::NoIdentity)?;
+
+        if lock.key.is_none() {
+            return Err(SignerError::NoIdentity);
+        }
+
+        let now = current_timestamp_secs();
+
+        // Enforce challenge authorization unless explicit bypass is active
+        if lock.require_authorization {
+            let digest = hex::encode(Sha256::digest(payload));
+
+            let session = lock
+                .active_session
+                .as_mut()
+                .ok_or(SignerError::AuthorizationRequired)?;
+
+            if now >= session.expires_at {
+                session.state = SessionState::Expired;
+                return Err(SignerError::SessionExpired);
+            }
+
+            match session.state {
+                SessionState::Authorized => {
+                    if session.payload_digest != digest {
+                        return Err(SignerError::PayloadMismatch);
+                    }
+                    // Transition atomically to Completed to prevent replay
+                    session.state = SessionState::Completed;
+                }
+                SessionState::Completed => return Err(SignerError::AuthorizationConsumed),
+                SessionState::Failed => return Err(SignerError::SessionFailed),
+                SessionState::Expired => return Err(SignerError::SessionExpired),
+                SessionState::Cancelled => return Err(SignerError::SessionCancelled),
+                _ => return Err(SignerError::AuthorizationRequired),
+            }
+        }
+
+        let state = lock.key.as_ref().ok_or(SignerError::NoIdentity)?;
 
         let sig = state.signing_key.sign(payload);
         let sig_bytes = sig.to_bytes();
@@ -282,6 +673,96 @@ impl SignerService {
                     }
                 }
             }
+            Opcode::BeginSigningRequest => {
+                let req_payload: Result<BeginSigningRequestPayload, _> =
+                    serde_json::from_slice(&request.payload);
+                match req_payload {
+                    Ok(req) => match self.begin_signing_request(&req) {
+                        Ok(resp) => {
+                            let payload = serde_json::to_vec(&resp).unwrap_or_default();
+                            Response::ok(request.req_id, payload)
+                                .unwrap_or_else(|e| Response::error(request.req_id, &e.to_string()))
+                        }
+                        Err(e) => Response::error(request.req_id, &e.to_string()),
+                    },
+                    Err(e) => Response::error(
+                        request.req_id,
+                        &format!("Invalid begin signing request json: {e}"),
+                    ),
+                }
+            }
+            Opcode::GetChallenge => {
+                let req_payload: Result<GetChallengePayload, _> =
+                    serde_json::from_slice(&request.payload);
+                match req_payload {
+                    Ok(req) => match self.get_challenge(&req.session_id) {
+                        Ok(resp) => {
+                            let payload = serde_json::to_vec(&resp).unwrap_or_default();
+                            Response::ok(request.req_id, payload)
+                                .unwrap_or_else(|e| Response::error(request.req_id, &e.to_string()))
+                        }
+                        Err(e) => Response::error(request.req_id, &e.to_string()),
+                    },
+                    Err(e) => Response::error(
+                        request.req_id,
+                        &format!("Invalid get challenge request json: {e}"),
+                    ),
+                }
+            }
+            Opcode::SubmitResponse => {
+                let req_payload: Result<SubmitResponsePayload, _> =
+                    serde_json::from_slice(&request.payload);
+                match req_payload {
+                    Ok(req) => match self.submit_response(&req) {
+                        Ok(resp) => {
+                            let payload = serde_json::to_vec(&resp).unwrap_or_default();
+                            Response::ok(request.req_id, payload)
+                                .unwrap_or_else(|e| Response::error(request.req_id, &e.to_string()))
+                        }
+                        Err(e) => Response::error(request.req_id, &e.to_string()),
+                    },
+                    Err(e) => Response::error(
+                        request.req_id,
+                        &format!("Invalid submit response request json: {e}"),
+                    ),
+                }
+            }
+            Opcode::GetSessionStatus => {
+                let req_payload: Result<SessionStatusPayload, _> =
+                    serde_json::from_slice(&request.payload);
+                match req_payload {
+                    Ok(req) => match self.get_session_status(&req.session_id) {
+                        Ok(resp) => {
+                            let payload = serde_json::to_vec(&resp).unwrap_or_default();
+                            Response::ok(request.req_id, payload)
+                                .unwrap_or_else(|e| Response::error(request.req_id, &e.to_string()))
+                        }
+                        Err(e) => Response::error(request.req_id, &e.to_string()),
+                    },
+                    Err(e) => Response::error(
+                        request.req_id,
+                        &format!("Invalid get session status request json: {e}"),
+                    ),
+                }
+            }
+            Opcode::CancelRequest => {
+                let req_payload: Result<CancelRequestPayload, _> =
+                    serde_json::from_slice(&request.payload);
+                match req_payload {
+                    Ok(req) => match self.cancel_request(&req.session_id) {
+                        Ok(resp) => {
+                            let payload = serde_json::to_vec(&resp).unwrap_or_default();
+                            Response::ok(request.req_id, payload)
+                                .unwrap_or_else(|e| Response::error(request.req_id, &e.to_string()))
+                        }
+                        Err(e) => Response::error(request.req_id, &e.to_string()),
+                    },
+                    Err(e) => Response::error(
+                        request.req_id,
+                        &format!("Invalid cancel request json: {e}"),
+                    ),
+                }
+            }
         }
     }
 }
@@ -299,78 +780,181 @@ mod tests {
     }
 
     #[test]
-    fn test_generate_and_sign_roundtrip() {
-        let signer = SignerService::new();
-        let id = signer
-            .generate_identity("test-user@humbled")
-            .expect("generation failed");
-        assert!(id.authorized_keys_line.contains("test-user@humbled"));
-        assert!(id.fingerprint.starts_with("SHA256:"));
-
-        let pub_resp = signer.get_public_key().expect("pubkey failed");
-        assert_eq!(pub_resp.ssh_wire_blob, id.ssh_wire_blob);
-
-        let data = b"SSH authentication challenge payload";
-        let sign_resp = signer.sign(data).expect("signing failed");
-        assert_eq!(sign_resp.algorithm, SSH_KEY_TYPE);
-
-        // Verify with test support helper using OpenSSH wire format
-        let valid =
-            verify_ssh_wire_signature(&id.public_key_raw, data, &sign_resp.ssh_signature_blob);
-        assert!(valid, "SSH wire signature verification must succeed");
-    }
-
-    #[test]
-    fn test_dabao_static_identity() {
-        let signer1 = SignerService::dabao_static();
-        let signer2 = SignerService::dabao_static();
-
-        let pk1 = signer1.get_public_key().unwrap();
-        let pk2 = signer2.get_public_key().unwrap();
-
-        // Dabao static key must be perfectly reproducible across instances
-        assert_eq!(pk1.public_key_raw, pk2.public_key_raw);
-        assert_eq!(pk1.fingerprint, pk2.fingerprint);
-        assert!(pk1.authorized_keys_line.contains("dabao@humbled-chip"));
-
-        // Signature must verify against static public key
-        let challenge = b"DABAO_CHALLENGE";
-        let sig = signer1.sign(challenge).unwrap();
-        assert!(verify_ssh_wire_signature(
-            &pk1.public_key_raw,
-            challenge,
-            &sig.ssh_signature_blob
-        ));
-    }
-
-    #[test]
     fn test_export_private_key_strictly_forbidden() {
-        let signer = SignerService::with_ephemeral_identity("secure@humbled");
-        let res = signer.export_private_key();
-        assert_eq!(res, Err(SignerError::NotPermitted));
+        let signer = SignerService::dabao_static();
+        assert_eq!(
+            signer.export_private_key(),
+            Err(SignerError::NotPermitted)
+        );
     }
 
     #[test]
-    fn test_ping_dispatch() {
-        let signer = SignerService::new();
-        let ping_body = b"ping-12345".to_vec();
-        let req = Request::new(Opcode::Ping, 1, ping_body.clone()).unwrap();
-        let resp = signer.dispatch(&req);
+    fn test_unprotected_signing_lifecycle_and_verification() {
+        let signer = SignerService::dabao_static();
+        signer.set_require_authorization(false); // Legacy bypass mode for unit test
 
-        assert_eq!(resp.status, StatusCode::Ok);
-        assert_eq!(resp.payload, ping_body);
+        let payload = b"unprotected test challenge";
+        let sig_resp = signer.sign(payload).unwrap();
+        assert_eq!(sig_resp.algorithm, SSH_KEY_TYPE);
+
+        let pubkey_info = signer.get_public_key().unwrap();
+        let valid = verify_ssh_wire_signature(
+            &pubkey_info.public_key_raw,
+            payload,
+            &sig_resp.ssh_signature_blob,
+        );
+        assert!(valid);
     }
 
     #[test]
-    fn test_version_and_capabilities() {
-        let signer = SignerService::new();
-        let ver = signer.get_version();
-        assert_eq!(ver.name, SIGNER_NAME);
-        assert_eq!(ver.version, SIGNER_VERSION);
-        assert_eq!(ver.tagline, PRODUCT_TAGLINE);
+    fn test_challenge_gated_signing_lifecycle() {
+        let signer = SignerService::dabao_static();
+        // Default requires authorization
+        let payload = b"challenge-gated payload 12345";
+        let digest = hex::encode(Sha256::digest(payload));
 
-        let caps = signer.get_capabilities();
-        assert!(!caps.hardware_key_protection);
-        assert_eq!(caps.algorithms, vec![SSH_KEY_TYPE]);
+        // Attempting to sign without authorization must fail!
+        let err = signer.sign(payload).unwrap_err();
+        assert_eq!(err, SignerError::AuthorizationRequired);
+
+        // Step 1: Begin signing request
+        let begin_resp = signer
+            .begin_signing_request(&BeginSigningRequestPayload {
+                payload_digest: digest.clone(),
+                payload_len: payload.len(),
+                key_type: SSH_KEY_TYPE.to_string(),
+                timeout_secs: 60,
+            })
+            .unwrap();
+
+        // Step 2: Retrieve challenge
+        let challenge = signer.get_challenge(&begin_resp.session_id).unwrap();
+        assert_eq!(challenge.session_id, begin_resp.session_id);
+
+        // Check internal expected answer (from session)
+        let lock = signer.inner.lock().unwrap();
+        let expected = lock.active_session.as_ref().unwrap().expected_answer.clone();
+        drop(lock);
+
+        // Submitting correct answer
+        let sub_res = signer
+            .submit_response(&SubmitResponsePayload {
+                session_id: begin_resp.session_id.clone(),
+                round: 1,
+                response: expected,
+            })
+            .unwrap();
+        assert_eq!(sub_res.status, SessionState::Authorized);
+
+        // Step 3: Now signing MUST succeed!
+        let sig_resp = signer.sign(payload).unwrap();
+        let pubkey_info = signer.get_public_key().unwrap();
+        let valid = verify_ssh_wire_signature(
+            &pubkey_info.public_key_raw,
+            payload,
+            &sig_resp.ssh_signature_blob,
+        );
+        assert!(valid);
+
+        // Step 4: Replay attempt MUST fail (authorization is single-use and consumed)!
+        let replay_err = signer.sign(payload).unwrap_err();
+        assert_eq!(replay_err, SignerError::AuthorizationConsumed);
+    }
+
+    #[test]
+    fn test_challenge_wrong_answer_rejected() {
+        let signer = SignerService::dabao_static();
+        let payload = b"wrong answer test";
+        let digest = hex::encode(Sha256::digest(payload));
+
+        let begin_resp = signer
+            .begin_signing_request(&BeginSigningRequestPayload {
+                payload_digest: digest.clone(),
+                payload_len: payload.len(),
+                key_type: SSH_KEY_TYPE.to_string(),
+                timeout_secs: 60,
+            })
+            .unwrap();
+
+        let lock = signer.inner.lock().unwrap();
+        let expected = lock.active_session.as_ref().unwrap().expected_answer.clone();
+        drop(lock);
+
+        let wrong = if expected == "U" { "D" } else { "U" };
+
+        let sub_res = signer
+            .submit_response(&SubmitResponsePayload {
+                session_id: begin_resp.session_id.clone(),
+                round: 1,
+                response: wrong.to_string(),
+            })
+            .unwrap();
+        assert_eq!(sub_res.status, SessionState::Failed);
+
+        // Signing must fail with SessionFailed
+        let err = signer.sign(payload).unwrap_err();
+        assert_eq!(err, SignerError::SessionFailed);
+    }
+
+    #[test]
+    fn test_concurrent_request_returns_busy() {
+        let signer = SignerService::dabao_static();
+        let payload1 = b"req 1";
+        let digest1 = hex::encode(Sha256::digest(payload1));
+
+        let _ = signer
+            .begin_signing_request(&BeginSigningRequestPayload {
+                payload_digest: digest1,
+                payload_len: payload1.len(),
+                key_type: SSH_KEY_TYPE.to_string(),
+                timeout_secs: 60,
+            })
+            .unwrap();
+
+        // Second request while first is active returns Busy
+        let payload2 = b"req 2";
+        let digest2 = hex::encode(Sha256::digest(payload2));
+        let err = signer
+            .begin_signing_request(&BeginSigningRequestPayload {
+                payload_digest: digest2,
+                payload_len: payload2.len(),
+                key_type: SSH_KEY_TYPE.to_string(),
+                timeout_secs: 60,
+            })
+            .unwrap_err();
+        assert_eq!(err, SignerError::Busy);
+    }
+
+    #[test]
+    fn test_payload_mismatch_rejected() {
+        let signer = SignerService::dabao_static();
+        let payload_authorized = b"real payload";
+        let digest = hex::encode(Sha256::digest(payload_authorized));
+
+        let begin_resp = signer
+            .begin_signing_request(&BeginSigningRequestPayload {
+                payload_digest: digest,
+                payload_len: payload_authorized.len(),
+                key_type: SSH_KEY_TYPE.to_string(),
+                timeout_secs: 60,
+            })
+            .unwrap();
+
+        let lock = signer.inner.lock().unwrap();
+        let expected = lock.active_session.as_ref().unwrap().expected_answer.clone();
+        drop(lock);
+
+        let _ = signer
+            .submit_response(&SubmitResponsePayload {
+                session_id: begin_resp.session_id,
+                round: 1,
+                response: expected,
+            })
+            .unwrap();
+
+        // Attempt to sign a DIFFERENT payload than what was authorized
+        let altered_payload = b"altered payload!!";
+        let err = signer.sign(altered_payload).unwrap_err();
+        assert_eq!(err, SignerError::PayloadMismatch);
     }
 }

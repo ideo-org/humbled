@@ -82,6 +82,8 @@ fn main() -> io::Result<()> {
     let mut listen_addr = "127.0.0.1:44555".to_string();
     let mut comment = "humbled-hosted@xous".to_string();
     let mut key_mode = KeyMode::Ephemeral;
+    let mut bypass_auth = false;
+    let mut secret_char = DEFAULT_SECRET_CHAR;
 
     let mut i = 1;
     while i < args.len() {
@@ -110,6 +112,17 @@ fn main() -> io::Result<()> {
                     i += 1;
                 }
             }
+            "--secret-char" => {
+                if i + 1 < args.len() {
+                    if let Some(c) = args[i + 1].chars().next() {
+                        secret_char = c.to_ascii_uppercase();
+                    }
+                    i += 1;
+                }
+            }
+            "--unprotected-v01-bypass" => {
+                bypass_auth = true;
+            }
             "--no-auto-generate" => {
                 key_mode = KeyMode::None;
             }
@@ -124,6 +137,8 @@ fn main() -> io::Result<()> {
                 println!(
                     "  --key-file, -k <PATH>    Load private key from specified OpenSSH key file"
                 );
+                println!("  --secret-char <CHAR>     Set secret visual challenge character (default: 'K')");
+                println!("  --unprotected-v01-bypass Legacy bypass mode: sign automatically without visual challenge");
                 println!("  --comment, -c <COMMENT>  Comment for ephemeral identity");
                 println!("  --no-auto-generate       Do not load or generate identity on start");
                 println!("  --help, -h               Show this help message");
@@ -135,6 +150,15 @@ fn main() -> io::Result<()> {
     }
 
     let signer = Arc::new(SignerService::new());
+    if bypass_auth {
+        eprintln!("[WARN] UNPROTECTED V0.1 BYPASS MODE ACTIVATED!");
+        eprintln!("[WARN] Visual challenge authorization is DISABLED.");
+        signer.set_require_authorization(false);
+    } else {
+        println!("[INFO] Challenge-gated signing authorization ACTIVE (v0.2).");
+        println!("[INFO] User Secret Character: '{}'", secret_char);
+        signer.set_credentials(secret_char, default_direction_legend());
+    }
 
     match key_mode {
         KeyMode::DabaoStatic => {

@@ -5,6 +5,7 @@ use humbled_test_support::{verify_signature_independent, verify_ssh_wire_signatu
 #[test]
 fn test_signing_lifecycle_and_verification() {
     let signer = SignerService::new();
+    signer.set_require_authorization(false);
 
     // 1. Initial state has no identity
     assert_eq!(signer.get_public_key(), Err(SignerError::NoIdentity));
@@ -81,6 +82,7 @@ fn test_negative_security_never_export_private_key() {
 #[test]
 fn test_sign_payload_limits() {
     let signer = SignerService::with_ephemeral_identity("limits@humbled");
+    signer.set_require_authorization(false);
 
     // Empty payload must be rejected
     assert_eq!(
