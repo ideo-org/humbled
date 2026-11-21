@@ -1,0 +1,135 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Humbled — Visual SSH Authorization</title>
+  <link rel="stylesheet" href="/style.css">
+</head>
+<body>
+  <div class="container">
+    <div class="header">
+      <h1>HUMBLED</h1>
+      <div class="tagline">Your laptop can ask. The chip decides.</div>
+    </div>
+
+    <div class="banner">
+      DEVELOPMENT MODE — CHALLENGE-GATED SIGNING (PRD v0.2)
+    </div>
+
+    <div class="card" id="session-card">
+      <div class="meta-grid">
+        <div class="meta-item">
+          <span class="meta-label">Session ID</span>
+          <span class="meta-value" id="val-session-id">Loading...</span>
+        </div>
+        <div class="meta-item">
+          <span class="meta-label">Key Fingerprint</span>
+          <span class="meta-value" id="val-fingerprint">Loading...</span>
+        </div>
+        <div class="meta-item" style="grid-column: 1 / -1;">
+          <span class="meta-label">Challenge Payload Digest (SHA256)</span>
+          <span class="meta-value" id="val-digest">Loading...</span>
+        </div>
+      </div>
+
+      <div class="timer-box">
+        <span class="timer-text">Authorization Window</span>
+        <span class="timer-count" id="timer-val">--s</span>
+      </div>
+    </div>
+
+    <!-- Active Challenge View -->
+    <div class="card challenge-section" id="challenge-card">
+      <div class="challenge-title">
+        <span>🎯 Visual Challenge: Find your secret character and submit its mapped direction</span>
+      </div>
+
+      <div class="hint-box">
+        Look for your private secret character in the color buckets below. Check which color bucket contains it, then select the corresponding direction from your personal legend.
+      </div>
+
+      <div class="color-groups-container">
+        <div class="color-card red">
+          <div class="color-header">
+            <span>Red</span>
+            <span class="color-badge">Group 1</span>
+          </div>
+          <div class="char-bubbles" id="bubbles-red"></div>
+        </div>
+
+        <div class="color-card green">
+          <div class="color-header">
+            <span>Green</span>
+            <span class="color-badge">Group 2</span>
+          </div>
+          <div class="char-bubbles" id="bubbles-green"></div>
+        </div>
+
+        <div class="color-card blue">
+          <div class="color-header">
+            <span>Blue</span>
+            <span class="color-badge">Group 3</span>
+          </div>
+          <div class="char-bubbles" id="bubbles-blue"></div>
+        </div>
+
+        <div class="color-card yellow">
+          <div class="color-header">
+            <span>Yellow</span>
+            <span class="color-badge">Group 4</span>
+          </div>
+          <div class="char-bubbles" id="bubbles-yellow"></div>
+        </div>
+      </div>
+
+      <div class="controls-container">
+        <label class="meta-label">Select Direction</label>
+        <div class="direction-buttons">
+          <button class="dir-btn" data-dir="U">
+            <span class="arrow">⬆️</span>
+            <span>Up (U)</span>
+          </button>
+          <button class="dir-btn" data-dir="D">
+            <span class="arrow">⬇️</span>
+            <span>Down (D)</span>
+          </button>
+          <button class="dir-btn" data-dir="L">
+            <span class="arrow">⬅️</span>
+            <span>Left (L)</span>
+          </button>
+          <button class="dir-btn" data-dir="R">
+            <span class="arrow">➡️</span>
+            <span>Right (R)</span>
+          </button>
+          <button class="dir-btn" data-dir="S">
+            <span class="arrow">⏭️</span>
+            <span>Skip (S)</span>
+          </button>
+        </div>
+
+        <div class="action-row">
+          <button class="btn-primary" id="btn-submit" disabled>Authorize Signature</button>
+          <button class="btn-secondary" id="btn-cancel">Cancel Request</button>
+        </div>
+      </div>
+    </div>
+
+    <!-- Status Cards -->
+    <div class="status-card authorized" id="status-authorized">
+      ✅ AUTHENTICATION AUTHORIZED! The microkernel has signed your SSH request once. You may return to your terminal.
+    </div>
+    <div class="status-card failed" id="status-failed">
+      ❌ AUTHENTICATION FAILED: Incorrect response submitted. The microkernel has refused signing authorization.
+    </div>
+    <div class="status-card expired" id="status-expired">
+      ⏳ SESSION EXPIRED: The authorization challenge window has elapsed. No signature was authorized.
+    </div>
+    <div class="status-card cancelled" id="status-cancelled">
+      🛑 REQUEST CANCELLED: The signing operation was cancelled by the user.
+    </div>
+  </div>
+
+  <script src="/app.js"></script>
+</body>
+</html>

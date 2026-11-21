@@ -112,12 +112,24 @@ impl AgentBackend for MockBackend {
 /// Hosted backend that relays queries to the Humbled Xous signer over TCP.
 pub struct HostedBackend {
     signer_addr: String,
+    web_ui_url: String,
+    require_challenge: bool,
 }
 
 impl HostedBackend {
     pub fn new(signer_addr: &str) -> Self {
         Self {
             signer_addr: signer_addr.to_string(),
+            web_ui_url: "http://127.0.0.1:44556".to_string(),
+            require_challenge: true,
+        }
+    }
+
+    pub fn with_options(signer_addr: &str, web_ui_url: &str, require_challenge: bool) -> Self {
+        Self {
+            signer_addr: signer_addr.to_string(),
+            web_ui_url: web_ui_url.to_string(),
+            require_challenge,
         }
     }
 
@@ -159,10 +171,104 @@ impl AgentBackend for HostedBackend {
             return Err(AgentError::KeyNotFound);
         }
 
+        if !self.require_challenge {
+            let sign_resp = client
+                .sign(data)
+                .map_err(|e| AgentError::SigningFailed(e.to_string()))?;
+            return Ok(sign_resp.ssh_signature_blob);
+        }
+
+        // v0.2 Challenge-Gated Signing Flow
+        use sha2::{Digest, Sha256};
+        let payload_digest = hex::encode(Sha256::digest(data));
+
+        println!("\n================================================================================");
+        println!("[HUMBLED AUTH] Visual Challenge Authorization Required for SSH Signing!");
+        println!("[HUMBLED AUTH] Payload Digest: {}", payload_digest);
+
+        let begin_resp = client
+            .begin_signing_request(&payload_digest, data.len(), 60)
+            .map_err(|e| AgentError::SigningFailed(format!("Failed to initiate challenge: {e}")))?;
+
+        let session_id = begin_resp.session_id;
+        let auth_url = format!("{}/?session={}", self.web_ui_url, session_id);
+
+        let active_info = serde_json::json!({
+            "session_id": session_id,
+            "auth_url": auth_url,
+            "payload_digest": payload_digest,
+            "timestamp": std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_secs()).unwrap_or(0),
+        });
+        let _ = std::fs::create_dir_all(".ai");
+        let _ = std::fs::write(".ai/humbled_active_session.json", active_info.to_string());
+
+        println!("[HUMBLED AUTH] Active Session: {}", session_id);
+        println!("[HUMBLED AUTH] Please open in your browser to complete authorization:");
+        println!("               ==> {}", auth_url);
+        println!("================================================================================");
+
+        #[cfg(target_os = "windows")]
+        {
+            let _ = std::process::Command::new("cmd")
+                .args(["/c", "start", &auth_url])
+                .spawn();
+        }
+
+        let start_time = std::time::Instant::now();
+        let timeout = std::time::Duration::from_secs(60);
+
+        loop {
+            if start_time.elapsed() > timeout {
+                println!("[HUMBLED AUTH] Timed out waiting for browser challenge completion.");
+                return Err(AgentError::SigningFailed(
+                    "Visual challenge authorization timed out".into(),
+                ));
+            }
+
+            std::thread::sleep(std::time::Duration::from_millis(500));
+
+            let status = client
+                .get_session_status(&session_id)
+                .map_err(|e| AgentError::SigningFailed(format!("Session status check failed: {e}")))?;
+
+            match status.state {
+                SessionState::Authorized => {
+                    println!("[HUMBLED AUTH] Microkernel verification succeeded! Signing payload...");
+                    break;
+                }
+                SessionState::Failed => {
+                    println!("[HUMBLED AUTH] Visual challenge failed: authorization denied by microkernel.");
+                    return Err(AgentError::SigningFailed(
+                        "Visual challenge authorization denied".into(),
+                    ));
+                }
+                SessionState::Expired => {
+                    println!("[HUMBLED AUTH] Visual challenge session expired.");
+                    return Err(AgentError::SigningFailed(
+                        "Visual challenge session expired".into(),
+                    ));
+                }
+                SessionState::Cancelled => {
+                    println!("[HUMBLED AUTH] Visual challenge cancelled by user.");
+                    return Err(AgentError::SigningFailed(
+                        "Visual challenge cancelled".into(),
+                    ));
+                }
+                SessionState::Pending | SessionState::Challenging => {}
+                SessionState::Completed | SessionState::Signing => {
+                    println!("[HUMBLED AUTH] Authorization already consumed.");
+                    return Err(AgentError::SigningFailed(
+                        "Authorization already consumed".into(),
+                    ));
+                }
+            }
+        }
+
         let sign_resp = client
             .sign(data)
-            .map_err(|e| AgentError::SigningFailed(e.to_string()))?;
+            .map_err(|e| AgentError::SigningFailed(format!("Signing failed: {e}")))?;
 
+        println!("[HUMBLED AUTH] Signature generated and returned to OpenSSH client.");
         Ok(sign_resp.ssh_signature_blob)
     }
 }

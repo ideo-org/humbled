@@ -15,3 +15,21 @@ kernel_version = "0.9.38"
 xous_version = "0.9.71"
 license = "Apache-2.0 / MIT"
 role = "Xous microkernel, hosted environment, IPC message contract"
+
+[reference.1p-wallet-streamlit]
+repository = "https://github.com/ideo-mind/1p-wallet.streamlit.git"
+commit = "9e0a6165ef1a0239c8ab34636848cfb1e098a06a"
+license = "MIT"
+role = "Reference implementation: 1-round visual challenge and direction mapping"
+
+[reference.moneypot-evm]
+repository = "https://github.com/ideo-mind/moneypot.evm.git"
+commit = "2279ca8394c16e5b16d6d83e1a3ddc36b6396d8f"
+license = "MIT"
+role = "Reference implementation: browser UI, color-group rendering, and visual authentication"
+
+[reference.auth-money]
+repository = "https://github.com/ideo-mind/auth.money.git"
+commit = "757d4da44ecd30d085c22e5451ce7ecd07b3f515"
+license = "MIT"
+role = "Reference implementation: 1P authentication challenge generation and cryptographic verification"

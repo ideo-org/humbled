@@ -125,6 +125,8 @@ fn main() -> io::Result<()> {
     let mut pipe_name = r"\\.\pipe\humbled-ssh-agent".to_string();
     let mut tcp_addr: Option<String> = None;
     let mut comment = "humbled-agent@xous".to_string();
+    let mut web_ui_url = "http://127.0.0.1:44556".to_string();
+    let mut unprotected_bypass = false;
 
     let mut i = 1;
     while i < args.len() {
@@ -151,6 +153,15 @@ fn main() -> io::Result<()> {
                     i += 1;
                 }
             }
+            "--web-ui" | "-w" => {
+                if i + 1 < args.len() {
+                    web_ui_url = args[i + 1].clone();
+                    i += 1;
+                }
+            }
+            "--unprotected-v01-bypass" => {
+                unprotected_bypass = true;
+            }
             "--pipe" | "-p" => {
                 if i + 1 < args.len() {
                     pipe_name = args[i + 1].clone();
@@ -172,21 +183,25 @@ fn main() -> io::Result<()> {
             "--help" | "-h" => {
                 println!("Usage: humbled-agent [OPTIONS]");
                 println!("Options:");
-                println!("  --mock               Run in mock mode with internal ephemeral key");
+                println!("  --mock                     Run in mock mode with internal ephemeral key");
                 println!(
-                    "  --dabao, --static    Run in mock mode with hardcoded Dabao static test key"
+                    "  --dabao, --static          Run in mock mode with hardcoded Dabao static test key"
                 );
-                println!("  --existing           Run in mock mode with existing user key (~/.ssh/id_ed25519)");
-                println!("  --key-file, -k <P>   Run in mock mode loading key from specified file");
+                println!("  --existing                 Run in mock mode with existing user key (~/.ssh/id_ed25519)");
+                println!("  --key-file, -k <P>         Run in mock mode loading key from specified file");
                 println!(
-                    "  --signer, -s <ADDR>  Address of hosted signer (default: 127.0.0.1:44555)"
+                    "  --signer, -s <ADDR>        Address of hosted signer (default: 127.0.0.1:44555)"
                 );
-                println!("  --pipe, -p <NAME>    Named pipe name (default: \\\\.\\pipe\\humbled-ssh-agent)");
                 println!(
-                    "  --tcp, -t <ADDR>     Also listen on TCP address (e.g. 127.0.0.1:44557)"
+                    "  --web-ui, -w <URL>         URL of visual challenge UI (default: http://127.0.0.1:44556)"
                 );
-                println!("  --comment, -c <TXT>  Identity comment for mock mode");
-                println!("  --help, -h           Show this help message");
+                println!("  --unprotected-v01-bypass   Bypass visual challenge authorization (legacy v0.1 mode)");
+                println!("  --pipe, -p <NAME>          Named pipe name (default: \\\\.\\pipe\\humbled-ssh-agent)");
+                println!(
+                    "  --tcp, -t <ADDR>           Also listen on TCP address (e.g. 127.0.0.1:44557)"
+                );
+                println!("  --comment, -c <TXT>        Identity comment for mock mode");
+                println!("  --help, -h                 Show this help message");
                 return Ok(());
             }
             _ => {}
@@ -274,10 +289,13 @@ fn main() -> io::Result<()> {
         }
     } else {
         println!(
-            "[INFO] Initializing HostedBackend pointing to tcp://{}...",
-            signer_target
+            "[INFO] Initializing HostedBackend pointing to tcp://{} (UI: {})...",
+            signer_target, web_ui_url
         );
-        Arc::new(HostedBackend::new(&signer_target))
+        if unprotected_bypass {
+            eprintln!("[WARN] Agent running with UNPROTECTED V0.1 BYPASS: Visual challenges disabled!");
+        }
+        Arc::new(HostedBackend::with_options(&signer_target, &web_ui_url, !unprotected_bypass))
     };
 
     #[cfg(windows)]

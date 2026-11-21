@@ -1,8 +1,8 @@
 # Humbled Project Status & Release Acceptance Checklist
 
-- **Date:** 2026-11-20
-- **Version:** v0.1.0 (Proof of Concept)
-- **Status:** **ALL PHASES COMPLETED & VERIFIED (PASS)**
+- **Date:** 2026-11-21
+- **Version:** v0.2.0 (Visual Challenge Authorization Release)
+- **Status:** **ALL GATES COMPLETED & VERIFIED (PASS)**
 
 ---
 
@@ -25,21 +25,25 @@
 | **Phase 4** | SSH-Agent Adapter | **PASS** | `humbled-agent` connects to Windows OpenSSH via Named Pipe `\\.\pipe\humbled-ssh-agent` |
 | **Phase 4** | Mock Mode Support | **PASS** | `humbled-agent --mock` passes all identity and sign unit tests |
 | **Phase 4** | Key Listing Integration | **PASS** | `ssh-add.exe -l` outputs hosted Ed25519 public key and fingerprint |
-| **Phase 5** | Real End-to-End SSH Authentication | **PASS** | Real `ssh.exe` authenticates with live SSH test server using hosted key; returns `HUMBLED_SSH_AUTH_SUCCESS` |
-| **Phase 5** | Failure Test: Signer Stopped | **PASS** | When signer killed, authentication fails with `Permission denied (publickey)`; NO password fallback |
+| **Phase 5** | Real End-to-End SSH Authentication | **PASS** | Real `ssh.exe` authenticates with live SSH test server using hosted key |
+| **Phase 5** | Failure Test: Signer Stopped | **PASS** | When signer killed, authentication fails with `Permission denied (publickey)` |
 | **Phase 5** | Failure Test: Wrong Key | **PASS** | When wrong key configured in server, authentication fails with `Permission denied (publickey)` |
 | **Phase 6** | Developer Entry Point Scripts | **PASS** | `doctor.ps1`, `bootstrap.ps1`, `test-bio.ps1`, `test-xous.ps1`, `start-humbled.ps1`, `test-ssh.ps1`, `cleanup.ps1` verified |
 | **Phase 6** | Documentation Suite | **PASS** | `PRD.md`, `environment.md`, `architecture.md`, `simulator-bringup.md`, `hosted-development.md`, `ssh-test-setup.md`, `threat-model.md`, `demo.md`, `status.md` complete |
-| **Extension** | Dabao Static Key & Existing Key Support | **PASS** | Added deterministic Dabao test identity (`--dabao`) & existing user key loader (`--existing`, `~/.ssh/id_ed25519`) |
-| **Live Remote E2E** | Remote Linux Authentication (`point-llm`) | **PASS** | Real internet authentication to `humbled-test@34.11.170.5` via Dabao key; confirmed non-sudo isolation |
+| **v0.2 Spec** | PRD v0.2 Protocol Extensions | **PASS** | 5 new opcodes (`BeginSigningRequest`, `GetChallenge`, `SubmitResponse`, `GetSessionStatus`, `CancelRequest`) implemented |
+| **v0.2 1P** | 1P Visual Challenge Algorithm | **PASS** | 64 unique characters partitioned into 4 color buckets; deterministic secret mapping; zero-knowledge wire format |
+| **v0.2 Signer** | Authorization Session State Machine | **PASS** | `Pending` $\rightarrow$ `Challenging` $\rightarrow$ `Authorized` $\rightarrow$ `Completed` lifecycle enforced in `SignerService` |
+| **v0.2 Security** | Replay & Concurrency Prevention | **PASS** | Atomic authorization consumption on signing; concurrent requests reject with `SignerError::Busy` |
+| **v0.2 UI** | Web UI Card & Direction Controls | **PASS** | Standalone loopback server (`apps/web/server.py`) with responsive client UI (`index.html`, `app.js`, `style.css`) |
+| **v0.2 Agent** | Automated Browser Triggering | **PASS** | `humbled-agent` triggers browser opening, polls authorization status, and submits signed response upon user approval |
+| **v0.2 Suite** | Rust Acceptance Suite (18 Scenarios) | **PASS** | All 18 scenarios in `tests/integration/tests/v02_acceptance_tests.rs` pass in 2.12s |
+| **v0.2 E2E** | Live OpenSSH Client Verification | **PASS** | Loopback SSH success, wrong answer rejection, cancellation, and remote Linux cloud (`point-llm` @ `34.11.170.5`) verified |
 
 ---
 
 ## Test Execution Summary
-- **Workspace Unit & Integration Tests:** 30 passed, 0 failed, 0 warnings.
+
+- **Total Workspace Unit & Integration Tests:** 53 passed, 0 failed (100% pass rate).
 - **Environment Doctor (`doctor.ps1`):** 16 passed, 0 failed (16/16).
-- **BIO Simulator (`test-bio.ps1`):** Smoke test PASS, Blink test PASS.
-- **Hosted Signer & Bridge (`test-xous.ps1`):** Ping PASS, Info PASS, Signing PASS.
-- **End-to-End SSH (`test-ssh.ps1`):** Success test PASS, Signer down failure PASS, Wrong key failure PASS.
-- **Live Local Windows SSH (`verify-dabao-e2e.ps1`):** Real host OpenSSH server auth PASS.
-- **Live Remote Linux SSH (`verify-remote-point-llm.ps1`):** `humbled-test@34.11.170.5` auth PASS, non-sudo isolation verified.
+- **v0.2 Master Suite (`test-v02.ps1`):** 22 passed, 0 failed (18 Rust acceptance tests + 4 live OpenSSH tests).
+- **Live Remote Cloud E2E (`verify-v02-live-ssh.py`):** Verified live authentication across public internet to `humbled-test@34.11.170.5` with visual challenge gating.

@@ -1,124 +1,103 @@
-# Humbled Step-by-Step Demonstration Runbook
+# Humbled v0.2 Interactive Demo & Runbook
 
-This guide describes how to reproduce and verify the Humbled Proof of Concept end-to-end on Windows Server 2022.
-
----
-
-## Prerequisites
-Ensure PowerShell is open in the workspace root (`N:\hack\humbled`).
+This guide details the step-by-step procedures for running and verifying the **Humbled v0.2** Proof of Concept with visual challenge authorization.
 
 ---
 
-## Step 1: Environment Health Check
-Verify that all compilers, runtimes, containers, and tools are in working order:
+## 1. Prerequisites Check
+
+Verify your local environment with the Doctor script:
 
 ```powershell
 .\tools\windows\doctor.ps1
 ```
-**Expected Outcome:** `DOCTOR SUMMARY: ALL CHECKS PASSED (16/16)`
+Expected output:
+```
+DOCTOR SUMMARY: ALL CHECKS PASSED (16/16)
+```
 
 ---
 
-## Step 2: Bootstrap Dependencies & Build
-Set up upstreams, verify containers, and compile all binaries:
+## 2. Automated Master Verification Suite
+
+Run the complete automated verification suite (18 Rust acceptance tests + 4 live OpenSSH client tests):
 
 ```powershell
-.\tools\windows\bootstrap.ps1
+.\tools\windows\test-v02.ps1
 ```
-**Expected Outcome:** Upstreams checked out at pinned commits, cargo workspace compiled, all unit tests passed.
+
+This master script verifies:
+1. **18/18 Rust Protocol & Security Invariants:** Concurrency control, replay prevention, payload mismatch rejection, cancellation, expiration, error resilience.
+2. **4/4 Live Native OpenSSH Client Tests:**
+   - Test 1: Real SSH login on loopback with correct visual challenge response (**PASS**).
+   - Test 2: Negative test with incorrect challenge response (**REJECTED**).
+   - Test 3: Negative test with user cancellation (**REJECTED**).
+   - Test 4: Real SSH login over the public internet to remote cloud server `humbled-test@34.11.170.5` (**PASS**).
 
 ---
 
-## Step 3: Phase 1 — BIO Simulation Verification
-Run the Baochip BIO simulator smoke test and blink firmware simulation:
+## 3. Manual Interactive Demo (Step-by-Step)
 
+To experience the interactive visual challenge interface in your web browser:
+
+### Step 1: Clean Environment
 ```powershell
-.\tools\windows\test-bio.ps1
-```
-**Expected Outcome:**
-- `sfr_cfginfo @0x04 = 0x10000408 -> PASS`
-- `gpio_out[21]: 0 -> 1 -> 0`
-- Waveform artifacts verified: [tools/simulator/smoke-trace.fst](file:///N:/hack/humbled/tools/simulator/smoke-trace.fst) and [tools/simulator/blink-trace.fst](file:///N:/hack/humbled/tools/simulator/blink-trace.fst).
-
----
-
-## Step 4: Phase 2 & 3 — Xous Hosted Signer & Bridge
-Verify the hosted signer service, Ping request-reply, and Ed25519 cryptographic signing:
-
-```powershell
-.\tools\windows\test-xous.ps1
-```
-**Expected Outcome:**
-- `[PASS] Pong received with matching sequence payload: HUMBLED-PING-SEQUENCE-42`
-- `[PASS] Independent signature verification SUCCEEDED!`
-
----
-
-## Step 5: Phase 4 & 5 — End-to-End SSH Authentication
-Execute the complete End-to-End SSH test suite using the Windows OpenSSH client:
-
-```powershell
-.\tools\windows\test-ssh.ps1
-```
-**Expected Outcome:**
-- `[PASS] TEST 1 SUCCEEDED: Real SSH authentication succeeded via hosted Xous signer!`
-- `[PASS] TEST 2 SUCCEEDED: Authentication correctly rejected when signer is stopped (No password fallback)!`
-- `[PASS] TEST 3 SUCCEEDED: Authentication correctly rejected for wrong key (No password fallback)!`
-- `ALL PHASE 5 TESTS PASSED SUCCESSFULLY!`
-
----
-
-## Step 6: Interactive Agent Session (Ephemeral, Dabao Static, or Existing Key)
-Start the Humbled stack for interactive shell use:
-
-### Option A: Standard Ephemeral Key (Generates fresh key on start)
-```powershell
-.\tools\windows\start-humbled.ps1
+.\tools\windows\cleanup.ps1
 ```
 
-### Option B: Hardcoded Dabao Static Key (Deterministic for testing & server whitelisting)
-```powershell
-.\tools\windows\start-humbled.ps1 -Dabao
-```
-*Public key:* `ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIJVI2NsM3IAoEPnAmnl741iHmVxw8D1Dssn5Q8w57aTm humbled-hosted@xous`
-*Fingerprint:* `SHA256:gfG5ozXA3gHT0teJdf+p/+KHvh6DO3Xr1o0p18tZvkk`
+### Step 2: Start Humbled Services in Challenge-Gated Mode
+In PowerShell Terminal 1, run the startup script:
 
-### Option C: Existing User Key (Loads from `~/.ssh/id_ed25519`)
 ```powershell
-.\tools\windows\start-humbled.ps1 -Existing
+.\tools\windows\start-humbled.ps1 -Mode Dabao -Port 44555 -SecretChar K
 ```
 
-In any open shell window:
+This starts:
+- `humbled-signer.exe` on `127.0.0.1:44555` with secret character `'K'`.
+- `apps/web/server.py` on `127.0.0.1:44556` serving the visual challenge Web UI.
+- `humbled-agent.exe` attached to named pipe `\\.\pipe\humbled-ssh-agent`.
+
+### Step 3: Configure OpenSSH Client
+In PowerShell Terminal 2, point your OpenSSH client to the Humbled agent named pipe:
+
 ```powershell
 $env:SSH_AUTH_SOCK = "\\.\pipe\humbled-ssh-agent"
 ssh-add.exe -l
 ```
-You will see the identity listed directly from the hosted microkernel/service without the private key ever touching the SSH client.
-
----
-
-## Step 7: Live Remote Linux VM Verification (point-llm)
-Verify real SSH public key authentication over the public internet to an unprivileged non-sudo user on `point-llm` (`34.11.170.5`):
-
-```powershell
-.\tools\windows\verify-remote-point-llm.ps1
+Expected output:
+```
+256 SHA256:bT5+L9uKbDUZSYOoTt3wubfeQz4eGfqPY9xFnClUu5U dabao@humbled-chip (ED25519)
 ```
 
-**Expected Outcome:**
-- `256 SHA256:bT5+L9uKbDUZSYOoTt3wubfeQz4eGfqPY9xFnClUu5U dabao@humbled-chip (ED25519)`
-- `[req:2] Opcode: Sign -> Status: Ok`
-- `REMOTE_DABAO_CHIP_AUTH_VERIFIED`
-- `uid=1029(humbled-test) gid=1030(humbled-test)`
-- `CONFIRMED: sudo rejected (non-privileged user)`
-- `[PASS] REMOTE SSH AUTHENTICATION SUCCEEDED TO POINT-LLM VIA DABAO CHIP KEY!`
-
-This demonstrates that the chip signs the remote challenge in-memory, without exposing the primary Linux user on `point-llm`.
-
----
-
-## Step 8: Clean Up
-When finished, stop all background processes:
+### Step 4: Initiate SSH Connection
+Connect to the remote cloud server or local test SSH server:
 
 ```powershell
-.\tools\windows\cleanup.ps1
+ssh -o StrictHostKeyChecking=no humbled-test@34.11.170.5
 ```
+
+### Step 5: Visual Challenge in Browser
+1. Your default web browser will automatically open:
+   `http://127.0.0.1:44556/?session=sess-xxxxxxxx`
+2. You will see a 64-character grid organized into 4 color buckets: **Red**, **Green**, **Blue**, and **Yellow**.
+3. Locate your secret character (`'K'`) on the grid:
+   - If `'K'` is in the **Red** bucket $\rightarrow$ Click **Up (U)**
+   - If `'K'` is in the **Green** bucket $\rightarrow$ Click **Down (D)**
+   - If `'K'` is in the **Blue** bucket $\rightarrow$ Click **Left (L)**
+   - If `'K'` is in the **Yellow** bucket $\rightarrow$ Click **Right (R)**
+4. As soon as you click the button:
+   - The Web UI sends `POST /api/response`.
+   - The signer validates the answer and authorizes the session.
+   - `humbled-agent` completes the cryptographic signature.
+   - The SSH terminal logs you in immediately:
+     ```
+     humbled-test@point-llm:~$ whoami
+     humbled-test
+     ```
+
+### Step 6: Negative Verification
+Try repeating the login and clicking an intentionally incorrect direction. Notice that:
+1. The Web UI displays an alert: `Authorization denied: Incorrect challenge response`.
+2. The SSH terminal immediately closes with:
+   `sign_and_send_pubkey: signing failed for ED25519 "dabao@humbled-chip" from agent: agent refused operation`
+   `Permission denied (publickey).`

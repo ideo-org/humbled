@@ -19,6 +19,11 @@ pub enum Opcode {
     GenerateEphemeralIdentity = 3,
     GetPublicKey = 4,
     Sign = 5,
+    BeginSigningRequest = 6,
+    GetChallenge = 7,
+    SubmitResponse = 8,
+    GetSessionStatus = 9,
+    CancelRequest = 10,
 }
 
 impl TryFrom<u8> for Opcode {
@@ -32,6 +37,11 @@ impl TryFrom<u8> for Opcode {
             3 => Ok(Opcode::GenerateEphemeralIdentity),
             4 => Ok(Opcode::GetPublicKey),
             5 => Ok(Opcode::Sign),
+            6 => Ok(Opcode::BeginSigningRequest),
+            7 => Ok(Opcode::GetChallenge),
+            8 => Ok(Opcode::SubmitResponse),
+            9 => Ok(Opcode::GetSessionStatus),
+            10 => Ok(Opcode::CancelRequest),
             other => Err(ProtocolError::UnsupportedOpcode(other)),
         }
     }
@@ -383,6 +393,214 @@ pub struct SignResponsePayload {
 }
 
 // ---------------------------------------------------------------------------
+// PRD v0.2 Visual Challenge & Authorization State Machine Types
+// ---------------------------------------------------------------------------
+
+#[derive(serde::Serialize, serde::Deserialize, Debug, Clone, Copy, PartialEq, Eq)]
+pub enum SessionState {
+    Pending,
+    Challenging,
+    Authorized,
+    Signing,
+    Completed,
+    Failed,
+    Expired,
+    Cancelled,
+}
+
+impl std::fmt::Display for SessionState {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            SessionState::Pending => write!(f, "Pending"),
+            SessionState::Challenging => write!(f, "Challenging"),
+            SessionState::Authorized => write!(f, "Authorized"),
+            SessionState::Signing => write!(f, "Signing"),
+            SessionState::Completed => write!(f, "Completed"),
+            SessionState::Failed => write!(f, "Failed"),
+            SessionState::Expired => write!(f, "Expired"),
+            SessionState::Cancelled => write!(f, "Cancelled"),
+        }
+    }
+}
+
+#[derive(serde::Serialize, serde::Deserialize, Debug, Clone, PartialEq, Eq)]
+pub struct BeginSigningRequestPayload {
+    pub payload_digest: String,
+    pub payload_len: usize,
+    pub key_type: String,
+    pub timeout_secs: u64,
+}
+
+#[derive(serde::Serialize, serde::Deserialize, Debug, Clone, PartialEq, Eq)]
+pub struct BeginSigningResponsePayload {
+    pub session_id: String,
+    pub challenge_id: String,
+    pub expires_at: u64,
+    pub timeout_secs: u64,
+}
+
+#[derive(serde::Serialize, serde::Deserialize, Debug, Clone, PartialEq, Eq)]
+pub struct GetChallengePayload {
+    pub session_id: String,
+}
+
+#[derive(serde::Serialize, serde::Deserialize, Debug, Clone, PartialEq, Eq, Default)]
+pub struct ChallengeColorGroups {
+    pub red: Vec<String>,
+    pub green: Vec<String>,
+    pub blue: Vec<String>,
+    pub yellow: Vec<String>,
+}
+
+#[derive(serde::Serialize, serde::Deserialize, Debug, Clone, PartialEq, Eq)]
+pub struct ChallengeData {
+    pub session_id: String,
+    pub challenge_id: String,
+    pub round: u32,
+    pub grid: String,
+    pub color_groups: ChallengeColorGroups,
+    pub colors: std::collections::HashMap<String, String>,
+    pub directions: Vec<String>,
+    pub timeout_remaining_secs: u64,
+    pub payload_digest: String,
+    pub key_fingerprint: String,
+}
+
+#[derive(serde::Serialize, serde::Deserialize, Debug, Clone, PartialEq, Eq)]
+pub struct SubmitResponsePayload {
+    pub session_id: String,
+    pub round: u32,
+    pub response: String,
+}
+
+#[derive(serde::Serialize, serde::Deserialize, Debug, Clone, PartialEq, Eq)]
+pub struct SubmitResponseResult {
+    pub session_id: String,
+    pub status: SessionState,
+    pub message: String,
+}
+
+#[derive(serde::Serialize, serde::Deserialize, Debug, Clone, PartialEq, Eq)]
+pub struct SessionStatusPayload {
+    pub session_id: String,
+}
+
+#[derive(serde::Serialize, serde::Deserialize, Debug, Clone, PartialEq, Eq)]
+pub struct SessionStatusResponse {
+    pub session_id: String,
+    pub state: SessionState,
+    pub payload_digest: String,
+    pub created_at: u64,
+    pub expires_at: u64,
+    pub message: String,
+}
+
+#[derive(serde::Serialize, serde::Deserialize, Debug, Clone, PartialEq, Eq)]
+pub struct CancelRequestPayload {
+    pub session_id: String,
+}
+
+pub const DEFAULT_SECRET_CHAR: char = 'K';
+
+pub fn default_color_hex_map() -> std::collections::HashMap<String, String> {
+    let mut map = std::collections::HashMap::new();
+    map.insert("red".to_string(), "#EF4444".to_string());
+    map.insert("green".to_string(), "#10B981".to_string());
+    map.insert("blue".to_string(), "#3B82F6".to_string());
+    map.insert("yellow".to_string(), "#F59E0B".to_string());
+    map
+}
+
+pub fn default_direction_legend() -> std::collections::HashMap<String, String> {
+    let mut map = std::collections::HashMap::new();
+    map.insert("red".to_string(), "U".to_string());
+    map.insert("green".to_string(), "D".to_string());
+    map.insert("blue".to_string(), "L".to_string());
+    map.insert("yellow".to_string(), "R".to_string());
+    map.insert("skip".to_string(), "S".to_string());
+    map
+}
+
+pub fn generate_1p_challenge<R: rand::Rng>(
+    session_id: &str,
+    challenge_id: &str,
+    payload_digest: &str,
+    key_fingerprint: &str,
+    timeout_remaining_secs: u64,
+    secret_char: char,
+    legend: &std::collections::HashMap<String, String>,
+    rng: &mut R,
+) -> (ChallengeData, String) {
+    // 64 unique characters so every character in the challenge grid appears exactly once
+    const DOMAIN: &[u8] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789#$";
+    let mut grid_chars: Vec<char> = DOMAIN.iter().map(|&b| b as char).collect();
+    
+    use rand::seq::SliceRandom;
+    grid_chars.shuffle(rng);
+
+    if !grid_chars.contains(&secret_char) {
+        let idx = rng.gen_range(0..grid_chars.len());
+        grid_chars[idx] = secret_char;
+    }
+
+    let mut color_groups = ChallengeColorGroups::default();
+    let mut secret_color = "skip".to_string();
+
+    for (i, &ch) in grid_chars.iter().enumerate() {
+        let color = match i % 4 {
+            0 => {
+                color_groups.red.push(ch.to_string());
+                "red"
+            }
+            1 => {
+                color_groups.green.push(ch.to_string());
+                "green"
+            }
+            2 => {
+                color_groups.blue.push(ch.to_string());
+                "blue"
+            }
+            _ => {
+                color_groups.yellow.push(ch.to_string());
+                "yellow"
+            }
+        };
+        if ch == secret_char {
+            secret_color = color.to_string();
+        }
+    }
+
+    let expected = legend.get(&secret_color).cloned().unwrap_or_else(|| "S".to_string());
+    let grid_str: String = grid_chars.into_iter().collect();
+
+    let data = ChallengeData {
+        session_id: session_id.to_string(),
+        challenge_id: challenge_id.to_string(),
+        round: 1,
+        grid: grid_str,
+        color_groups,
+        colors: default_color_hex_map(),
+        directions: vec![
+            "U".to_string(),
+            "D".to_string(),
+            "L".to_string(),
+            "R".to_string(),
+            "S".to_string(),
+        ],
+        timeout_remaining_secs,
+        payload_digest: payload_digest.to_string(),
+        key_fingerprint: key_fingerprint.to_string(),
+    };
+
+    (data, expected)
+}
+
+pub fn verify_1p_response(expected: &str, user_input: &str) -> bool {
+    let clean_input = user_input.trim().to_uppercase();
+    clean_input == expected.to_uppercase()
+}
+
+// ---------------------------------------------------------------------------
 // OpenSSH Wire Encoding Helpers
 // ---------------------------------------------------------------------------
 
@@ -718,5 +936,63 @@ Eagp7/dv/A6/Qyk8noDDgO4fO5RNSIRGh0vPbbt3g8BJf+Ub2mqVCiFoDUhbC3YVYqmMqm\n\
             result,
             Err(ProtocolError::Serialization(msg)) if msg.contains("not ssh-ed25519")
         ));
+    }
+
+    #[test]
+    fn test_v02_opcodes_roundtrip() {
+        let opcodes = [
+            Opcode::BeginSigningRequest,
+            Opcode::GetChallenge,
+            Opcode::SubmitResponse,
+            Opcode::GetSessionStatus,
+            Opcode::CancelRequest,
+        ];
+        for op in opcodes {
+            let req = Request::new(op, 99, b"test-payload".to_vec()).unwrap();
+            let bytes = req.to_bytes();
+            let parsed = Request::from_bytes(&bytes).unwrap();
+            assert_eq!(parsed.op, op);
+            assert_eq!(parsed.req_id, 99);
+            assert_eq!(parsed.payload, b"test-payload");
+        }
+    }
+
+    #[test]
+    fn test_1p_challenge_generation_and_verification() {
+        let mut rng = rand::thread_rng();
+        let legend = default_direction_legend();
+        let secret = 'K';
+
+        let (challenge, expected) = generate_1p_challenge(
+            "sess-123",
+            "chal-456",
+            "deadbeef",
+            "SHA256:fingerprint",
+            60,
+            secret,
+            &legend,
+            &mut rng,
+        );
+
+        assert_eq!(challenge.session_id, "sess-123");
+        assert_eq!(challenge.challenge_id, "chal-456");
+        assert_eq!(challenge.round, 1);
+        assert_eq!(challenge.grid.len(), 64);
+        assert!(challenge.grid.contains('K'));
+
+        // Positive test: correct expected answer passes
+        assert!(verify_1p_response(&expected, &expected));
+        assert!(verify_1p_response(&expected, &expected.to_lowercase()));
+
+        // Negative test: wrong answers fail
+        let wrong_answers = ["U", "D", "L", "R", "S"]
+            .iter()
+            .filter(|&&a| a != expected)
+            .copied()
+            .collect::<Vec<_>>();
+
+        for wrong in wrong_answers {
+            assert!(!verify_1p_response(&expected, wrong));
+        }
     }
 }

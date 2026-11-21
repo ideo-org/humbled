@@ -16,6 +16,12 @@ foreach ($procName in $processNames) {
     }
 }
 
+# Stop any running python web servers or test ssh daemons
+Get-CimInstance Win32_Process -Filter "CommandLine LIKE '%apps/web/server.py%' OR CommandLine LIKE '%test_sshd.py%'" -ErrorAction SilentlyContinue | ForEach-Object {
+    Stop-Process -Id $_.ProcessId -Force -ErrorAction SilentlyContinue
+    Write-Host "[CLEANUP] Stopped python server PID $($_.ProcessId)" -ForegroundColor Green
+}
+
 # Remove running state file
 $stateFile = "N:\hack\humbled\.ai\humbled_running_state.json"
 if (Test-Path $stateFile) {

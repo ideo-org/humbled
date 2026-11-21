@@ -10,6 +10,7 @@ use humbled_test_support::verify_ssh_wire_signature;
 
 fn spawn_test_signer(addr: &str) -> Arc<SignerService> {
     let signer = Arc::new(SignerService::with_ephemeral_identity("test-signer@xous"));
+    signer.set_require_authorization(false);
     let listener = TcpListener::bind(addr).expect("Bind test signer");
     let signer_clone = Arc::clone(&signer);
 
@@ -36,7 +37,7 @@ fn test_agent_with_hosted_signer_backend() {
     let _signer = spawn_test_signer(signer_addr);
     thread::sleep(std::time::Duration::from_millis(100));
 
-    let backend = HostedBackend::new(signer_addr);
+    let backend = HostedBackend::with_options(signer_addr, "http://127.0.0.1:44556", false);
 
     // 1. Request Identities
     let req_identities = vec![SSH_AGENTC_REQUEST_IDENTITIES];
