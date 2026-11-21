@@ -1,0 +1,12 @@
+[wokwi]
+version = 1
+firmware = "build/firmware.bin"
+elf = "build/firmware.elf"
+
+[diagram]
+filename = "diagram.json"
+
+[networking]
+# Note: Wokwi IoT Gateway requires a paid Wokwi Club subscription to bridge
+# Wi-Fi packets between the simulated ESP32 and host loopback (host.wokwi.internal).
+gateway = "host.wokwi.internal"

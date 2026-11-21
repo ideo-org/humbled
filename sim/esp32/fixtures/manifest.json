@@ -1,0 +1,124 @@
+{
+  "version": "0.3.0",
+  "client": "web2",
+  "budget_bytes": 1572864,
+  "total_bytes": 229544,
+  "utilization_pct": 14.59,
+  "file_count": 19,
+  "files": [
+    {
+      "path": "/_app/immutable/assets/0.D_dPsYuO.css",
+      "size_bytes": 66948,
+      "sha256": "0d9ef179db1fd9fbbfa5f3dbcc6285a95c36a834d26fbd331c2ff88dba5ddb7e",
+      "mime_type": "text/css"
+    },
+    {
+      "path": "/_app/immutable/chunks/Beqi9dRN.js",
+      "size_bytes": 1320,
+      "sha256": "4136f1ac068957a149b0e3a63b47add9afaefef81a3bf0c61f6a30d79ecfffc0",
+      "mime_type": "application/javascript"
+    },
+    {
+      "path": "/_app/immutable/chunks/Byvy5ogJ.js",
+      "size_bytes": 52374,
+      "sha256": "1814deddbc9ca47170aa622edb4bbab02ef90c3aade0a9885573a1143ede150d",
+      "mime_type": "application/javascript"
+    },
+    {
+      "path": "/_app/immutable/chunks/CRC5gYgZ.js",
+      "size_bytes": 28779,
+      "sha256": "13af416024fac4f649df68566d0f1fe8ddfe9476fb2ebe1701b4d44fb76a57cc",
+      "mime_type": "application/javascript"
+    },
+    {
+      "path": "/_app/immutable/chunks/Ci7dNcnP.js",
+      "size_bytes": 52,
+      "sha256": "8ed4e27db5d392003ebb9a98991f5a2a6893f00d1c96b68eabb006b340a494c6",
+      "mime_type": "application/javascript"
+    },
+    {
+      "path": "/_app/immutable/chunks/DaJQu-2f.js",
+      "size_bytes": 40847,
+      "sha256": "7ed14c20e3e16ff8684fe2198338918592a3bf81b5f005be175f05adcc5db4f5",
+      "mime_type": "application/javascript"
+    },
+    {
+      "path": "/_app/immutable/chunks/DclECHGd.js",
+      "size_bytes": 1630,
+      "sha256": "8674df70cbffd5753771a8dd5b08ac3b6ec29c1170468e46848760a0ffeea550",
+      "mime_type": "application/javascript"
+    },
+    {
+      "path": "/_app/immutable/chunks/DcuenmZc.js",
+      "size_bytes": 4565,
+      "sha256": "82f9ff43b411b4c04f099cb47bc47e5bb78f566b1f798219962cab3c85da61dd",
+      "mime_type": "application/javascript"
+    },
+    {
+      "path": "/_app/immutable/chunks/UVP_-5rq.js",
+      "size_bytes": 22,
+      "sha256": "3e5e3cf778c03b48152a289592736edac892c659d6e6eed91139d0d651dddee3",
+      "mime_type": "application/javascript"
+    },
+    {
+      "path": "/_app/immutable/entry/app.CypYZHCY.js",
+      "size_bytes": 1302,
+      "sha256": "0baf895dfcdc1a17a0dca3d34cdf6128f58b1d3251ce873e797590c14c43f50a",
+      "mime_type": "application/javascript"
+    },
+    {
+      "path": "/_app/immutable/entry/payload.DSmR2FwN.js",
+      "size_bytes": 65,
+      "sha256": "b7cba7b44b2397c7d28f7db4a34ec734a985e64ff27d74ddf8d9645cf814f09f",
+      "mime_type": "application/javascript"
+    },
+    {
+      "path": "/_app/immutable/entry/start.CjTNl12-.js",
+      "size_bytes": 548,
+      "sha256": "176844b855b8fdd71e0d8a1cf349ae7e03a3fc928ab7f902d62a3a662a46f58d",
+      "mime_type": "application/javascript"
+    },
+    {
+      "path": "/_app/immutable/nodes/0.Dg0qk2o2.js",
+      "size_bytes": 5713,
+      "sha256": "8fa35c48aaf69357ab5e33695e87b08db89765a4808cdbd46b75b26203ba2666",
+      "mime_type": "application/javascript"
+    },
+    {
+      "path": "/_app/immutable/nodes/1.dcU02lkz.js",
+      "size_bytes": 352,
+      "sha256": "7cf81eb31346a45ce4d69b9e09ac9324e56cdf02008b8c1a2cb8aebba1964163",
+      "mime_type": "application/javascript"
+    },
+    {
+      "path": "/_app/immutable/nodes/2.9kvxV2j5.js",
+      "size_bytes": 17702,
+      "sha256": "eec20de0bfeee89ddbd026d194f8c901ddbc8ceea31b920209942111c3525873",
+      "mime_type": "application/javascript"
+    },
+    {
+      "path": "/_app/immutable/nodes/3.CwSuLW47.js",
+      "size_bytes": 5800,
+      "sha256": "f6db34ab6258c6edcb25552d5dda22a46c2c810a523fe53ee4cefd0b380551a6",
+      "mime_type": "application/javascript"
+    },
+    {
+      "path": "/_app/version.json",
+      "size_bytes": 27,
+      "sha256": "ae156fa1ffc83f058be8781f2db449f067361f475c8ca357553c02f93a42b54b",
+      "mime_type": "application/json"
+    },
+    {
+      "path": "/index.html",
+      "size_bytes": 1435,
+      "sha256": "c993d783e8ac40f9b32b109abfcfc073b2e491338cd2d35df9a90bf451a63b11",
+      "mime_type": "text/html; charset=utf-8"
+    },
+    {
+      "path": "/robots.txt",
+      "size_bytes": 63,
+      "sha256": "b033243267bcbdab84cb01e940811d6d77a894d78f0470faaf0eb43f8e4efcc9",
+      "mime_type": "text/plain"
+    }
+  ]
+}
