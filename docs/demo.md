@@ -97,7 +97,26 @@ You will see the identity listed directly from the hosted microkernel/service wi
 
 ---
 
-## Step 7: Clean Up
+## Step 7: Live Remote Linux VM Verification (point-llm)
+Verify real SSH public key authentication over the public internet to an unprivileged non-sudo user on `point-llm` (`34.11.170.5`):
+
+```powershell
+.\tools\windows\verify-remote-point-llm.ps1
+```
+
+**Expected Outcome:**
+- `256 SHA256:bT5+L9uKbDUZSYOoTt3wubfeQz4eGfqPY9xFnClUu5U dabao@humbled-chip (ED25519)`
+- `[req:2] Opcode: Sign -> Status: Ok`
+- `REMOTE_DABAO_CHIP_AUTH_VERIFIED`
+- `uid=1029(humbled-test) gid=1030(humbled-test)`
+- `CONFIRMED: sudo rejected (non-privileged user)`
+- `[PASS] REMOTE SSH AUTHENTICATION SUCCEEDED TO POINT-LLM VIA DABAO CHIP KEY!`
+
+This demonstrates that the chip signs the remote challenge in-memory, without exposing the primary Linux user on `point-llm`.
+
+---
+
+## Step 8: Clean Up
 When finished, stop all background processes:
 
 ```powershell

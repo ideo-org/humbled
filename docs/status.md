@@ -31,6 +31,7 @@
 | **Phase 6** | Developer Entry Point Scripts | **PASS** | `doctor.ps1`, `bootstrap.ps1`, `test-bio.ps1`, `test-xous.ps1`, `start-humbled.ps1`, `test-ssh.ps1`, `cleanup.ps1` verified |
 | **Phase 6** | Documentation Suite | **PASS** | `PRD.md`, `environment.md`, `architecture.md`, `simulator-bringup.md`, `hosted-development.md`, `ssh-test-setup.md`, `threat-model.md`, `demo.md`, `status.md` complete |
 | **Extension** | Dabao Static Key & Existing Key Support | **PASS** | Added deterministic Dabao test identity (`--dabao`) & existing user key loader (`--existing`, `~/.ssh/id_ed25519`) |
+| **Live Remote E2E** | Remote Linux Authentication (`point-llm`) | **PASS** | Real internet authentication to `humbled-test@34.11.170.5` via Dabao key; confirmed non-sudo isolation |
 
 ---
 
@@ -40,3 +41,5 @@
 - **BIO Simulator (`test-bio.ps1`):** Smoke test PASS, Blink test PASS.
 - **Hosted Signer & Bridge (`test-xous.ps1`):** Ping PASS, Info PASS, Signing PASS.
 - **End-to-End SSH (`test-ssh.ps1`):** Success test PASS, Signer down failure PASS, Wrong key failure PASS.
+- **Live Local Windows SSH (`verify-dabao-e2e.ps1`):** Real host OpenSSH server auth PASS.
+- **Live Remote Linux SSH (`verify-remote-point-llm.ps1`):** `humbled-test@34.11.170.5` auth PASS, non-sudo isolation verified.
