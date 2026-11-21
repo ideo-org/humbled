@@ -183,12 +183,16 @@ fn main() -> io::Result<()> {
             "--help" | "-h" => {
                 println!("Usage: humbled-agent [OPTIONS]");
                 println!("Options:");
-                println!("  --mock                     Run in mock mode with internal ephemeral key");
+                println!(
+                    "  --mock                     Run in mock mode with internal ephemeral key"
+                );
                 println!(
                     "  --dabao, --static          Run in mock mode with hardcoded Dabao static test key"
                 );
                 println!("  --existing                 Run in mock mode with existing user key (~/.ssh/id_ed25519)");
-                println!("  --key-file, -k <P>         Run in mock mode loading key from specified file");
+                println!(
+                    "  --key-file, -k <P>         Run in mock mode loading key from specified file"
+                );
                 println!(
                     "  --signer, -s <ADDR>        Address of hosted signer (default: 127.0.0.1:44555)"
                 );
@@ -293,9 +297,15 @@ fn main() -> io::Result<()> {
             signer_target, web_ui_url
         );
         if unprotected_bypass {
-            eprintln!("[WARN] Agent running with UNPROTECTED V0.1 BYPASS: Visual challenges disabled!");
+            eprintln!(
+                "[WARN] Agent running with UNPROTECTED V0.1 BYPASS: Visual challenges disabled!"
+            );
         }
-        Arc::new(HostedBackend::with_options(&signer_target, &web_ui_url, !unprotected_bypass))
+        Arc::new(HostedBackend::with_options(
+            &signer_target,
+            &web_ui_url,
+            !unprotected_bypass,
+        ))
     };
 
     #[cfg(windows)]

@@ -6,7 +6,6 @@
 //! - Single-use atomic authorization consumption
 //! - Failure, expiry, replay, tampering, and concurrency defense
 
-use hex;
 use humbled_protocol::*;
 use humbled_signer::{SignerError, SignerService};
 use humbled_test_support::verify_ssh_wire_signature;
@@ -60,10 +59,16 @@ fn test_acc_01_existing_signer_regression() {
     signer.set_require_authorization(false); // Legacy test mode
 
     let payload = b"Regression verification payload for v0.2";
-    let sig_resp = signer.sign(payload).expect("Sign without challenge in legacy mode");
+    let sig_resp = signer
+        .sign(payload)
+        .expect("Sign without challenge in legacy mode");
     let pubkey = signer.get_public_key().expect("Public key");
 
-    let ok = verify_ssh_wire_signature(&pubkey.public_key_raw, payload, &sig_resp.ssh_signature_blob);
+    let ok = verify_ssh_wire_signature(
+        &pubkey.public_key_raw,
+        payload,
+        &sig_resp.ssh_signature_blob,
+    );
     assert!(ok, "Signature must verify against Dabao static public key");
 }
 
@@ -86,12 +91,16 @@ fn test_acc_02_correct_challenge_response_yields_one_signature() {
         })
         .expect("Begin request");
 
-    let challenge = signer.get_challenge(&begin.session_id).expect("Get challenge");
+    let challenge = signer
+        .get_challenge(&begin.session_id)
+        .expect("Get challenge");
     assert_eq!(challenge.round, 1);
     assert_eq!(challenge.grid.len(), 64);
 
     // Get expected answer from internal state
-    let status_before = signer.get_session_status(&begin.session_id).expect("Status");
+    let status_before = signer
+        .get_session_status(&begin.session_id)
+        .expect("Status");
     assert_eq!(status_before.state, SessionState::Challenging);
 
     // Submitting expected answer
@@ -121,7 +130,11 @@ fn test_acc_02_correct_challenge_response_yields_one_signature() {
     // Signing must now succeed
     let sig = signer.sign(payload).expect("Signing authorized request");
     let pubkey = signer.get_public_key().expect("Public key");
-    assert!(verify_ssh_wire_signature(&pubkey.public_key_raw, payload, &sig.ssh_signature_blob));
+    assert!(verify_ssh_wire_signature(
+        &pubkey.public_key_raw,
+        payload,
+        &sig.ssh_signature_blob
+    ));
 }
 
 // ---------------------------------------------------------------------------
@@ -143,7 +156,9 @@ fn test_acc_03_incorrect_response_fails_and_produces_no_signature() {
         })
         .expect("Begin request");
 
-    let challenge = signer.get_challenge(&begin.session_id).expect("Get challenge");
+    let challenge = signer
+        .get_challenge(&begin.session_id)
+        .expect("Get challenge");
 
     // Compute wrong answer
     let expected = if challenge.color_groups.red.contains(&"K".to_string()) {
@@ -217,7 +232,9 @@ fn test_acc_05_cancelled_request_rejected() {
         })
         .expect("Begin request");
 
-    let cancel = signer.cancel_request(&begin.session_id).expect("Cancel request");
+    let cancel = signer
+        .cancel_request(&begin.session_id)
+        .expect("Cancel request");
     assert_eq!(cancel.state, SessionState::Cancelled);
 
     let err = signer.sign(payload).unwrap_err();
@@ -384,7 +401,10 @@ fn test_acc_10_duplicate_final_submission_at_most_one_signing() {
     assert!(signer.sign(payload).is_ok());
 
     // Sign second time fails
-    assert_eq!(signer.sign(payload).unwrap_err(), SignerError::AuthorizationConsumed);
+    assert_eq!(
+        signer.sign(payload).unwrap_err(),
+        SignerError::AuthorizationConsumed
+    );
 }
 
 // ---------------------------------------------------------------------------
@@ -543,7 +563,10 @@ fn test_acc_15_browser_refreshed_state_handled_without_approval() {
     assert_eq!(status.state, SessionState::Challenging);
 
     // Signing must still fail
-    assert_eq!(signer.sign(payload).unwrap_err(), SignerError::AuthorizationRequired);
+    assert_eq!(
+        signer.sign(payload).unwrap_err(),
+        SignerError::AuthorizationRequired
+    );
 }
 
 // ---------------------------------------------------------------------------
@@ -567,7 +590,10 @@ fn test_acc_16_browser_disconnected_no_automatic_approval() {
 
     let _ = signer.get_challenge(&begin.session_id).unwrap();
     // Client disconnects without submitting
-    assert_eq!(signer.sign(payload).unwrap_err(), SignerError::AuthorizationRequired);
+    assert_eq!(
+        signer.sign(payload).unwrap_err(),
+        SignerError::AuthorizationRequired
+    );
 }
 
 // ---------------------------------------------------------------------------
@@ -584,7 +610,12 @@ fn test_acc_17_malformed_oversized_input_safe_error() {
     assert_eq!(resp.status, StatusCode::Error);
 
     // Empty payload
-    let req_empty = Request::new(Opcode::Sign, 2, serde_json::to_vec(&SignRequestPayload { data: vec![] }).unwrap()).unwrap();
+    let req_empty = Request::new(
+        Opcode::Sign,
+        2,
+        serde_json::to_vec(&SignRequestPayload { data: vec![] }).unwrap(),
+    )
+    .unwrap();
     let resp_empty = signer.dispatch(&req_empty);
     assert_eq!(resp_empty.status, StatusCode::Error);
 }

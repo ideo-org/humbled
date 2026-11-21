@@ -49,5 +49,25 @@ clean:
 hooks:
     lefthook install
 
-# Run quick local CI verification in one shot
-ci: fmt-check clippy test
+# =========================================================================
+# SvelteKit Web App (apps/web2) Quick Actions
+# =========================================================================
+
+# Check SvelteKit frontend diagnostics (svelte-check)
+web-check:
+    bun run --cwd apps/web2 check
+
+# Build SvelteKit static client production distribution
+web-build:
+    bun run --cwd apps/web2 build
+
+# Run SvelteKit development server (Vite dev)
+web-dev:
+    bun run --cwd apps/web2 dev
+
+# Preview production build locally
+web-preview:
+    bun run --cwd apps/web2 preview
+
+# Run quick local CI verification in one shot (Rust + Web)
+ci: fmt-check clippy test web-check web-build

@@ -182,7 +182,9 @@ impl AgentBackend for HostedBackend {
         use sha2::{Digest, Sha256};
         let payload_digest = hex::encode(Sha256::digest(data));
 
-        println!("\n================================================================================");
+        println!(
+            "\n================================================================================"
+        );
         println!("[HUMBLED AUTH] Visual Challenge Authorization Required for SSH Signing!");
         println!("[HUMBLED AUTH] Payload Digest: {}", payload_digest);
 
@@ -205,7 +207,9 @@ impl AgentBackend for HostedBackend {
         println!("[HUMBLED AUTH] Active Session: {}", session_id);
         println!("[HUMBLED AUTH] Please open in your browser to complete authorization:");
         println!("               ==> {}", auth_url);
-        println!("================================================================================");
+        println!(
+            "================================================================================"
+        );
 
         #[cfg(target_os = "windows")]
         {
@@ -227,13 +231,15 @@ impl AgentBackend for HostedBackend {
 
             std::thread::sleep(std::time::Duration::from_millis(500));
 
-            let status = client
-                .get_session_status(&session_id)
-                .map_err(|e| AgentError::SigningFailed(format!("Session status check failed: {e}")))?;
+            let status = client.get_session_status(&session_id).map_err(|e| {
+                AgentError::SigningFailed(format!("Session status check failed: {e}"))
+            })?;
 
             match status.state {
                 SessionState::Authorized => {
-                    println!("[HUMBLED AUTH] Microkernel verification succeeded! Signing payload...");
+                    println!(
+                        "[HUMBLED AUTH] Microkernel verification succeeded! Signing payload..."
+                    );
                     break;
                 }
                 SessionState::Failed => {

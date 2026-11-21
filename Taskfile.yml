@@ -34,6 +34,25 @@ tasks:
     cmds:
       - cargo build --workspace --release
 
+  build:web:
+    desc: Build SvelteKit static web client (apps/web2)
+    sources:
+      - 'apps/web2/src/**/*'
+      - 'apps/web2/static/**/*'
+      - 'apps/web2/package.json'
+      - 'apps/web2/bun.lock'
+      - 'apps/web2/vite.config.ts'
+      - 'apps/web2/tsconfig.json'
+    generates:
+      - 'apps/web2/build/index.html'
+    cmds:
+      - bun run --cwd apps/web2 build
+
+  check:web:
+    desc: Run SvelteKit frontend diagnostics (svelte-check)
+    cmds:
+      - bun run --cwd apps/web2 check
+
   # =========================================================================
   # Background Stack Management (Long-running Services & Daemon Topology)
   # =========================================================================
@@ -78,6 +97,11 @@ tasks:
     deps: [build]
     cmds:
       - ./target/debug/humbled-agent.exe --mock --pipe {{.PIPE_NAME}}
+
+  dev:web:
+    desc: Run SvelteKit web client development server (Vite dev)
+    cmds:
+      - bun run --cwd apps/web2 dev
 
   # =========================================================================
   # Watchers & Continuous Feedback (Background Watch Processes)

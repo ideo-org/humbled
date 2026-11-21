@@ -553,6 +553,7 @@ pub fn default_direction_legend() -> std::collections::HashMap<String, String> {
 }
 
 /// Generates a visual 1P challenge using an explicit domain preset.
+#[allow(clippy::too_many_arguments)]
 pub fn generate_1p_challenge_with_preset<R: rand::Rng>(
     session_id: &str,
     challenge_id: &str,
@@ -565,7 +566,11 @@ pub fn generate_1p_challenge_with_preset<R: rand::Rng>(
     rng: &mut R,
 ) -> (ChallengeData, String) {
     let mut grid_chars = preset.characters();
-    assert_eq!(grid_chars.len(), 64, "1P challenge grid requires exactly 64 unique characters");
+    assert_eq!(
+        grid_chars.len(),
+        64,
+        "1P challenge grid requires exactly 64 unique characters"
+    );
 
     use rand::seq::SliceRandom;
     grid_chars.shuffle(rng);
@@ -602,7 +607,10 @@ pub fn generate_1p_challenge_with_preset<R: rand::Rng>(
         }
     }
 
-    let expected = legend.get(&secret_color).cloned().unwrap_or_else(|| "S".to_string());
+    let expected = legend
+        .get(&secret_color)
+        .cloned()
+        .unwrap_or_else(|| "S".to_string());
     let grid_str: String = grid_chars.into_iter().collect();
 
     let data = ChallengeData {
@@ -629,6 +637,7 @@ pub fn generate_1p_challenge_with_preset<R: rand::Rng>(
 
 /// Generates a visual 1P challenge, automatically selecting the matching domain preset
 /// for the given secret character (Emoji, Symbols, or Alphanumeric).
+#[allow(clippy::too_many_arguments)]
 pub fn generate_1p_challenge<R: rand::Rng>(
     session_id: &str,
     challenge_id: &str,

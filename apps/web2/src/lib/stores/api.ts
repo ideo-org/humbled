@@ -1,0 +1,217 @@
+import type {
+	ApiResponse,
+	ChallengeData,
+	ColorBuckets,
+	Direction,
+	SignerInfo
+} from '../types/protocol.js';
+
+const DEFAULT_API_BASE = '';
+
+export async function fetchChallenge(
+	sessionId: string,
+	apiBase = DEFAULT_API_BASE
+): Promise<ApiResponse<ChallengeData>> {
+	try {
+		const res = await fetch(`${apiBase}/api/challenge?session=${encodeURIComponent(sessionId)}`, {
+			headers: { Accept: 'application/json' }
+		});
+		const contentType = res.headers.get('content-type') || '';
+		if (!contentType.includes('application/json')) {
+			return {
+				ok: false,
+				error:
+					res.status === 404
+						? `Session "${sessionId}" was not found or signer relay is offline (HTTP 404)`
+						: `Signer relay returned HTTP ${res.status}`
+			};
+		}
+		const json = (await res.json()) as ApiResponse<ChallengeData>;
+		return json;
+	} catch (err) {
+		return {
+			ok: false,
+			error: err instanceof Error ? err.message : 'Network error connecting to signer API'
+		};
+	}
+}
+
+export async function submitDirectionResponse(
+	sessionId: string,
+	round: number,
+	response: Direction,
+	apiBase = DEFAULT_API_BASE
+): Promise<ApiResponse<{ status: string }>> {
+	try {
+		const res = await fetch(`${apiBase}/api/response`, {
+			method: 'POST',
+			headers: { 'Content-Type': 'application/json' },
+			body: JSON.stringify({
+				session_id: sessionId,
+				round,
+				response
+			})
+		});
+		const contentType = res.headers.get('content-type') || '';
+		if (!contentType.includes('application/json')) {
+			return {
+				ok: false,
+				error: `Signer relay returned unexpected response (HTTP ${res.status})`
+			};
+		}
+		const json = (await res.json()) as ApiResponse<{ status: string }>;
+		return json;
+	} catch (err) {
+		return {
+			ok: false,
+			error: err instanceof Error ? err.message : 'Network error submitting authorization'
+		};
+	}
+}
+
+export async function cancelSigningRequest(
+	sessionId: string,
+	apiBase = DEFAULT_API_BASE
+): Promise<ApiResponse<void>> {
+	try {
+		const res = await fetch(`${apiBase}/api/cancel`, {
+			method: 'POST',
+			headers: { 'Content-Type': 'application/json' },
+			body: JSON.stringify({ session_id: sessionId })
+		});
+		const contentType = res.headers.get('content-type') || '';
+		if (!contentType.includes('application/json')) {
+			return { ok: false, error: `Signer relay returned HTTP ${res.status}` };
+		}
+		const json = (await res.json()) as ApiResponse<void>;
+		return json;
+	} catch (err) {
+		return {
+			ok: false,
+			error: err instanceof Error ? err.message : 'Network error cancelling session'
+		};
+	}
+}
+
+export async function fetchSignerInfo(apiBase = DEFAULT_API_BASE): Promise<ApiResponse<SignerInfo>> {
+	try {
+		const res = await fetch(`${apiBase}/api/info`, {
+			headers: { Accept: 'application/json' }
+		});
+		const contentType = res.headers.get('content-type') || '';
+		if (!contentType.includes('application/json')) {
+			return { ok: false, error: 'Signer relay offline' };
+		}
+		const json = (await res.json()) as ApiResponse<SignerInfo>;
+		// Handle either nested or root level fields from server.py:
+		if (json.ok && !json.data && (json.version || json.public_key)) {
+			return {
+				ok: true,
+				data: {
+					version: json.version,
+					public_key: json.public_key
+				}
+			};
+		}
+		return json;
+	} catch (err) {
+		return {
+			ok: false,
+			error: err instanceof Error ? err.message : 'Failed to query microkernel info'
+		};
+	}
+}
+
+export async function fetchSessionStatus(
+	sessionId: string,
+	apiBase = DEFAULT_API_BASE
+): Promise<ApiResponse<{ status?: string; state?: string }>> {
+	try {
+		const res = await fetch(`${apiBase}/api/status?session=${encodeURIComponent(sessionId)}`, {
+			headers: { Accept: 'application/json' }
+		});
+		const contentType = res.headers.get('content-type') || '';
+		if (!contentType.includes('application/json')) {
+			return { ok: false, error: 'Signer relay offline' };
+		}
+		const json = (await res.json()) as ApiResponse<{ status?: string; state?: string }>;
+		return json;
+	} catch (err) {
+		return {
+			ok: false,
+			error: err instanceof Error ? err.message : 'Failed to poll session status'
+		};
+	}
+}
+
+/**
+ * Generates synthetic mock challenge data for developer sandbox and offline test workflows
+ */
+export function generateMockChallenge(options?: {
+	sessionId?: string;
+	timeoutSecs?: number;
+	secretChar?: string;
+	secretDirection?: Direction;
+}): { challenge: ChallengeData; correctDirection: Direction; secretChar: string } {
+	const sessionId = options?.sessionId || `sess_${Math.random().toString(36).substring(2, 9)}`;
+	const timeoutSecs = options?.timeoutSecs ?? 60;
+
+	const alphabet = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789#@!&%*?';
+	const shuffled = [...alphabet].sort(() => 0.5 - Math.random());
+
+	const directions: Direction[] = ['U', 'D', 'L', 'R'];
+	const chosenDirection: Direction =
+		options?.secretDirection || directions[Math.floor(Math.random() * directions.length)];
+
+	const dirToColor: Record<Direction, keyof ColorBuckets> = {
+		U: 'red',
+		D: 'green',
+		L: 'blue',
+		R: 'yellow',
+		S: 'red'
+	};
+
+	const secretBucketName = dirToColor[chosenDirection];
+
+	const redChars = shuffled.slice(0, 4);
+	const greenChars = shuffled.slice(4, 8);
+	const blueChars = shuffled.slice(8, 12);
+	const yellowChars = shuffled.slice(12, 16);
+
+	const buckets: ColorBuckets = {
+		red: redChars,
+		green: greenChars,
+		blue: blueChars,
+		yellow: yellowChars
+	};
+
+	const secretChar = options?.secretChar || buckets[secretBucketName][0];
+	if (!buckets[secretBucketName].includes(secretChar)) {
+		buckets[secretBucketName][0] = secretChar;
+	}
+
+	const hexChars = '0123456789abcdef';
+	let payloadDigest = '';
+	for (let i = 0; i < 64; i++) {
+		payloadDigest += hexChars[Math.floor(Math.random() * 16)];
+	}
+
+	const challenge: ChallengeData = {
+		session_id: sessionId,
+		round: 1,
+		buckets,
+		color_groups: buckets,
+		expires_in_secs: timeoutSecs,
+		timeout_remaining_secs: timeoutSecs,
+		payload_digest: payloadDigest,
+		key_fingerprint: 'SHA256:d8N7xM9qP4zKv8Lm2Ts1W6yR0cBn5E3uHj9F4pA7o=',
+		created_at: new Date().toISOString(),
+		expected_direction: chosenDirection
+	};
+
+	return {
+		challenge,
+		correctDirection: chosenDirection,
+		secretChar
+	};
+}

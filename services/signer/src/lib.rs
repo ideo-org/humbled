@@ -43,7 +43,9 @@ pub enum SignerError {
     SessionFailed,
     #[error("Signing session busy: another signing request is currently active")]
     Busy,
-    #[error("Payload digest mismatch: signature requested for a different payload than authorized")]
+    #[error(
+        "Payload digest mismatch: signature requested for a different payload than authorized"
+    )]
     PayloadMismatch,
     #[error("Unknown or invalid session: {0}")]
     InvalidSession(String),
@@ -384,10 +386,14 @@ impl SignerService {
             SessionState::Expired => return Err(SignerError::SessionExpired),
             SessionState::Cancelled => return Err(SignerError::SessionCancelled),
             SessionState::Completed => {
-                return Err(SignerError::InvalidSession("Session already completed".into()))
+                return Err(SignerError::InvalidSession(
+                    "Session already completed".into(),
+                ))
             }
             SessionState::Signing => {
-                return Err(SignerError::InvalidSession("Session signing in progress".into()))
+                return Err(SignerError::InvalidSession(
+                    "Session signing in progress".into(),
+                ))
             }
         }
 
@@ -782,10 +788,7 @@ mod tests {
     #[test]
     fn test_export_private_key_strictly_forbidden() {
         let signer = SignerService::dabao_static();
-        assert_eq!(
-            signer.export_private_key(),
-            Err(SignerError::NotPermitted)
-        );
+        assert_eq!(signer.export_private_key(), Err(SignerError::NotPermitted));
     }
 
     #[test]
@@ -833,7 +836,12 @@ mod tests {
 
         // Check internal expected answer (from session)
         let lock = signer.inner.lock().unwrap();
-        let expected = lock.active_session.as_ref().unwrap().expected_answer.clone();
+        let expected = lock
+            .active_session
+            .as_ref()
+            .unwrap()
+            .expected_answer
+            .clone();
         drop(lock);
 
         // Submitting correct answer
@@ -877,7 +885,12 @@ mod tests {
             .unwrap();
 
         let lock = signer.inner.lock().unwrap();
-        let expected = lock.active_session.as_ref().unwrap().expected_answer.clone();
+        let expected = lock
+            .active_session
+            .as_ref()
+            .unwrap()
+            .expected_answer
+            .clone();
         drop(lock);
 
         let wrong = if expected == "U" { "D" } else { "U" };
@@ -941,7 +954,12 @@ mod tests {
             .unwrap();
 
         let lock = signer.inner.lock().unwrap();
-        let expected = lock.active_session.as_ref().unwrap().expected_answer.clone();
+        let expected = lock
+            .active_session
+            .as_ref()
+            .unwrap()
+            .expected_answer
+            .clone();
         drop(lock);
 
         let _ = signer

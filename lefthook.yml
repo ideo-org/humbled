@@ -5,12 +5,21 @@
 pre-commit:
   parallel: true
   commands:
-    fmt:
+    # Rust workspace checks
+    cargo-fmt:
       glob: "**/*.rs"
       run: cargo fmt --all -- --check
-    clippy:
+    cargo-clippy:
       glob: "**/*.rs"
       run: cargo clippy --workspace --all-targets -- -D warnings
+
+    # SvelteKit (apps/web2) checks & build verification
+    web-check:
+      glob: "apps/web2/**/*.{svelte,ts,js,json,html}"
+      run: bun run --cwd apps/web2 check
+    web-build:
+      glob: "apps/web2/**/*.{svelte,ts,js,json,html,css}"
+      run: bun run --cwd apps/web2 build
 
 post-commit:
   parallel: false
