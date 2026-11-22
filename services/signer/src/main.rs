@@ -86,6 +86,10 @@ fn main() -> io::Result<()> {
     let mut secret_char = DEFAULT_SECRET_CHAR;
     let mut password: Option<String> = None;
     let mut rounds: u32 = 1;
+    let mut config_path_override: Option<PathBuf> = None;
+    let mut direct_totp_seed: Option<String> = None;
+    let mut replay_state_path_override: Option<PathBuf> = None;
+    let mut disable_totp = false;
 
     let mut i = 1;
     while i < args.len() {
@@ -95,6 +99,27 @@ fn main() -> io::Result<()> {
                     listen_addr = args[i + 1].clone();
                     i += 1;
                 }
+            }
+            "--config" | "-C" => {
+                if i + 1 < args.len() {
+                    config_path_override = Some(PathBuf::from(&args[i + 1]));
+                    i += 1;
+                }
+            }
+            "--totp-seed" => {
+                if i + 1 < args.len() {
+                    direct_totp_seed = Some(args[i + 1].clone());
+                    i += 1;
+                }
+            }
+            "--replay-state" => {
+                if i + 1 < args.len() {
+                    replay_state_path_override = Some(PathBuf::from(&args[i + 1]));
+                    i += 1;
+                }
+            }
+            "--no-totp" => {
+                disable_totp = true;
             }
             "--comment" | "-c" => {
                 if i + 1 < args.len() {
@@ -148,6 +173,14 @@ fn main() -> io::Result<()> {
                 println!(
                     "  --listen, -l <ADDR>      Address to listen on (default: 127.0.0.1:44555)"
                 );
+                println!("  --config, -C <PATH>      Path to ~/.humbled/config.toml (development configuration)");
+                println!(
+                    "  --totp-seed <BASE32>     Direct TOTP Base32 secret seed (v0.5 dual-factor)"
+                );
+                println!("  --replay-state <PATH>    Path to replay state file (default: ~/.humbled/replay_state.json)");
+                println!(
+                    "  --no-totp                Disable TOTP validation (visual challenge only)"
+                );
                 println!("  --dabao, --static        Use hardcoded Dabao static key (deterministic for testing)");
                 println!("  --existing               Use existing user key (~/.ssh/id_ed25519)");
                 println!(
@@ -188,6 +221,53 @@ fn main() -> io::Result<()> {
                 secret_char
             );
             signer.set_credentials(secret_char, default_direction_legend());
+        }
+    }
+
+    // Configure TOTP dual-factor owner authentication (v0.5)
+    if !disable_totp && !bypass_auth {
+        if let Some(seed_b32) = direct_totp_seed {
+            match humbled_protocol::totp::decode_base32_seed(&seed_b32) {
+                Ok(raw) => {
+                    println!("[INFO] Dual-factor TOTP augmentation: CONFIGURED (CLI argument)");
+                    signer.set_totp_seed(Some(raw));
+                }
+                Err(e) => eprintln!("[ERROR] Invalid CLI TOTP seed base32: {e}"),
+            }
+        } else {
+            // Attempt to load from configuration file
+            match DevelopmentConfig::load(config_path_override.as_deref()) {
+                Ok(config) => {
+                    println!(
+                        "[INFO] Dual-factor TOTP augmentation: ACTIVE [{}]",
+                        config.redacted_summary()
+                    );
+                    signer.set_totp_seed(Some(config.totp_seed_raw));
+
+                    // Default replay state location in same directory as config
+                    if replay_state_path_override.is_none() {
+                        if let Some(parent) = config.path.parent() {
+                            let default_replay = parent.join("replay_state.json");
+                            signer.set_replay_state_path(&default_replay);
+                            println!("[INFO] Replay state storage: {}", default_replay.display());
+                        }
+                    }
+                }
+                Err(ConfigError::NotFound(_)) => {
+                    println!("[INFO] No TOTP config found. Operating in visual-only mode.");
+                }
+                Err(e) => {
+                    eprintln!("[WARN] Error loading development config: {e}. Falling back to visual-only.");
+                }
+            }
+        }
+
+        if let Some(replay_path) = replay_state_path_override {
+            signer.set_replay_state_path(&replay_path);
+            println!(
+                "[INFO] Replay state storage override: {}",
+                replay_path.display()
+            );
         }
     }
 

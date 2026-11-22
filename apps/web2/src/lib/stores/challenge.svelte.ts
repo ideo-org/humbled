@@ -24,6 +24,7 @@ export class ChallengeStore {
 	selectedDirection = $state<Direction | null>(null);
 	isSubmitting = $state<boolean>(false);
 	errorMessage = $state<string | null>(null);
+	adminToken = $state<string | null>(null);
 
 	// Simulation / Mock parameters
 	isMock = $state<boolean>(false);
@@ -228,6 +229,10 @@ export class ChallengeStore {
 			this.isSubmitting = false;
 
 			if (res.ok && res.data) {
+				const rawData = res.data as { status?: string; admin_token?: string };
+				if (rawData.admin_token) {
+					this.adminToken = rawData.admin_token;
+				}
 				const returnedStatus = (res.data.status || '').toLowerCase();
 				if (returnedStatus.includes('authoriz') || returnedStatus.includes('complete')) {
 					this.status = 'Authorized';
@@ -270,6 +275,7 @@ export class ChallengeStore {
 		this.selectedDirection = null;
 		this.digest = '';
 		this.errorMessage = null;
+		this.adminToken = null;
 		this.isSubmitting = false;
 	}
 

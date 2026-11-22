@@ -1,6 +1,12 @@
 use std::convert::TryFrom;
 use thiserror::Error;
 
+pub mod totp;
+pub use totp::*;
+
+pub mod config;
+pub use config::*;
+
 pub const MAGIC: [u8; 4] = *b"HMBL";
 pub const PROTOCOL_VERSION: u8 = 1;
 pub const MAX_PAYLOAD_LEN: usize = 65536;
@@ -9,6 +15,7 @@ pub const HEADER_LEN: usize = 14;
 pub const DEV_MODE_BANNER: &str = "DEVELOPMENT MODE — AUTOMATIC SIGNING — EPHEMERAL TEST IDENTITY";
 pub const PRODUCT_TAGLINE: &str = "Your laptop can ask. The chip decides.";
 pub const SSH_KEY_TYPE: &str = "ssh-ed25519";
+pub const AUTH_FAILED_CODE: &str = "AUTHENTICATION_FAILED";
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 #[repr(u8)]
@@ -24,6 +31,9 @@ pub enum Opcode {
     SubmitResponse = 8,
     GetSessionStatus = 9,
     CancelRequest = 10,
+    BeginAdminSession = 11,
+    ValidateAdminSession = 12,
+    AdminLogout = 13,
 }
 
 impl TryFrom<u8> for Opcode {
@@ -42,6 +52,9 @@ impl TryFrom<u8> for Opcode {
             8 => Ok(Opcode::SubmitResponse),
             9 => Ok(Opcode::GetSessionStatus),
             10 => Ok(Opcode::CancelRequest),
+            11 => Ok(Opcode::BeginAdminSession),
+            12 => Ok(Opcode::ValidateAdminSession),
+            13 => Ok(Opcode::AdminLogout),
             other => Err(ProtocolError::UnsupportedOpcode(other)),
         }
     }
@@ -472,11 +485,45 @@ pub struct ChallengeData {
     pub key_fingerprint: String,
 }
 
+#[derive(serde::Serialize, serde::Deserialize, Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum SessionPurpose {
+    #[default]
+    SshSigning,
+    AdminAccess,
+}
+
+impl std::fmt::Display for SessionPurpose {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            SessionPurpose::SshSigning => write!(f, "SshSigning"),
+            SessionPurpose::AdminAccess => write!(f, "AdminAccess"),
+        }
+    }
+}
+
 #[derive(serde::Serialize, serde::Deserialize, Debug, Clone, PartialEq, Eq)]
 pub struct SubmitResponsePayload {
     pub session_id: String,
     pub round: u32,
     pub response: String,
+    #[serde(default)]
+    pub totp: Option<String>,
+}
+
+impl SubmitResponsePayload {
+    pub fn new(session_id: impl Into<String>, round: u32, response: impl Into<String>) -> Self {
+        Self {
+            session_id: session_id.into(),
+            round,
+            response: response.into(),
+            totp: None,
+        }
+    }
+
+    pub fn with_totp(mut self, totp: impl Into<String>) -> Self {
+        self.totp = Some(totp.into());
+        self
+    }
 }
 
 #[derive(serde::Serialize, serde::Deserialize, Debug, Clone, PartialEq, Eq)]
@@ -484,6 +531,10 @@ pub struct SubmitResponseResult {
     pub session_id: String,
     pub status: SessionState,
     pub message: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub code: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub admin_token: Option<String>,
 }
 
 #[derive(serde::Serialize, serde::Deserialize, Debug, Clone, PartialEq, Eq)]
@@ -499,11 +550,98 @@ pub struct SessionStatusResponse {
     pub created_at: u64,
     pub expires_at: u64,
     pub message: String,
+    #[serde(default)]
+    pub purpose: SessionPurpose,
 }
 
 #[derive(serde::Serialize, serde::Deserialize, Debug, Clone, PartialEq, Eq)]
 pub struct CancelRequestPayload {
     pub session_id: String,
+}
+
+#[derive(serde::Serialize, serde::Deserialize, Debug, Clone, PartialEq, Eq)]
+pub struct BeginAdminSessionPayload {
+    pub timeout_secs: u64,
+}
+
+#[derive(serde::Serialize, serde::Deserialize, Debug, Clone, PartialEq, Eq)]
+pub struct BeginAdminSessionResponse {
+    pub session_id: String,
+    pub challenge_id: String,
+    pub expires_at: u64,
+    pub timeout_secs: u64,
+}
+
+#[derive(serde::Serialize, serde::Deserialize, Debug, Clone, PartialEq, Eq)]
+pub struct ValidateAdminSessionPayload {
+    pub token: String,
+}
+
+#[derive(serde::Serialize, serde::Deserialize, Debug, Clone, PartialEq, Eq)]
+pub struct ValidateAdminSessionResponse {
+    pub valid: bool,
+    pub expires_at: u64,
+    pub message: String,
+}
+
+#[derive(serde::Serialize, serde::Deserialize, Debug, Clone, PartialEq, Eq)]
+pub struct AdminLogoutPayload {
+    pub token: String,
+}
+
+#[derive(serde::Serialize, serde::Deserialize, Debug, Clone, PartialEq, Eq)]
+pub struct AdminLogoutResponse {
+    pub success: bool,
+    pub message: String,
+}
+
+fn default_auth_mode() -> String {
+    "visual-plus-totp".to_string()
+}
+
+fn default_totp_provider() -> String {
+    "plaintext-development".to_string()
+}
+
+#[derive(serde::Serialize, serde::Deserialize, Debug, Clone, PartialEq, Eq)]
+pub struct HumbledAuthConfig {
+    #[serde(default = "default_auth_mode")]
+    pub mode: String,
+    #[serde(default = "default_totp_provider")]
+    pub totp_provider: String,
+    #[serde(default)]
+    pub totp_seed: Option<String>,
+}
+
+#[derive(serde::Serialize, serde::Deserialize, Debug, Clone, PartialEq, Eq)]
+pub struct HumbledConfigFile {
+    pub authentication: HumbledAuthConfig,
+}
+
+impl HumbledConfigFile {
+    pub fn parse(content: &str) -> Result<Self, toml::de::Error> {
+        toml::from_str(content)
+    }
+
+    pub fn to_toml_string(&self) -> Result<String, toml::ser::Error> {
+        toml::to_string_pretty(self)
+    }
+
+    pub fn redacted_summary(&self) -> String {
+        let seed_masked = if let Some(s) = &self.authentication.totp_seed {
+            if s.len() > 6 {
+                format!("{}... ({} chars)", &s[..4], s.len())
+            } else {
+                "[SET: REDACTED]".to_string()
+            }
+        } else {
+            "[NOT CONFIGURED]".to_string()
+        };
+        format!(
+            "mode: {}, provider: {}, seed: {}",
+            self.authentication.mode, self.authentication.totp_provider, seed_masked
+        )
+    }
 }
 
 pub const DEFAULT_SECRET_CHAR: char = 'K';

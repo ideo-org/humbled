@@ -4,10 +4,11 @@
 	interface Props {
 		status: SessionStatus;
 		errorMessage?: string | null;
+		adminToken?: string | null;
 		onReset?: () => void;
 	}
 
-	let { status, errorMessage = null, onReset }: Props = $props();
+	let { status, errorMessage = null, adminToken = null, onReset }: Props = $props();
 </script>
 
 {#if status === 'Authorized'}
@@ -26,13 +27,26 @@
 				AUTHENTICATION AUTHORIZED
 			</h2>
 			<p class="text-xs text-zinc-300 max-w-md mx-auto leading-relaxed">
-				Cryptographic Ed25519 signature released to the terminal. The microkernel has validated your visual response.
+				{#if adminToken}
+					Owner authorization verified. Bounded Administrative Session active (900s TTL).
+				{:else}
+					Cryptographic Ed25519 signature released to the terminal. The microkernel has validated your visual response.
+				{/if}
 			</p>
 		</div>
 
-		<div class="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-emerald-950/40 border border-emerald-500/30 text-xs font-mono text-emerald-300">
-			<span>✔ Single-Use Authorization Token Consumed</span>
-		</div>
+		{#if adminToken}
+			<div class="p-3 bg-black/60 border border-emerald-500/30 rounded-xl max-w-md mx-auto space-y-1">
+				<span class="text-[10px] font-mono uppercase text-zinc-400">Admin Session Token</span>
+				<div class="font-mono text-xs text-emerald-400 break-all select-all">
+					{adminToken}
+				</div>
+			</div>
+		{:else}
+			<div class="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-emerald-950/40 border border-emerald-500/30 text-xs font-mono text-emerald-300">
+				<span>✔ Single-Use Authorization Token Consumed</span>
+			</div>
+		{/if}
 
 		{#if onReset}
 			<div class="pt-2">

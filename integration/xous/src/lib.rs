@@ -146,11 +146,8 @@ impl HumbledClient {
         round: u32,
         response: &str,
     ) -> Result<SubmitResponseResult, BridgeError> {
-        let req_payload = serde_json::to_vec(&SubmitResponsePayload {
-            session_id: session_id.to_string(),
-            round,
-            response: response.to_string(),
-        })?;
+        let req_payload =
+            serde_json::to_vec(&SubmitResponsePayload::new(session_id, round, response))?;
         let resp = self.call(Opcode::SubmitResponse, req_payload)?;
         let sub_resp: SubmitResponseResult = serde_json::from_slice(&resp.payload)?;
         Ok(sub_resp)

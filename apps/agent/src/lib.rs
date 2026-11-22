@@ -13,6 +13,9 @@ use humbled_protocol::*;
 use humbled_xous_bridge::HumbledClient;
 use rand::rngs::OsRng;
 
+pub mod authentication;
+pub use authentication::*;
+
 // OpenSSH Agent Protocol Message Numbers
 pub const SSH_AGENT_FAILURE: u8 = 5;
 pub const SSH_AGENT_SUCCESS: u8 = 6;

@@ -215,3 +215,74 @@ export function generateMockChallenge(options?: {
 		secretChar
 	};
 }
+
+export async function startAdminSession(
+	timeoutSecs = 900,
+	apiBase = DEFAULT_API_BASE
+): Promise<ApiResponse<{ session_id: string; expires_at: number; timeout_secs: number }>> {
+	try {
+		const res = await fetch(`${apiBase}/api/admin/login`, {
+			method: 'POST',
+			headers: { 'Content-Type': 'application/json' },
+			body: JSON.stringify({ timeout_secs: timeoutSecs })
+		});
+		return await res.json();
+	} catch (err) {
+		return {
+			ok: false,
+			error: err instanceof Error ? err.message : 'Network error starting admin session'
+		};
+	}
+}
+
+export async function validateAdminSession(
+	token: string,
+	apiBase = DEFAULT_API_BASE
+): Promise<ApiResponse<{ valid: boolean; expires_at: number; message: string }>> {
+	try {
+		const res = await fetch(`${apiBase}/api/admin/status?token=${encodeURIComponent(token)}`, {
+			headers: { Accept: 'application/json' }
+		});
+		return await res.json();
+	} catch (err) {
+		return {
+			ok: false,
+			error: err instanceof Error ? err.message : 'Network error validating admin session'
+		};
+	}
+}
+
+export async function logoutAdminSession(
+	token: string,
+	apiBase = DEFAULT_API_BASE
+): Promise<ApiResponse<{ success: boolean; message: string }>> {
+	try {
+		const res = await fetch(`${apiBase}/api/admin/logout`, {
+			method: 'POST',
+			headers: { 'Content-Type': 'application/json' },
+			body: JSON.stringify({ token })
+		});
+		return await res.json();
+	} catch (err) {
+		return {
+			ok: false,
+			error: err instanceof Error ? err.message : 'Network error logging out'
+		};
+	}
+}
+
+export async function fetchAdminInfo(
+	apiBase = DEFAULT_API_BASE
+): Promise<ApiResponse<{ admin: { mode: string; provider: string; totp_configured: boolean; redacted_summary: string } }>> {
+	try {
+		const res = await fetch(`${apiBase}/api/admin/info`, {
+			headers: { Accept: 'application/json' }
+		});
+		return await res.json();
+	} catch (err) {
+		return {
+			ok: false,
+			error: err instanceof Error ? err.message : 'Network error fetching admin info'
+		};
+	}
+}

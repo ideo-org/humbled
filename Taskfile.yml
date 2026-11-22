@@ -58,9 +58,9 @@ tasks:
   # =========================================================================
 
   up:
-    desc: Start full Humbled stack in background (Signer + SSH Agent named pipe)
+    desc: Start full Humbled stack in background with web2 UI (Signer + SSH Agent named pipe)
     aliases: [start, "stack:up"]
-    deps: [build]
+    deps: [build, build:web]
     cmds:
       - powershell.exe -ExecutionPolicy Bypass -File ./tools/windows/start-humbled.ps1
 

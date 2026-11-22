@@ -15,6 +15,7 @@ param(
     [int]$SignerPort = 44555,
     [int]$WebPort = 44556,
     [string]$SecretChar = "K",
+    [string]$Client = "web2",
     [switch]$Bypass
 )
 
@@ -61,9 +62,17 @@ if ($Bypass) {
 $signerProc = Start-Process -FilePath $signerBin -ArgumentList $signerArgs -NoNewWindow -PassThru
 Start-Sleep -Milliseconds 800
 
+# Ensure web2 build exists if using web2
+if ($Client -eq "web2" -and -not (Test-Path "N:\hack\humbled\apps\web2\build\index.html")) {
+    Write-Host "Building apps/web2 SvelteKit static client..." -ForegroundColor Yellow
+    Push-Location "N:\hack\humbled\apps\web2"
+    bun run build
+    Pop-Location
+}
+
 # Start Web UI Server
-Write-Host "Starting Humbled Visual Authorization Web Server on http://127.0.0.1:$WebPort/..." -ForegroundColor Yellow
-$webProc = Start-Process -FilePath "python" -ArgumentList $webScript, "--port", "$WebPort", "--signer", "127.0.0.1:$SignerPort" -NoNewWindow -PassThru
+Write-Host "Starting Humbled Visual Authorization Web Server ($Client) on http://127.0.0.1:$WebPort/..." -ForegroundColor Yellow
+$webProc = Start-Process -FilePath "python" -ArgumentList $webScript, "--port", "$WebPort", "--signer", "127.0.0.1:$SignerPort", "--client", $Client -NoNewWindow -PassThru
 Start-Sleep -Milliseconds 800
 
 Write-Host "Starting Humbled SSH-Agent Adapter on $PipeName..." -ForegroundColor Yellow
@@ -89,6 +98,7 @@ $state = [PSCustomObject]@{
     PipeName = $PipeName
     SignerPort = $SignerPort
     WebPort = $WebPort
+    Client = $Client
     SecretChar = $SecretChar
     Bypass = $Bypass.IsPresent
     AuthorizedKeysLine = $authLine
@@ -97,7 +107,7 @@ $state = [PSCustomObject]@{
 }
 $state | ConvertTo-Json | Set-Content -Path "$stateDir\humbled_running_state.json"
 
-Write-Host "`n[SUCCESS] Humbled v0.2 stack is active!" -ForegroundColor Green
+Write-Host "`n[SUCCESS] Humbled v0.3 stack is active with $Client Web UI!" -ForegroundColor Green
 Write-Host "Signer PID: $($signerProc.Id) (tcp://127.0.0.1:$SignerPort)"
 Write-Host "Web UI PID: $($webProc.Id) (http://127.0.0.1:$WebPort/)"
 Write-Host "Agent PID:  $($agentProc.Id) (pipe: $PipeName)"
