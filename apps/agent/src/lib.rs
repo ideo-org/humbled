@@ -85,6 +85,11 @@ impl MockBackend {
         Self::from_seed(DABAO_STATIC_SEED, "dabao@humbled-chip")
     }
 
+    pub fn primary() -> Self {
+        let (seed, comment) = resolve_primary_seed();
+        Self::from_seed(seed, &comment)
+    }
+
     pub fn from_openssh_key_file<P: AsRef<std::path::Path>>(path: P) -> Result<Self, AgentError> {
         let content = std::fs::read_to_string(path).map_err(AgentError::Io)?;
         let (seed, comment) = parse_openssh_ed25519_private_key(&content)
