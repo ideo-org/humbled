@@ -3,7 +3,12 @@ import type {
 	ChallengeData,
 	ColorBuckets,
 	Direction,
-	SignerInfo
+	SignerInfo,
+	KeyEntry,
+	ListKeysResponse,
+	GenerateKeyResponse,
+	SetActiveKeyResponse,
+	DeleteKeyResponse
 } from '../types/protocol.js';
 
 const DEFAULT_API_BASE = '';
@@ -283,6 +288,109 @@ export async function fetchAdminInfo(
 		return {
 			ok: false,
 			error: err instanceof Error ? err.message : 'Network error fetching admin info'
+		};
+	}
+}
+
+export async function fetchAdminKeys(
+	token = '',
+	apiBase = DEFAULT_API_BASE
+): Promise<ApiResponse<ListKeysResponse>> {
+	try {
+		const url = token
+			? `${apiBase}/api/admin/keys?token=${encodeURIComponent(token)}`
+			: `${apiBase}/api/admin/keys`;
+		const headers: Record<string, string> = { Accept: 'application/json' };
+		if (token) {
+			headers['Authorization'] = `Bearer ${token}`;
+		}
+		const res = await fetch(url, { headers });
+		return await res.json();
+	} catch (err) {
+		return {
+			ok: false,
+			error: err instanceof Error ? err.message : 'Network error fetching admin keys'
+		};
+	}
+}
+
+export async function generateAdminKey(
+	comment: string,
+	token = '',
+	apiBase = DEFAULT_API_BASE
+): Promise<ApiResponse<GenerateKeyResponse>> {
+	try {
+		const headers: Record<string, string> = {
+			'Content-Type': 'application/json',
+			Accept: 'application/json'
+		};
+		if (token) {
+			headers['Authorization'] = `Bearer ${token}`;
+		}
+		const res = await fetch(`${apiBase}/api/admin/keys/generate`, {
+			method: 'POST',
+			headers,
+			body: JSON.stringify({ comment, token })
+		});
+		return await res.json();
+	} catch (err) {
+		return {
+			ok: false,
+			error: err instanceof Error ? err.message : 'Network error generating key'
+		};
+	}
+}
+
+export async function setActiveAdminKey(
+	fingerprint: string,
+	token = '',
+	apiBase = DEFAULT_API_BASE
+): Promise<ApiResponse<SetActiveKeyResponse>> {
+	try {
+		const headers: Record<string, string> = {
+			'Content-Type': 'application/json',
+			Accept: 'application/json'
+		};
+		if (token) {
+			headers['Authorization'] = `Bearer ${token}`;
+		}
+		const res = await fetch(`${apiBase}/api/admin/keys/active`, {
+			method: 'POST',
+			headers,
+			body: JSON.stringify({ fingerprint, token })
+		});
+		return await res.json();
+	} catch (err) {
+		return {
+			ok: false,
+			error: err instanceof Error ? err.message : 'Network error setting active key'
+		};
+	}
+}
+
+export async function deleteAdminKey(
+	fingerprint: string,
+	token = '',
+	apiBase = DEFAULT_API_BASE
+): Promise<ApiResponse<DeleteKeyResponse>> {
+	try {
+		const headers: Record<string, string> = {
+			'Content-Type': 'application/json',
+			Accept: 'application/json'
+		};
+		if (token) {
+			headers['Authorization'] = `Bearer ${token}`;
+		}
+		const res = await fetch(`${apiBase}/api/admin/keys/delete`, {
+			method: 'POST',
+			headers,
+			body: JSON.stringify({ fingerprint, token })
+		});
+		return await res.json();
+	} catch (err) {
+		return {
+			ok: false,
+			error: err instanceof Error ? err.message : 'Network error deleting key'
 		};
 	}
 }

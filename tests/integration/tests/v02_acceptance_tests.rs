@@ -88,6 +88,7 @@ fn test_acc_02_correct_challenge_response_yields_one_signature() {
             payload_len: payload.len(),
             key_type: SSH_KEY_TYPE.to_string(),
             timeout_secs: 60,
+            key_fingerprint: None,
         })
         .expect("Begin request");
 
@@ -153,6 +154,7 @@ fn test_acc_03_incorrect_response_fails_and_produces_no_signature() {
             payload_len: payload.len(),
             key_type: SSH_KEY_TYPE.to_string(),
             timeout_secs: 60,
+            key_fingerprint: None,
         })
         .expect("Begin request");
 
@@ -201,6 +203,7 @@ fn test_acc_04_expired_session_rejected() {
             payload_len: payload.len(),
             key_type: SSH_KEY_TYPE.to_string(),
             timeout_secs: 0, // Forces default or instant expiry
+            key_fingerprint: None,
         })
         .expect("Begin request");
 
@@ -229,6 +232,7 @@ fn test_acc_05_cancelled_request_rejected() {
             payload_len: payload.len(),
             key_type: SSH_KEY_TYPE.to_string(),
             timeout_secs: 60,
+            key_fingerprint: None,
         })
         .expect("Begin request");
 
@@ -281,6 +285,7 @@ fn test_acc_08_out_of_order_response_rejected() {
             payload_len: payload.len(),
             key_type: SSH_KEY_TYPE.to_string(),
             timeout_secs: 60,
+            key_fingerprint: None,
         })
         .expect("Begin request");
 
@@ -310,6 +315,7 @@ fn test_acc_09_replayed_completed_session_fails() {
             payload_len: payload.len(),
             key_type: SSH_KEY_TYPE.to_string(),
             timeout_secs: 60,
+            key_fingerprint: None,
         })
         .expect("Begin request");
 
@@ -360,6 +366,7 @@ fn test_acc_10_duplicate_final_submission_at_most_one_signing() {
             payload_len: payload.len(),
             key_type: SSH_KEY_TYPE.to_string(),
             timeout_secs: 60,
+            key_fingerprint: None,
         })
         .expect("Begin request");
 
@@ -420,6 +427,7 @@ fn test_acc_11_second_concurrent_signing_request_busy() {
             payload_len: payload1.len(),
             key_type: SSH_KEY_TYPE.to_string(),
             timeout_secs: 60,
+            key_fingerprint: None,
         })
         .expect("Request 1");
 
@@ -432,6 +440,7 @@ fn test_acc_11_second_concurrent_signing_request_busy() {
             payload_len: payload2.len(),
             key_type: SSH_KEY_TYPE.to_string(),
             timeout_secs: 60,
+            key_fingerprint: None,
         })
         .unwrap_err();
 
@@ -454,6 +463,7 @@ fn test_acc_12_payload_changed_after_challenge_creation_rejected() {
             payload_len: payload_original.len(),
             key_type: SSH_KEY_TYPE.to_string(),
             timeout_secs: 60,
+            key_fingerprint: None,
         })
         .expect("Begin request");
 
@@ -520,6 +530,7 @@ fn test_acc_14_backend_restarted_mid_session_invalidates() {
             payload_len: payload.len(),
             key_type: SSH_KEY_TYPE.to_string(),
             timeout_secs: 60,
+            key_fingerprint: None,
         })
         .unwrap();
 
@@ -545,6 +556,7 @@ fn test_acc_15_browser_refreshed_state_handled_without_approval() {
             payload_len: payload.len(),
             key_type: SSH_KEY_TYPE.to_string(),
             timeout_secs: 60,
+            key_fingerprint: None,
         })
         .unwrap();
 
@@ -582,6 +594,7 @@ fn test_acc_16_browser_disconnected_no_automatic_approval() {
             payload_len: payload.len(),
             key_type: SSH_KEY_TYPE.to_string(),
             timeout_secs: 60,
+            key_fingerprint: None,
         })
         .unwrap();
 
@@ -610,7 +623,11 @@ fn test_acc_17_malformed_oversized_input_safe_error() {
     let req_empty = Request::new(
         Opcode::Sign,
         2,
-        serde_json::to_vec(&SignRequestPayload { data: vec![] }).unwrap(),
+        serde_json::to_vec(&SignRequestPayload {
+            data: vec![],
+            key_fingerprint: None,
+        })
+        .unwrap(),
     )
     .unwrap();
     let resp_empty = signer.dispatch(&req_empty);

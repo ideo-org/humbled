@@ -1,6 +1,7 @@
 <script lang="ts">
 	import type { SignerInfo } from '../types/protocol.js';
 	import { startAdminSession } from '../stores/api.js';
+	import SSHKeyManager from './SSHKeyManager.svelte';
 
 	interface Props {
 		signerInfo: SignerInfo | null;
@@ -222,6 +223,9 @@
 			</div>
 		</div>
 	</div>
+
+	<!-- SSH Key Manager (Admin Panel Multi-Key On-Chip Keystore) -->
+	<SSHKeyManager {isSignerOnline} onKeyChanged={onRefreshInfo} />
 
 	<!-- Minimalist Terminal Quickstart Guide -->
 	<div class="rounded-3xl border border-white/[0.08] bg-black/40 p-5 backdrop-blur-md space-y-2.5">

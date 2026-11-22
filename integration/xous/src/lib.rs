@@ -103,8 +103,18 @@ impl HumbledClient {
 
     /// Request a signature over the specified challenge data.
     pub fn sign(&mut self, data: &[u8]) -> Result<SignResponsePayload, BridgeError> {
+        self.sign_with_key(data, None)
+    }
+
+    /// Request a signature over the specified challenge data with a specific key.
+    pub fn sign_with_key(
+        &mut self,
+        data: &[u8],
+        key_fingerprint: Option<&str>,
+    ) -> Result<SignResponsePayload, BridgeError> {
         let req_payload = serde_json::to_vec(&SignRequestPayload {
             data: data.to_vec(),
+            key_fingerprint: key_fingerprint.map(|s| s.to_string()),
         })?;
         let resp = self.call(Opcode::Sign, req_payload)?;
         let sign_resp: SignResponsePayload = serde_json::from_slice(&resp.payload)?;
@@ -118,12 +128,22 @@ impl HumbledClient {
         payload_len: usize,
         timeout_secs: u64,
     ) -> Result<BeginSigningResponsePayload, BridgeError> {
-        let req_payload = serde_json::to_vec(&BeginSigningRequestPayload {
-            payload_digest: payload_digest.to_string(),
-            payload_len,
-            key_type: SSH_KEY_TYPE.to_string(),
-            timeout_secs,
-        })?;
+        self.begin_signing_request_with_key(payload_digest, payload_len, timeout_secs, None)
+    }
+
+    /// Begin a pending signing request for a specific key (or active key if None).
+    pub fn begin_signing_request_with_key(
+        &mut self,
+        payload_digest: &str,
+        payload_len: usize,
+        timeout_secs: u64,
+        key_fingerprint: Option<&str>,
+    ) -> Result<BeginSigningResponsePayload, BridgeError> {
+        let mut req = BeginSigningRequestPayload::new(payload_digest, payload_len, timeout_secs);
+        if let Some(fp) = key_fingerprint {
+            req = req.with_fingerprint(fp);
+        }
+        let req_payload = serde_json::to_vec(&req)?;
         let resp = self.call(Opcode::BeginSigningRequest, req_payload)?;
         let begin_resp: BeginSigningResponsePayload = serde_json::from_slice(&resp.payload)?;
         Ok(begin_resp)
@@ -177,5 +197,49 @@ impl HumbledClient {
         let resp = self.call(Opcode::CancelRequest, req_payload)?;
         let cancel_resp: SessionStatusResponse = serde_json::from_slice(&resp.payload)?;
         Ok(cancel_resp)
+    }
+
+    /// Lists all identities currently managed on-chip.
+    pub fn list_keys(&mut self) -> Result<ListKeysResponse, BridgeError> {
+        let req_payload = serde_json::to_vec(&ListKeysPayload::default())?;
+        let resp = self.call(Opcode::ListKeys, req_payload)?;
+        let keys_resp: ListKeysResponse = serde_json::from_slice(&resp.payload)?;
+        Ok(keys_resp)
+    }
+
+    /// Generates a new Ed25519 identity on-chip.
+    pub fn generate_key(&mut self, comment: &str) -> Result<GenerateKeyResponse, BridgeError> {
+        let req_payload = serde_json::to_vec(&GenerateKeyPayload {
+            comment: comment.to_string(),
+            token: None,
+        })?;
+        let resp = self.call(Opcode::GenerateKey, req_payload)?;
+        let gen_resp: GenerateKeyResponse = serde_json::from_slice(&resp.payload)?;
+        Ok(gen_resp)
+    }
+
+    /// Sets the active identity on-chip.
+    pub fn set_active_key(
+        &mut self,
+        fingerprint: &str,
+    ) -> Result<SetActiveKeyResponse, BridgeError> {
+        let req_payload = serde_json::to_vec(&SetActiveKeyPayload {
+            fingerprint: fingerprint.to_string(),
+            token: None,
+        })?;
+        let resp = self.call(Opcode::SetActiveKey, req_payload)?;
+        let active_resp: SetActiveKeyResponse = serde_json::from_slice(&resp.payload)?;
+        Ok(active_resp)
+    }
+
+    /// Deletes a secondary identity from the on-chip keystore.
+    pub fn delete_key(&mut self, fingerprint: &str) -> Result<DeleteKeyResponse, BridgeError> {
+        let req_payload = serde_json::to_vec(&DeleteKeyPayload {
+            fingerprint: fingerprint.to_string(),
+            token: None,
+        })?;
+        let resp = self.call(Opcode::DeleteKey, req_payload)?;
+        let del_resp: DeleteKeyResponse = serde_json::from_slice(&resp.payload)?;
+        Ok(del_resp)
     }
 }

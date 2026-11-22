@@ -59,16 +59,41 @@ pub enum SignerError {
     SessionPurposeMismatch,
     #[error("Administrative token invalid or expired")]
     InvalidAdminToken,
+    #[error("Cannot delete hardcoded primary key")]
+    CannotDeleteHardcodedKey,
+    #[error("Key not found with fingerprint: {0}")]
+    KeyNotFound(String),
     #[error("Internal signer error: {0}")]
     Internal(String),
 }
 
-pub struct KeyState {
-    signing_key: SigningKey,
-    _verifying_key: VerifyingKey,
-    _comment: String,
-    pubkey_info: PublicKeyInfo,
+#[derive(Clone)]
+pub struct ManagedKey {
+    pub signing_key: SigningKey,
+    pub verifying_key: VerifyingKey,
+    pub comment: String,
+    pub pubkey_info: PublicKeyInfo,
+    pub is_hardcoded: bool,
+    pub created_at: u64,
 }
+
+impl ManagedKey {
+    pub fn to_key_entry(&self, is_active: bool) -> KeyEntry {
+        KeyEntry {
+            algorithm: self.pubkey_info.algorithm.clone(),
+            fingerprint: self.pubkey_info.fingerprint.clone(),
+            comment: self.comment.clone(),
+            authorized_keys_line: self.pubkey_info.authorized_keys_line.clone(),
+            public_key_raw: self.pubkey_info.public_key_raw.clone(),
+            ssh_wire_blob: self.pubkey_info.ssh_wire_blob.clone(),
+            is_active,
+            is_hardcoded: self.is_hardcoded,
+            created_at: self.created_at,
+        }
+    }
+}
+
+pub type KeyState = ManagedKey;
 
 #[derive(Clone)]
 pub struct ActiveSession {
@@ -88,7 +113,8 @@ pub struct ActiveSession {
 }
 
 struct SignerInner {
-    key: Option<KeyState>,
+    keys: Vec<ManagedKey>,
+    active_key_index: usize,
     active_session: Option<ActiveSession>,
     require_authorization: bool,
     password: Vec<char>,
@@ -120,10 +146,67 @@ fn current_timestamp_secs() -> u64 {
 }
 
 impl SignerService {
+    fn create_managed_key(
+        signing_key: SigningKey,
+        comment: &str,
+        is_hardcoded: bool,
+    ) -> ManagedKey {
+        let verifying_key = signing_key.verifying_key();
+        let pub_bytes = *verifying_key.as_bytes();
+
+        let ssh_wire_blob = encode_ed25519_public_wire(&pub_bytes);
+        let authorized_keys_line = make_authorized_keys_line(&ssh_wire_blob, comment);
+        let fingerprint = calculate_fingerprint(&ssh_wire_blob);
+
+        let pubkey_info = PublicKeyInfo {
+            algorithm: SSH_KEY_TYPE.to_string(),
+            public_key_raw: pub_bytes.to_vec(),
+            ssh_wire_blob,
+            authorized_keys_line,
+            fingerprint,
+        };
+
+        ManagedKey {
+            signing_key,
+            verifying_key,
+            comment: comment.to_string(),
+            pubkey_info,
+            is_hardcoded,
+            created_at: current_timestamp_secs(),
+        }
+    }
+
+    /// Creates a signer service initialized with the hardcoded Dabao static identity as key #0.
     pub fn new() -> Self {
+        let hardcoded = Self::create_managed_key(
+            SigningKey::from_bytes(&DABAO_STATIC_SEED),
+            "dabao@humbled-chip",
+            true,
+        );
         Self {
             inner: Arc::new(Mutex::new(SignerInner {
-                key: None,
+                keys: vec![hardcoded],
+                active_key_index: 0,
+                active_session: None,
+                require_authorization: true,
+                password: vec![DEFAULT_SECRET_CHAR],
+                min_rounds: 1,
+                max_rounds: 1,
+                direction_legend: default_direction_legend(),
+                totp_seed: None,
+                replay_state: ReplayState::memory_only(),
+                throttle: BackendThrottle::default(),
+                admin_manager: AdminSessionManager::new(),
+            })),
+        }
+    }
+
+    /// Creates an empty signer service without any identities (for tests testing uninitialized state).
+    pub fn empty() -> Self {
+        Self {
+            inner: Arc::new(Mutex::new(SignerInner {
+                keys: Vec::new(),
+                active_key_index: 0,
                 active_session: None,
                 require_authorization: true,
                 password: vec![DEFAULT_SECRET_CHAR],
@@ -179,7 +262,7 @@ impl SignerService {
 
     /// Creates a signer service pre-seeded with a new ephemeral identity.
     pub fn with_ephemeral_identity(comment: &str) -> Self {
-        let service = Self::new();
+        let service = Self::empty();
         service
             .generate_identity(comment)
             .expect("failed to generate initial identity");
@@ -188,14 +271,14 @@ impl SignerService {
 
     /// Creates a signer service pre-seeded with a specific 32-byte Ed25519 seed.
     pub fn from_seed(seed: [u8; 32], comment: &str) -> Self {
-        let service = Self::new();
+        let service = Self::empty();
         service.load_from_seed(seed, comment).expect("valid seed");
         service
     }
 
     /// Creates a signer service initialized with the hardcoded Dabao static identity.
     pub fn dabao_static() -> Self {
-        Self::from_seed(DABAO_STATIC_SEED, "dabao@humbled-chip")
+        Self::new()
     }
 
     /// Loads an identity from an OpenSSH private key file (e.g. ~/.ssh/id_ed25519).
@@ -204,7 +287,7 @@ impl SignerService {
             std::fs::read_to_string(path).map_err(|e| SignerError::Internal(e.to_string()))?;
         let (seed, comment) = parse_openssh_ed25519_private_key(&content)
             .map_err(|e| SignerError::InvalidPayload(e.to_string()))?;
-        let service = Self::new();
+        let service = Self::empty();
         service.load_from_seed(seed, &comment)?;
         Ok(service)
     }
@@ -253,31 +336,15 @@ impl SignerService {
         comment: &str,
     ) -> Result<PublicKeyInfo, SignerError> {
         let signing_key = SigningKey::from_bytes(&seed);
-        let verifying_key = signing_key.verifying_key();
-        let pub_bytes = *verifying_key.as_bytes();
-
-        let ssh_wire_blob = encode_ed25519_public_wire(&pub_bytes);
-        let authorized_keys_line = make_authorized_keys_line(&ssh_wire_blob, comment);
-        let fingerprint = calculate_fingerprint(&ssh_wire_blob);
-
-        let pubkey_info = PublicKeyInfo {
-            algorithm: SSH_KEY_TYPE.to_string(),
-            public_key_raw: pub_bytes.to_vec(),
-            ssh_wire_blob,
-            authorized_keys_line,
-            fingerprint,
-        };
+        let managed = Self::create_managed_key(signing_key, comment, false);
+        let pubkey_info = managed.pubkey_info.clone();
 
         let mut lock = self
             .inner
             .lock()
             .map_err(|e| SignerError::Internal(e.to_string()))?;
-        lock.key = Some(KeyState {
-            signing_key,
-            _verifying_key: verifying_key,
-            _comment: comment.to_string(),
-            pubkey_info: pubkey_info.clone(),
-        });
+        lock.keys.push(managed);
+        lock.active_key_index = lock.keys.len() - 1;
 
         Ok(pubkey_info)
     }
@@ -287,31 +354,15 @@ impl SignerService {
     pub fn generate_identity(&self, comment: &str) -> Result<PublicKeyInfo, SignerError> {
         let mut csprng = OsRng;
         let signing_key = SigningKey::generate(&mut csprng);
-        let verifying_key = signing_key.verifying_key();
-        let pub_bytes = *verifying_key.as_bytes();
-
-        let ssh_wire_blob = encode_ed25519_public_wire(&pub_bytes);
-        let authorized_keys_line = make_authorized_keys_line(&ssh_wire_blob, comment);
-        let fingerprint = calculate_fingerprint(&ssh_wire_blob);
-
-        let pubkey_info = PublicKeyInfo {
-            algorithm: SSH_KEY_TYPE.to_string(),
-            public_key_raw: pub_bytes.to_vec(),
-            ssh_wire_blob,
-            authorized_keys_line,
-            fingerprint,
-        };
+        let managed = Self::create_managed_key(signing_key, comment, false);
+        let pubkey_info = managed.pubkey_info.clone();
 
         let mut lock = self
             .inner
             .lock()
             .map_err(|e| SignerError::Internal(e.to_string()))?;
-        lock.key = Some(KeyState {
-            signing_key,
-            _verifying_key: verifying_key,
-            _comment: comment.to_string(),
-            pubkey_info: pubkey_info.clone(),
-        });
+        lock.keys.push(managed);
+        lock.active_key_index = lock.keys.len() - 1;
 
         Ok(pubkey_info)
     }
@@ -341,8 +392,134 @@ impl SignerService {
             .inner
             .lock()
             .map_err(|e| SignerError::Internal(e.to_string()))?;
-        let key = lock.key.as_ref().ok_or(SignerError::NoIdentity)?;
+        let key = lock
+            .keys
+            .get(lock.active_key_index)
+            .ok_or(SignerError::NoIdentity)?;
         Ok(key.pubkey_info.clone())
+    }
+
+    // -----------------------------------------------------------------------
+    // SSH Key Manager Operations (Multi-Key On-Chip Keystore)
+    // -----------------------------------------------------------------------
+
+    /// Lists all identities currently managed on-chip.
+    pub fn list_keys(&self) -> Result<ListKeysResponse, SignerError> {
+        let lock = self
+            .inner
+            .lock()
+            .map_err(|e| SignerError::Internal(e.to_string()))?;
+
+        if lock.keys.is_empty() {
+            return Ok(ListKeysResponse {
+                keys: Vec::new(),
+                active_fingerprint: String::new(),
+            });
+        }
+
+        let active_fp = lock
+            .keys
+            .get(lock.active_key_index)
+            .map(|k| k.pubkey_info.fingerprint.clone())
+            .unwrap_or_default();
+
+        let key_entries = lock
+            .keys
+            .iter()
+            .enumerate()
+            .map(|(idx, k)| k.to_key_entry(idx == lock.active_key_index))
+            .collect();
+
+        Ok(ListKeysResponse {
+            keys: key_entries,
+            active_fingerprint: active_fp,
+        })
+    }
+
+    /// Generates a new Ed25519 identity on-chip with a specified comment/label.
+    pub fn generate_key(&self, comment: &str) -> Result<GenerateKeyResponse, SignerError> {
+        let mut csprng = OsRng;
+        let signing_key = SigningKey::generate(&mut csprng);
+        let managed = Self::create_managed_key(signing_key, comment, false);
+        let entry = managed.to_key_entry(false);
+
+        let mut lock = self
+            .inner
+            .lock()
+            .map_err(|e| SignerError::Internal(e.to_string()))?;
+
+        lock.keys.push(managed);
+
+        Ok(GenerateKeyResponse {
+            key: entry,
+            message: "New Ed25519 SSH key generated on-chip".to_string(),
+        })
+    }
+
+    /// Sets the active identity by fingerprint.
+    pub fn set_active_key(&self, fingerprint: &str) -> Result<SetActiveKeyResponse, SignerError> {
+        let mut lock = self
+            .inner
+            .lock()
+            .map_err(|e| SignerError::Internal(e.to_string()))?;
+
+        let found_idx = lock
+            .keys
+            .iter()
+            .position(|k| k.pubkey_info.fingerprint == fingerprint);
+
+        match found_idx {
+            Some(idx) => {
+                lock.active_key_index = idx;
+                Ok(SetActiveKeyResponse {
+                    success: true,
+                    active_fingerprint: fingerprint.to_string(),
+                    message: format!("Active signing key set to {}", fingerprint),
+                })
+            }
+            None => Err(SignerError::KeyNotFound(fingerprint.to_string())),
+        }
+    }
+
+    /// Deletes a secondary identity by fingerprint.
+    /// The hardcoded primary key (index 0 / `is_hardcoded`) CANNOT be deleted.
+    pub fn delete_key(&self, fingerprint: &str) -> Result<DeleteKeyResponse, SignerError> {
+        let mut lock = self
+            .inner
+            .lock()
+            .map_err(|e| SignerError::Internal(e.to_string()))?;
+
+        let found_idx = lock
+            .keys
+            .iter()
+            .position(|k| k.pubkey_info.fingerprint == fingerprint);
+
+        let idx = match found_idx {
+            Some(i) => i,
+            None => return Err(SignerError::KeyNotFound(fingerprint.to_string())),
+        };
+
+        if lock.keys[idx].is_hardcoded {
+            return Err(SignerError::CannotDeleteHardcodedKey);
+        }
+
+        lock.keys.remove(idx);
+
+        // Adjust active_key_index if needed
+        if lock.active_key_index == idx {
+            lock.active_key_index = 0;
+        } else if lock.active_key_index > idx {
+            lock.active_key_index = lock.active_key_index.saturating_sub(1);
+        }
+
+        if !lock.keys.is_empty() && lock.active_key_index >= lock.keys.len() {
+            lock.active_key_index = lock.keys.len() - 1;
+        }
+
+        Ok(DeleteKeyResponse {
+            success: true,
+            message: format!("Key {} deleted from on-chip keystore", fingerprint),
+        })
     }
 
     // -----------------------------------------------------------------------
@@ -359,7 +536,7 @@ impl SignerService {
             .lock()
             .map_err(|e| SignerError::Internal(e.to_string()))?;
 
-        if lock.key.is_none() {
+        if lock.keys.is_empty() {
             return Err(SignerError::NoIdentity);
         }
 
@@ -395,11 +572,18 @@ impl SignerService {
         };
         let expires_at = now + timeout;
 
-        let fingerprint = lock
-            .key
-            .as_ref()
-            .map(|k| k.pubkey_info.fingerprint.clone())
-            .unwrap_or_default();
+        let fingerprint = if let Some(ref fp) = req.key_fingerprint {
+            let exists = lock.keys.iter().any(|k| &k.pubkey_info.fingerprint == fp);
+            if !exists {
+                return Err(SignerError::KeyNotFound(fp.clone()));
+            }
+            fp.clone()
+        } else {
+            lock.keys
+                .get(lock.active_key_index)
+                .map(|k| k.pubkey_info.fingerprint.clone())
+                .unwrap_or_default()
+        };
 
         let password = lock.password.clone();
         let total_rounds = if lock.min_rounds == lock.max_rounds {
@@ -459,7 +643,7 @@ impl SignerService {
             .lock()
             .map_err(|e| SignerError::Internal(e.to_string()))?;
 
-        if lock.key.is_none() {
+        if lock.keys.is_empty() {
             return Err(SignerError::NoIdentity);
         }
 
@@ -485,8 +669,8 @@ impl SignerService {
         let expires_at = now + timeout;
 
         let fingerprint = lock
-            .key
-            .as_ref()
+            .keys
+            .get(lock.active_key_index)
             .map(|k| k.pubkey_info.fingerprint.clone())
             .unwrap_or_default();
 
@@ -585,7 +769,7 @@ impl SignerService {
             .lock()
             .map_err(|e| SignerError::Internal(e.to_string()))?;
 
-        if lock.key.is_none() {
+        if lock.keys.is_empty() {
             return Err(SignerError::NoIdentity);
         }
 
@@ -639,7 +823,7 @@ impl SignerService {
             .lock()
             .map_err(|e| SignerError::Internal(e.to_string()))?;
 
-        if lock.key.is_none() {
+        if lock.keys.is_empty() {
             return Err(SignerError::NoIdentity);
         }
 
@@ -650,8 +834,8 @@ impl SignerService {
 
         let legend = lock.direction_legend.clone();
         let fingerprint = lock
-            .key
-            .as_ref()
+            .keys
+            .get(lock.active_key_index)
             .map(|k| k.pubkey_info.fingerprint.clone())
             .unwrap_or_default();
         let totp_seed = lock.totp_seed.clone();
@@ -827,7 +1011,7 @@ impl SignerService {
             .lock()
             .map_err(|e| SignerError::Internal(e.to_string()))?;
 
-        if lock.key.is_none() {
+        if lock.keys.is_empty() {
             return Err(SignerError::NoIdentity);
         }
 
@@ -891,12 +1075,21 @@ impl SignerService {
         })
     }
 
-    /// Signs an arbitrary challenge/payload using the loaded identity.
+    /// Signs an arbitrary challenge/payload using the active identity.
     /// In v0.2:
     /// - If `require_authorization == true`, requires an `Authorized` session matching `sha256(payload)`.
     /// - Consumes authorization atomically upon signing (`Authorized` -> `Signing` -> `Completed`).
     /// - Single-use only! Replay returns `AuthorizationConsumed`.
     pub fn sign(&self, payload: &[u8]) -> Result<SignResponsePayload, SignerError> {
+        self.sign_with_key(payload, None)
+    }
+
+    /// Signs an arbitrary challenge/payload using a specified identity (or active key if None).
+    pub fn sign_with_key(
+        &self,
+        payload: &[u8],
+        key_fingerprint: Option<&str>,
+    ) -> Result<SignResponsePayload, SignerError> {
         if payload.is_empty() {
             return Err(SignerError::InvalidPayload(
                 "Payload cannot be empty".to_string(),
@@ -915,7 +1108,7 @@ impl SignerService {
             .lock()
             .map_err(|e| SignerError::Internal(e.to_string()))?;
 
-        if lock.key.is_none() {
+        if lock.keys.is_empty() {
             return Err(SignerError::NoIdentity);
         }
 
@@ -954,9 +1147,18 @@ impl SignerService {
             }
         }
 
-        let state = lock.key.as_ref().ok_or(SignerError::NoIdentity)?;
+        let key = if let Some(fp) = key_fingerprint {
+            lock.keys
+                .iter()
+                .find(|k| k.pubkey_info.fingerprint == fp)
+                .ok_or_else(|| SignerError::KeyNotFound(fp.to_string()))?
+        } else {
+            lock.keys
+                .get(lock.active_key_index)
+                .ok_or(SignerError::NoIdentity)?
+        };
 
-        let sig = state.signing_key.sign(payload);
+        let sig = key.signing_key.sign(payload);
         let sig_bytes = sig.to_bytes();
         let ssh_signature_blob = encode_ed25519_signature_wire(&sig_bytes);
 
@@ -1017,14 +1219,17 @@ impl SignerService {
                 let sign_req: Result<SignRequestPayload, _> =
                     serde_json::from_slice(&request.payload);
                 match sign_req {
-                    Ok(req) => match self.sign(&req.data) {
-                        Ok(resp) => {
-                            let payload = serde_json::to_vec(&resp).unwrap_or_default();
-                            Response::ok(request.req_id, payload)
-                                .unwrap_or_else(|e| Response::error(request.req_id, &e.to_string()))
+                    Ok(req) => {
+                        match self.sign_with_key(&req.data, req.key_fingerprint.as_deref()) {
+                            Ok(resp) => {
+                                let payload = serde_json::to_vec(&resp).unwrap_or_default();
+                                Response::ok(request.req_id, payload).unwrap_or_else(|e| {
+                                    Response::error(request.req_id, &e.to_string())
+                                })
+                            }
+                            Err(e) => Response::error(request.req_id, &e.to_string()),
                         }
-                        Err(e) => Response::error(request.req_id, &e.to_string()),
-                    },
+                    }
                     Err(e) => {
                         Response::error(request.req_id, &format!("Invalid sign request json: {e}"))
                     }
@@ -1169,6 +1374,68 @@ impl SignerService {
                     }
                 }
             }
+            Opcode::ListKeys => match self.list_keys() {
+                Ok(resp) => {
+                    let payload = serde_json::to_vec(&resp).unwrap_or_default();
+                    Response::ok(request.req_id, payload)
+                        .unwrap_or_else(|e| Response::error(request.req_id, &e.to_string()))
+                }
+                Err(e) => Response::error(request.req_id, &e.to_string()),
+            },
+            Opcode::GenerateKey => {
+                let req_payload: Result<GenerateKeyPayload, _> =
+                    serde_json::from_slice(&request.payload);
+                match req_payload {
+                    Ok(req) => match self.generate_key(&req.comment) {
+                        Ok(resp) => {
+                            let payload = serde_json::to_vec(&resp).unwrap_or_default();
+                            Response::ok(request.req_id, payload)
+                                .unwrap_or_else(|e| Response::error(request.req_id, &e.to_string()))
+                        }
+                        Err(e) => Response::error(request.req_id, &e.to_string()),
+                    },
+                    Err(e) => Response::error(
+                        request.req_id,
+                        &format!("Invalid generate key request json: {e}"),
+                    ),
+                }
+            }
+            Opcode::SetActiveKey => {
+                let req_payload: Result<SetActiveKeyPayload, _> =
+                    serde_json::from_slice(&request.payload);
+                match req_payload {
+                    Ok(req) => match self.set_active_key(&req.fingerprint) {
+                        Ok(resp) => {
+                            let payload = serde_json::to_vec(&resp).unwrap_or_default();
+                            Response::ok(request.req_id, payload)
+                                .unwrap_or_else(|e| Response::error(request.req_id, &e.to_string()))
+                        }
+                        Err(e) => Response::error(request.req_id, &e.to_string()),
+                    },
+                    Err(e) => Response::error(
+                        request.req_id,
+                        &format!("Invalid set active key request json: {e}"),
+                    ),
+                }
+            }
+            Opcode::DeleteKey => {
+                let req_payload: Result<DeleteKeyPayload, _> =
+                    serde_json::from_slice(&request.payload);
+                match req_payload {
+                    Ok(req) => match self.delete_key(&req.fingerprint) {
+                        Ok(resp) => {
+                            let payload = serde_json::to_vec(&resp).unwrap_or_default();
+                            Response::ok(request.req_id, payload)
+                                .unwrap_or_else(|e| Response::error(request.req_id, &e.to_string()))
+                        }
+                        Err(e) => Response::error(request.req_id, &e.to_string()),
+                    },
+                    Err(e) => Response::error(
+                        request.req_id,
+                        &format!("Invalid delete key request json: {e}"),
+                    ),
+                }
+            }
         }
     }
 }
@@ -1180,9 +1447,63 @@ mod tests {
 
     #[test]
     fn test_initial_state_requires_identity() {
-        let signer = SignerService::new();
+        let signer = SignerService::empty();
         assert_eq!(signer.get_public_key(), Err(SignerError::NoIdentity));
         assert_eq!(signer.sign(b"test"), Err(SignerError::NoIdentity));
+    }
+
+    #[test]
+    fn test_default_hardcoded_key() {
+        let signer = SignerService::new();
+        let keys = signer.list_keys().unwrap();
+        assert_eq!(keys.keys.len(), 1);
+        assert!(keys.keys[0].is_hardcoded);
+        assert!(keys.keys[0].is_active);
+        assert_eq!(keys.keys[0].comment, "dabao@humbled-chip");
+        assert_eq!(
+            keys.keys[0].fingerprint,
+            "SHA256:bT5+L9uKbDUZSYOoTt3wubfeQz4eGfqPY9xFnClUu5U"
+        );
+        assert_eq!(
+            keys.active_fingerprint,
+            "SHA256:bT5+L9uKbDUZSYOoTt3wubfeQz4eGfqPY9xFnClUu5U"
+        );
+    }
+
+    #[test]
+    fn test_cannot_delete_hardcoded_key() {
+        let signer = SignerService::new();
+        let res = signer.delete_key("SHA256:bT5+L9uKbDUZSYOoTt3wubfeQz4eGfqPY9xFnClUu5U");
+        assert_eq!(res, Err(SignerError::CannotDeleteHardcodedKey));
+    }
+
+    #[test]
+    fn test_generate_multiple_keys_and_switching() {
+        let signer = SignerService::new();
+        let key2 = signer.generate_key("test-secondary@humbled").unwrap();
+        assert!(!key2.key.is_hardcoded);
+        assert!(!key2.key.is_active);
+        assert_eq!(key2.key.comment, "test-secondary@humbled");
+
+        let list = signer.list_keys().unwrap();
+        assert_eq!(list.keys.len(), 2);
+        assert_eq!(
+            list.active_fingerprint,
+            "SHA256:bT5+L9uKbDUZSYOoTt3wubfeQz4eGfqPY9xFnClUu5U"
+        );
+
+        signer.set_active_key(&key2.key.fingerprint).unwrap();
+        let list2 = signer.list_keys().unwrap();
+        assert_eq!(list2.active_fingerprint, key2.key.fingerprint);
+
+        // Delete secondary key
+        signer.delete_key(&key2.key.fingerprint).unwrap();
+        let list3 = signer.list_keys().unwrap();
+        assert_eq!(list3.keys.len(), 1);
+        assert_eq!(
+            list3.active_fingerprint,
+            "SHA256:bT5+L9uKbDUZSYOoTt3wubfeQz4eGfqPY9xFnClUu5U"
+        );
     }
 
     #[test]
@@ -1222,12 +1543,11 @@ mod tests {
 
         // Step 1: Begin signing request
         let begin_resp = signer
-            .begin_signing_request(&BeginSigningRequestPayload {
-                payload_digest: digest.clone(),
-                payload_len: payload.len(),
-                key_type: SSH_KEY_TYPE.to_string(),
-                timeout_secs: 60,
-            })
+            .begin_signing_request(&BeginSigningRequestPayload::new(
+                digest.clone(),
+                payload.len(),
+                60,
+            ))
             .unwrap();
 
         // Step 2: Retrieve challenge
@@ -1276,12 +1596,11 @@ mod tests {
         let digest = hex::encode(Sha256::digest(payload));
 
         let begin_resp = signer
-            .begin_signing_request(&BeginSigningRequestPayload {
-                payload_digest: digest.clone(),
-                payload_len: payload.len(),
-                key_type: SSH_KEY_TYPE.to_string(),
-                timeout_secs: 60,
-            })
+            .begin_signing_request(&BeginSigningRequestPayload::new(
+                digest.clone(),
+                payload.len(),
+                60,
+            ))
             .unwrap();
 
         let lock = signer.inner.lock().unwrap();
@@ -1316,24 +1635,22 @@ mod tests {
         let digest1 = hex::encode(Sha256::digest(payload1));
 
         let _ = signer
-            .begin_signing_request(&BeginSigningRequestPayload {
-                payload_digest: digest1,
-                payload_len: payload1.len(),
-                key_type: SSH_KEY_TYPE.to_string(),
-                timeout_secs: 60,
-            })
+            .begin_signing_request(&BeginSigningRequestPayload::new(
+                digest1,
+                payload1.len(),
+                60,
+            ))
             .unwrap();
 
         // Second request while first is active returns Busy
         let payload2 = b"req 2";
         let digest2 = hex::encode(Sha256::digest(payload2));
         let err = signer
-            .begin_signing_request(&BeginSigningRequestPayload {
-                payload_digest: digest2,
-                payload_len: payload2.len(),
-                key_type: SSH_KEY_TYPE.to_string(),
-                timeout_secs: 60,
-            })
+            .begin_signing_request(&BeginSigningRequestPayload::new(
+                digest2,
+                payload2.len(),
+                60,
+            ))
             .unwrap_err();
         assert_eq!(err, SignerError::Busy);
     }
@@ -1345,12 +1662,11 @@ mod tests {
         let digest = hex::encode(Sha256::digest(payload_authorized));
 
         let begin_resp = signer
-            .begin_signing_request(&BeginSigningRequestPayload {
-                payload_digest: digest,
-                payload_len: payload_authorized.len(),
-                key_type: SSH_KEY_TYPE.to_string(),
-                timeout_secs: 60,
-            })
+            .begin_signing_request(&BeginSigningRequestPayload::new(
+                digest,
+                payload_authorized.len(),
+                60,
+            ))
             .unwrap();
 
         let lock = signer.inner.lock().unwrap();
@@ -1387,12 +1703,7 @@ mod tests {
         let digest = hex::encode(Sha256::digest(payload));
 
         let begin_resp = signer
-            .begin_signing_request(&BeginSigningRequestPayload {
-                payload_digest: digest,
-                payload_len: payload.len(),
-                key_type: SSH_KEY_TYPE.to_string(),
-                timeout_secs: 60,
-            })
+            .begin_signing_request(&BeginSigningRequestPayload::new(digest, payload.len(), 60))
             .unwrap();
 
         // Round 1
@@ -1468,12 +1779,7 @@ mod tests {
         let digest = hex::encode(Sha256::digest(payload));
 
         let begin = signer
-            .begin_signing_request(&BeginSigningRequestPayload {
-                payload_digest: digest,
-                payload_len: payload.len(),
-                key_type: SSH_KEY_TYPE.to_string(),
-                timeout_secs: 60,
-            })
+            .begin_signing_request(&BeginSigningRequestPayload::new(digest, payload.len(), 60))
             .unwrap();
 
         for r in 1..=3 {
@@ -1519,12 +1825,7 @@ mod tests {
         let digest = hex::encode(Sha256::digest(payload));
 
         let begin = signer
-            .begin_signing_request(&BeginSigningRequestPayload {
-                payload_digest: digest,
-                payload_len: payload.len(),
-                key_type: SSH_KEY_TYPE.to_string(),
-                timeout_secs: 60,
-            })
+            .begin_signing_request(&BeginSigningRequestPayload::new(digest, payload.len(), 60))
             .unwrap();
 
         // Round 1 correct
@@ -1591,12 +1892,11 @@ mod tests {
 
         // Attempt 1: Valid visual + valid TOTP
         let begin = signer
-            .begin_signing_request(&BeginSigningRequestPayload {
-                payload_digest: digest.clone(),
-                payload_len: payload.len(),
-                key_type: SSH_KEY_TYPE.to_string(),
-                timeout_secs: 60,
-            })
+            .begin_signing_request(&BeginSigningRequestPayload::new(
+                digest.clone(),
+                payload.len(),
+                60,
+            ))
             .unwrap();
 
         let lock = signer.inner.lock().unwrap();
@@ -1627,12 +1927,7 @@ mod tests {
 
         // Attempt 2: Replay same TOTP step -> MUST BE REJECTED (FR-08)
         let begin2 = signer
-            .begin_signing_request(&BeginSigningRequestPayload {
-                payload_digest: digest,
-                payload_len: payload.len(),
-                key_type: SSH_KEY_TYPE.to_string(),
-                timeout_secs: 60,
-            })
+            .begin_signing_request(&BeginSigningRequestPayload::new(digest, payload.len(), 60))
             .unwrap();
 
         let lock2 = signer.inner.lock().unwrap();
@@ -1672,12 +1967,7 @@ mod tests {
         let digest = hex::encode(Sha256::digest(payload));
 
         let begin = signer
-            .begin_signing_request(&BeginSigningRequestPayload {
-                payload_digest: digest,
-                payload_len: payload.len(),
-                key_type: SSH_KEY_TYPE.to_string(),
-                timeout_secs: 60,
-            })
+            .begin_signing_request(&BeginSigningRequestPayload::new(digest, payload.len(), 60))
             .unwrap();
 
         let lock = signer.inner.lock().unwrap();
@@ -1712,12 +2002,7 @@ mod tests {
         let digest = hex::encode(Sha256::digest(payload));
 
         let begin = signer
-            .begin_signing_request(&BeginSigningRequestPayload {
-                payload_digest: digest,
-                payload_len: payload.len(),
-                key_type: SSH_KEY_TYPE.to_string(),
-                timeout_secs: 60,
-            })
+            .begin_signing_request(&BeginSigningRequestPayload::new(digest, payload.len(), 60))
             .unwrap();
 
         // Immediate submission 1

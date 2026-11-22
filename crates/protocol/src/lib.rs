@@ -34,6 +34,10 @@ pub enum Opcode {
     BeginAdminSession = 11,
     ValidateAdminSession = 12,
     AdminLogout = 13,
+    ListKeys = 14,
+    GenerateKey = 15,
+    SetActiveKey = 16,
+    DeleteKey = 17,
 }
 
 impl TryFrom<u8> for Opcode {
@@ -55,6 +59,10 @@ impl TryFrom<u8> for Opcode {
             11 => Ok(Opcode::BeginAdminSession),
             12 => Ok(Opcode::ValidateAdminSession),
             13 => Ok(Opcode::AdminLogout),
+            14 => Ok(Opcode::ListKeys),
+            15 => Ok(Opcode::GenerateKey),
+            16 => Ok(Opcode::SetActiveKey),
+            17 => Ok(Opcode::DeleteKey),
             other => Err(ProtocolError::UnsupportedOpcode(other)),
         }
     }
@@ -394,6 +402,8 @@ pub struct PublicKeyInfo {
 #[derive(serde::Serialize, serde::Deserialize, Debug, Clone, PartialEq, Eq)]
 pub struct SignRequestPayload {
     pub data: Vec<u8>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub key_fingerprint: Option<String>,
 }
 
 #[derive(serde::Serialize, serde::Deserialize, Debug, Clone, PartialEq, Eq)]
@@ -442,6 +452,25 @@ pub struct BeginSigningRequestPayload {
     pub payload_len: usize,
     pub key_type: String,
     pub timeout_secs: u64,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub key_fingerprint: Option<String>,
+}
+
+impl BeginSigningRequestPayload {
+    pub fn new(payload_digest: impl Into<String>, payload_len: usize, timeout_secs: u64) -> Self {
+        Self {
+            payload_digest: payload_digest.into(),
+            payload_len,
+            key_type: SSH_KEY_TYPE.to_string(),
+            timeout_secs,
+            key_fingerprint: None,
+        }
+    }
+
+    pub fn with_fingerprint(mut self, fingerprint: impl Into<String>) -> Self {
+        self.key_fingerprint = Some(fingerprint.into());
+        self
+    }
 }
 
 #[derive(serde::Serialize, serde::Deserialize, Debug, Clone, PartialEq, Eq)]
@@ -591,6 +620,75 @@ pub struct AdminLogoutPayload {
 
 #[derive(serde::Serialize, serde::Deserialize, Debug, Clone, PartialEq, Eq)]
 pub struct AdminLogoutResponse {
+    pub success: bool,
+    pub message: String,
+}
+
+// ---------------------------------------------------------------------------
+// SSH Key Manager Types (Multi-Key On-Chip Keystore)
+// ---------------------------------------------------------------------------
+
+#[derive(serde::Serialize, serde::Deserialize, Debug, Clone, PartialEq, Eq)]
+pub struct KeyEntry {
+    pub algorithm: String,
+    pub fingerprint: String,
+    pub comment: String,
+    pub authorized_keys_line: String,
+    pub public_key_raw: Vec<u8>,
+    pub ssh_wire_blob: Vec<u8>,
+    pub is_active: bool,
+    pub is_hardcoded: bool,
+    pub created_at: u64,
+}
+
+#[derive(serde::Serialize, serde::Deserialize, Debug, Clone, PartialEq, Eq, Default)]
+pub struct ListKeysPayload {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub token: Option<String>,
+}
+
+#[derive(serde::Serialize, serde::Deserialize, Debug, Clone, PartialEq, Eq)]
+pub struct ListKeysResponse {
+    pub keys: Vec<KeyEntry>,
+    pub active_fingerprint: String,
+}
+
+#[derive(serde::Serialize, serde::Deserialize, Debug, Clone, PartialEq, Eq)]
+pub struct GenerateKeyPayload {
+    pub comment: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub token: Option<String>,
+}
+
+#[derive(serde::Serialize, serde::Deserialize, Debug, Clone, PartialEq, Eq)]
+pub struct GenerateKeyResponse {
+    pub key: KeyEntry,
+    pub message: String,
+}
+
+#[derive(serde::Serialize, serde::Deserialize, Debug, Clone, PartialEq, Eq)]
+pub struct SetActiveKeyPayload {
+    pub fingerprint: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub token: Option<String>,
+}
+
+#[derive(serde::Serialize, serde::Deserialize, Debug, Clone, PartialEq, Eq)]
+pub struct SetActiveKeyResponse {
+    pub success: bool,
+    pub active_fingerprint: String,
+    pub message: String,
+}
+
+#[derive(serde::Serialize, serde::Deserialize, Debug, Clone, PartialEq, Eq)]
+pub struct DeleteKeyPayload {
+    pub fingerprint: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub token: Option<String>,
+}
+
+#[derive(serde::Serialize, serde::Deserialize, Debug, Clone, PartialEq, Eq)]
+pub struct DeleteKeyResponse {
     pub success: bool,
     pub message: String,
 }
