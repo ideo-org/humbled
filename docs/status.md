@@ -45,6 +45,7 @@
 | **v0.3 F** | Simulated ESP32 Device & Web Bridge | **PASS** | `sim/esp32/runner.py` serves static assets from SPIFFS root; FR-08 strict 404; live OpenSSH e2e authentication via ESP32 bridge verified |
 | **v0.3 F** | Bridge Negative & Failure Tests | **PASS** | Incorrect answer rejection via ESP32 bridge; clean failure without fallback when backend signer is offline verified |
 | **v0.3 G** | Release Artifacts & Acceptance Suite | **PASS** | Master test script `tools/windows/test-v03.ps1`; documentation updated; tagged `v0.3-poc` |
+| **Multi-P** | Multi-Character Cyclic Password Engine | **PASS** | Cyclic modular indexing `(round-1) % len`; decoupled round count $R$; live multi-round OpenSSH e2e (`tools/windows/verify-multip-live.py`) |
 
 ---
 
@@ -54,3 +55,4 @@
 - **Environment Doctor (`doctor.ps1`):** 16 passed, 0 failed (16/16).
 - **v0.2 Master Suite (`test-v02.ps1`):** 22 passed, 0 failed (18 Rust acceptance tests + 4 live OpenSSH tests).
 - **v0.3 Master Suite (`test-v03.ps1`):** 40+ passed, 0 failed (Full regression + Contract + web2 VM + ESP32 simulation + Live SSH).
+- **Multi-P Live Verification (`verify-multip-live.py`):** 2 passed, 0 failed (2-round cyclic OpenSSH login pass + wrong round 2 rejection).

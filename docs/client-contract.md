@@ -89,6 +89,7 @@ Fetches the active challenge and scrambled color groups.
   "data": {
     "session_id": "sess-796b6f7b",
     "round": 1,
+    "total_rounds": 2,
     "payload_digest": "16cbd2da906942a48fb2edd009b5d02bf2d29e38aeb2c28e3ebab3b4225ac75b",
     "color_groups": {
       "red": ["K", "M", "3", "7"],
@@ -101,6 +102,7 @@ Fetches the active challenge and scrambled color groups.
   }
 }
 ```
+*Note:* `total_rounds` indicates the total number of challenge rounds configured for this signing session (default `1` for legacy 1P).
 
 ### 3.3 `POST /api/response`
 Submits directional input for verification.
@@ -115,7 +117,22 @@ Submits directional input for verification.
 ```
 *Valid `response` values:* `"U"` (Up/Red), `"D"` (Down/Green), `"L"` (Blue/Left), `"R"` (Yellow/Right), `"S"` (Skip/Red).
 
-- **Success Response:**
+- **Multi-P Intermediate Success (Advancing to Next Round):**
+When `round < total_rounds` and the submitted response is correct, the microkernel advances to the next round, regenerates the scrambled character distribution, and returns status `"Challenging"`:
+```json
+{
+  "ok": true,
+  "data": {
+    "session_id": "sess-796b6f7b",
+    "round": 2,
+    "status": "Challenging",
+    "message": "Round 1 passed. Advancing to round 2."
+  }
+}
+```
+The client immediately re-fetches or renders the updated challenge for round 2.
+
+- **Final Success Response (All Rounds Completed):**
 ```json
 {
   "ok": true,
@@ -126,7 +143,7 @@ Submits directional input for verification.
   }
 }
 ```
-- **Failure Response (Incorrect Answer):**
+- **Failure Response (Incorrect Answer on Any Round):**
 ```json
 {
   "ok": true,
@@ -229,3 +246,29 @@ Polls the session lifecycle state.
 1. **Storage Budget:** The complete client bundle must fit within a `1.5 MB` flash partition (`storage.bin` SPIFFS).
 2. **Buffer Limits:** The ESP32 bridge limits JSON payload parsing buffers to `64 KB` (`MAX_PAYLOAD_LEN`).
 3. **No Dynamic Execution:** Microcontroller firmwares never execute client-side JavaScript; they serve raw octet-streams with accurate `Content-Type` headers and pass REST API queries to the backend.
+
+---
+
+## 7. Multi-P Cyclic Visual Password Engine
+
+Humbled extends the baseline 1P (single-character) scheme into a multi-character password verification engine (**Multi-P**) with mathematical information-theoretic privacy:
+
+### 7.1 Architecture & Modular Indexing
+- A secret password $P$ consists of $L$ alphanumeric or symbol characters: $P = [c_0, c_1, \dots, c_{L-1}]$ where $L \ge 1$.
+- A challenge session requires $R$ rounds ($R \ge 1$), which is configured independently on the microkernel.
+- For each round $r \in \{1, \dots, R\}$, the microkernel deterministically selects target character $C_r$:
+  $$C_r = P[(r - 1) \pmod L]$$
+
+### 7.2 Information-Theoretic Password Length Privacy
+1. **Uncertainty of Password Length ($L$):** An observer, shoulder-surfer, or bridge logger watching a user complete $R = 2$ rounds has no mathematical basis to deduce whether the password length $L$ is 1, 2, 8, or 32 characters.
+   - If $L < R$ (e.g. password `"K"`, $L=1$, but $R=2$), round 1 tests `'K'`, and round 2 cycles back to `'K'`.
+   - If $L = R$ (e.g. password `"K9"`, $L=2$, $R=2$), round 1 tests `'K'`, and round 2 tests `'9'`.
+   - If $L > R$ (e.g. password `"K9#Alpha"`, $L=8$, $R=2$), round 1 tests `'K'`, and round 2 tests `'9'`, authenticating using the prefix without ever demanding the remaining characters.
+2. **Independent Shuffling per Round:** In each round $r$, the visual grid scrambles all 16-64 characters across the 4 color buckets with fresh entropy from the hardware TRNG. Even if the target character is the same (e.g. cyclic repeat of `'K'`), its color bucket and directional vector change randomly between rounds.
+3. **Exponential Brute-Force Resistance:**
+   - Guessing success rate across $R$ rounds scales as $(1/4)^R$:
+     - $R = 1 \implies 25\%$ (baseline 1P)
+     - $R = 2 \implies 6.25\%$ ($1/16$)
+     - $R = 3 \implies 1.56\%$ ($1/64$)
+     - $R = 4 \implies 0.39\%$ ($1/256$)
+   - Any single wrong directional input aborts the entire challenge and marks the session `Failed`.

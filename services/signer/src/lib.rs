@@ -69,6 +69,9 @@ pub struct ActiveSession {
     pub created_at: u64,
     pub expires_at: u64,
     pub state: SessionState,
+    pub current_round: u32,
+    pub total_rounds: u32,
+    pub password: Vec<char>,
     pub expected_answer: String,
     pub challenge_data: ChallengeData,
 }
@@ -77,7 +80,9 @@ struct SignerInner {
     key: Option<KeyState>,
     active_session: Option<ActiveSession>,
     require_authorization: bool,
-    secret_char: char,
+    password: Vec<char>,
+    min_rounds: u32,
+    max_rounds: u32,
     direction_legend: HashMap<String, String>,
 }
 
@@ -106,7 +111,9 @@ impl SignerService {
                 key: None,
                 active_session: None,
                 require_authorization: true,
-                secret_char: DEFAULT_SECRET_CHAR,
+                password: vec![DEFAULT_SECRET_CHAR],
+                min_rounds: 1,
+                max_rounds: 1,
                 direction_legend: default_direction_legend(),
             })),
         }
@@ -151,10 +158,32 @@ impl SignerService {
         }
     }
 
-    /// Configures the user's secret visual credentials.
+    /// Configures the user's secret visual credentials (single character, 1 round).
     pub fn set_credentials(&self, secret_char: char, legend: HashMap<String, String>) {
         if let Ok(mut lock) = self.inner.lock() {
-            lock.secret_char = secret_char;
+            lock.password = vec![secret_char];
+            lock.min_rounds = 1;
+            lock.max_rounds = 1;
+            lock.direction_legend = legend;
+        }
+    }
+
+    /// Configures the user's multi-character secret password and challenge rounds.
+    pub fn set_password_credentials(
+        &self,
+        password: &str,
+        rounds: u32,
+        legend: HashMap<String, String>,
+    ) {
+        if let Ok(mut lock) = self.inner.lock() {
+            let chars: Vec<char> = password.chars().collect();
+            lock.password = if chars.is_empty() {
+                vec![DEFAULT_SECRET_CHAR]
+            } else {
+                chars
+            };
+            lock.min_rounds = rounds.max(1);
+            lock.max_rounds = rounds.max(1);
             lock.direction_legend = legend;
         }
     }
@@ -314,16 +343,24 @@ impl SignerService {
             .map(|k| k.pubkey_info.fingerprint.clone())
             .unwrap_or_default();
 
-        let secret_char = lock.secret_char;
+        let password = lock.password.clone();
+        let total_rounds = if lock.min_rounds == lock.max_rounds {
+            lock.min_rounds
+        } else {
+            OsRng.gen_range(lock.min_rounds..=lock.max_rounds)
+        };
         let legend = lock.direction_legend.clone();
 
-        let (challenge_data, expected_answer) = generate_1p_challenge(
+        let target_char = get_cyclic_target_char(&password, 1);
+        let (challenge_data, expected_answer) = generate_multip_challenge(
             &session_id,
             &challenge_id,
             &req.payload_digest,
             &fingerprint,
             timeout,
-            secret_char,
+            target_char,
+            1,
+            total_rounds,
             &legend,
             &mut OsRng,
         );
@@ -336,6 +373,9 @@ impl SignerService {
             created_at: now,
             expires_at,
             state: SessionState::Pending,
+            current_round: 1,
+            total_rounds,
+            password,
             expected_answer,
             challenge_data,
         };
@@ -416,6 +456,13 @@ impl SignerService {
             return Err(SignerError::NoIdentity);
         }
 
+        let legend = lock.direction_legend.clone();
+        let fingerprint = lock
+            .key
+            .as_ref()
+            .map(|k| k.pubkey_info.fingerprint.clone())
+            .unwrap_or_default();
+
         let now = current_timestamp_secs();
         let session = lock
             .active_session
@@ -446,21 +493,60 @@ impl SignerService {
             )));
         }
 
-        if payload.round != 1 {
-            return Err(SignerError::InvalidPayload(
-                "Unsupported round identifier".to_string(),
-            ));
+        if payload.round != session.current_round {
+            return Err(SignerError::InvalidPayload(format!(
+                "Out of order round response: expected {}, got {}",
+                session.current_round, payload.round
+            )));
         }
 
         let is_valid = verify_1p_response(&session.expected_answer, &payload.response);
 
         if is_valid {
-            session.state = SessionState::Authorized;
-            Ok(SubmitResponseResult {
-                session_id: session.session_id.clone(),
-                status: SessionState::Authorized,
-                message: "Challenge verification succeeded. Signing authorized.".to_string(),
-            })
+            if session.current_round < session.total_rounds {
+                // Advance to next round!
+                session.current_round += 1;
+                let next_target = get_cyclic_target_char(&session.password, session.current_round);
+                let next_chal_num = OsRng.gen::<u32>();
+                let next_chal_id = format!("chal-{next_chal_num:08x}");
+                let remaining_timeout = session.expires_at.saturating_sub(now);
+
+                let (next_data, next_answer) = generate_multip_challenge(
+                    &session.session_id,
+                    &next_chal_id,
+                    &session.payload_digest,
+                    &fingerprint,
+                    remaining_timeout,
+                    next_target,
+                    session.current_round,
+                    session.total_rounds,
+                    &legend,
+                    &mut OsRng,
+                );
+
+                session.challenge_id = next_chal_id;
+                session.expected_answer = next_answer;
+                session.challenge_data = next_data;
+                session.state = SessionState::Challenging;
+
+                Ok(SubmitResponseResult {
+                    session_id: session.session_id.clone(),
+                    status: SessionState::Challenging,
+                    message: format!(
+                        "Round {} verified. Proceeding to round {} of {}.",
+                        session.current_round - 1,
+                        session.current_round,
+                        session.total_rounds
+                    ),
+                })
+            } else {
+                session.state = SessionState::Authorized;
+                Ok(SubmitResponseResult {
+                    session_id: session.session_id.clone(),
+                    status: SessionState::Authorized,
+                    message: "All challenge rounds verified. Signing authorized.".to_string(),
+                })
+            }
         } else {
             session.state = SessionState::Failed;
             Ok(SubmitResponseResult {
@@ -974,5 +1060,199 @@ mod tests {
         let altered_payload = b"altered payload!!";
         let err = signer.sign(altered_payload).unwrap_err();
         assert_eq!(err, SignerError::PayloadMismatch);
+    }
+
+    #[test]
+    fn test_multip_password_cyclic_two_rounds() {
+        let signer = SignerService::dabao_static();
+        // Set multi-character password "K9" and 2 rounds
+        signer.set_password_credentials("K9", 2, default_direction_legend());
+
+        let payload = b"multip authorization payload";
+        let digest = hex::encode(Sha256::digest(payload));
+
+        let begin_resp = signer
+            .begin_signing_request(&BeginSigningRequestPayload {
+                payload_digest: digest,
+                payload_len: payload.len(),
+                key_type: SSH_KEY_TYPE.to_string(),
+                timeout_secs: 60,
+            })
+            .unwrap();
+
+        // Round 1
+        let chal1 = signer.get_challenge(&begin_resp.session_id).unwrap();
+        assert_eq!(chal1.round, 1);
+        assert_eq!(chal1.total_rounds, 2);
+
+        let lock = signer.inner.lock().unwrap();
+        let exp1 = lock
+            .active_session
+            .as_ref()
+            .unwrap()
+            .expected_answer
+            .clone();
+        drop(lock);
+
+        let sub1 = signer
+            .submit_response(&SubmitResponsePayload {
+                session_id: begin_resp.session_id.clone(),
+                round: 1,
+                response: exp1,
+            })
+            .unwrap();
+        assert_eq!(sub1.status, SessionState::Challenging);
+
+        // Sign must still fail because round 2 is pending
+        assert_eq!(
+            signer.sign(payload).unwrap_err(),
+            SignerError::AuthorizationRequired
+        );
+
+        // Round 2
+        let chal2 = signer.get_challenge(&begin_resp.session_id).unwrap();
+        assert_eq!(chal2.round, 2);
+        assert_eq!(chal2.total_rounds, 2);
+
+        let lock = signer.inner.lock().unwrap();
+        let exp2 = lock
+            .active_session
+            .as_ref()
+            .unwrap()
+            .expected_answer
+            .clone();
+        drop(lock);
+
+        let sub2 = signer
+            .submit_response(&SubmitResponsePayload {
+                session_id: begin_resp.session_id.clone(),
+                round: 2,
+                response: exp2,
+            })
+            .unwrap();
+        assert_eq!(sub2.status, SessionState::Authorized);
+
+        // Now signing succeeds!
+        let sig_resp = signer.sign(payload).unwrap();
+        let pubkey_info = signer.get_public_key().unwrap();
+        assert!(verify_ssh_wire_signature(
+            &pubkey_info.public_key_raw,
+            payload,
+            &sig_resp.ssh_signature_blob
+        ));
+    }
+
+    #[test]
+    fn test_multip_cyclic_when_password_shorter_than_rounds() {
+        let signer = SignerService::dabao_static();
+        // Password length 1 ("Z"), but requires 3 challenge rounds (cycles 3 times!)
+        signer.set_password_credentials("Z", 3, default_direction_legend());
+
+        let payload = b"cyclic test";
+        let digest = hex::encode(Sha256::digest(payload));
+
+        let begin = signer
+            .begin_signing_request(&BeginSigningRequestPayload {
+                payload_digest: digest,
+                payload_len: payload.len(),
+                key_type: SSH_KEY_TYPE.to_string(),
+                timeout_secs: 60,
+            })
+            .unwrap();
+
+        for r in 1..=3 {
+            let chal = signer.get_challenge(&begin.session_id).unwrap();
+            assert_eq!(chal.round, r);
+            assert_eq!(chal.total_rounds, 3);
+            assert!(chal.grid.contains('Z'));
+
+            let lock = signer.inner.lock().unwrap();
+            let exp = lock
+                .active_session
+                .as_ref()
+                .unwrap()
+                .expected_answer
+                .clone();
+            drop(lock);
+
+            let sub = signer
+                .submit_response(&SubmitResponsePayload {
+                    session_id: begin.session_id.clone(),
+                    round: r,
+                    response: exp,
+                })
+                .unwrap();
+
+            if r < 3 {
+                assert_eq!(sub.status, SessionState::Challenging);
+            } else {
+                assert_eq!(sub.status, SessionState::Authorized);
+            }
+        }
+
+        assert!(signer.sign(payload).is_ok());
+    }
+
+    #[test]
+    fn test_multip_fails_if_any_round_wrong() {
+        let signer = SignerService::dabao_static();
+        signer.set_password_credentials("SECRET", 2, default_direction_legend());
+
+        let payload = b"fail round 2 test";
+        let digest = hex::encode(Sha256::digest(payload));
+
+        let begin = signer
+            .begin_signing_request(&BeginSigningRequestPayload {
+                payload_digest: digest,
+                payload_len: payload.len(),
+                key_type: SSH_KEY_TYPE.to_string(),
+                timeout_secs: 60,
+            })
+            .unwrap();
+
+        // Round 1 correct
+        let lock = signer.inner.lock().unwrap();
+        let exp1 = lock
+            .active_session
+            .as_ref()
+            .unwrap()
+            .expected_answer
+            .clone();
+        drop(lock);
+
+        let sub1 = signer
+            .submit_response(&SubmitResponsePayload {
+                session_id: begin.session_id.clone(),
+                round: 1,
+                response: exp1,
+            })
+            .unwrap();
+        assert_eq!(sub1.status, SessionState::Challenging);
+
+        // Round 2 wrong
+        let lock = signer.inner.lock().unwrap();
+        let exp2 = lock
+            .active_session
+            .as_ref()
+            .unwrap()
+            .expected_answer
+            .clone();
+        drop(lock);
+        let wrong = if exp2 == "U" { "D" } else { "U" };
+
+        let sub2 = signer
+            .submit_response(&SubmitResponsePayload {
+                session_id: begin.session_id.clone(),
+                round: 2,
+                response: wrong.to_string(),
+            })
+            .unwrap();
+        assert_eq!(sub2.status, SessionState::Failed);
+
+        // Signing fails!
+        assert_eq!(
+            signer.sign(payload).unwrap_err(),
+            SignerError::SessionFailed
+        );
     }
 }

@@ -10,6 +10,7 @@ import {
 export class ChallengeStore {
 	sessionId = $state<string>('');
 	round = $state<number>(1);
+	totalRounds = $state<number>(1);
 	status = $state<SessionStatus>('Idle');
 	digest = $state<string>('');
 	fingerprint = $state<string>('');
@@ -141,6 +142,7 @@ export class ChallengeStore {
 
 		const data = res.data;
 		this.round = data.round || 1;
+		this.totalRounds = data.total_rounds || 1;
 		this.digest = data.payload_digest || '';
 		this.fingerprint = data.key_fingerprint || 'SHA256:d8N7xM9qP4zKv8Lm2Ts1W6yR0cBn5E3uHj9F4pA7o=';
 
@@ -183,6 +185,7 @@ export class ChallengeStore {
 
 		this.sessionId = mock.challenge.session_id;
 		this.round = mock.challenge.round;
+		this.totalRounds = mock.challenge.total_rounds || 1;
 		this.digest = mock.challenge.payload_digest;
 		this.fingerprint = mock.challenge.key_fingerprint || '';
 		this.buckets = mock.challenge.buckets!;
@@ -228,6 +231,9 @@ export class ChallengeStore {
 				const returnedStatus = (res.data.status || '').toLowerCase();
 				if (returnedStatus.includes('authoriz') || returnedStatus.includes('complete')) {
 					this.status = 'Authorized';
+				} else if (returnedStatus.includes('challeng')) {
+					// Round passed! Load next round challenge
+					await this.loadSession(this.sessionId);
 				} else {
 					this.status = 'Failed';
 				}

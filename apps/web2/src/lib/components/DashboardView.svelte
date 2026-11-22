@@ -41,20 +41,20 @@
 
 <div class="space-y-6">
 	<!-- Hero / Microkernel Status Card -->
-	<div class="rounded-2xl border border-slate-700/70 bg-gradient-to-b from-slate-900/90 to-slate-950/90 p-5 sm:p-6 backdrop-blur-md shadow-xl space-y-4">
-		<div class="flex flex-col sm:flex-row sm:items-center justify-between gap-3 border-b border-slate-800/80 pb-4">
-			<div class="space-y-1">
+	<div class="rounded-3xl border border-white/[0.08] bg-gradient-to-b from-[#0e1017]/90 to-[#08090d]/95 p-6 sm:p-7 backdrop-blur-2xl shadow-2xl space-y-4">
+		<div class="flex flex-col sm:flex-row sm:items-center justify-between gap-3 border-b border-white/[0.06] pb-5">
+			<div class="space-y-1.5">
 				<div class="flex items-center gap-2">
-					<span class="text-xs font-mono font-bold tracking-wider uppercase text-indigo-400">
-						System Status
+					<span class="text-[10px] font-mono uppercase tracking-[0.2em] text-zinc-400">
+						Hardware Enclave Status
 					</span>
-					<span class="text-slate-600">•</span>
+					<span class="text-zinc-700">•</span>
 					<div class="flex items-center gap-1.5">
 						<span
-							class="h-2.5 w-2.5 rounded-full {isSignerOnline ? 'bg-emerald-400 shadow-sm shadow-emerald-400 animate-pulse' : 'bg-red-500'}"
+							class="h-2 w-2 rounded-full {isSignerOnline ? 'bg-emerald-400 shadow-sm shadow-emerald-400 animate-pulse' : 'bg-red-500'}"
 						></span>
-						<span class="text-xs font-medium {isSignerOnline ? 'text-emerald-400' : 'text-red-400'}">
-							{isSignerOnline ? 'Microkernel Connected' : 'Relay Disconnected'}
+						<span class="text-xs font-mono {isSignerOnline ? 'text-emerald-400' : 'text-red-400'}">
+							{isSignerOnline ? 'Connected (Online)' : 'Relay Disconnected'}
 						</span>
 					</div>
 				</div>
@@ -63,163 +63,126 @@
 				</h2>
 			</div>
 
-			<div class="flex items-center gap-2 self-start sm:self-auto">
+			<div class="flex items-center gap-2 self-start sm:self-auto font-mono text-xs">
 				{#if pingLatencyMs !== null && isSignerOnline}
-					<span class="text-[11px] font-mono px-2 py-1 rounded bg-slate-800 text-slate-300 border border-slate-700">
+					<span class="text-[10px] px-2 py-1 rounded-lg bg-white/[0.04] text-zinc-300 border border-white/[0.06]">
 						{pingLatencyMs}ms ping
 					</span>
 				{/if}
 				<button
 					type="button"
 					onclick={onRefreshInfo}
-					class="p-1.5 rounded-lg border border-slate-700 bg-slate-800/80 hover:bg-slate-700 text-slate-300 text-xs font-medium transition-colors cursor-pointer"
+					class="p-2 rounded-xl border border-white/[0.08] bg-white/[0.02] hover:bg-white/[0.08] text-zinc-300 transition-colors cursor-pointer"
 					title="Refresh connection status"
 				>
-					<svg class="h-4 w-4" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+					<svg class="h-3.5 w-3.5" fill="none" viewBox="0 0 24 24" stroke="currentColor">
 						<path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 4v5h.582m15.356 2A8.001 8.001 0 004.582 9m0 0H9m11 11v-5h-.581m0 0a8.003 8.003 0 01-15.357-2m15.357 2H15" />
 					</svg>
 				</button>
 			</div>
 		</div>
 
-		<!-- Identity Details -->
-		<div class="grid grid-cols-1 md:grid-cols-2 gap-4">
-			<!-- Fingerprint -->
-			<div class="space-y-1.5 p-3.5 rounded-xl bg-slate-950/60 border border-slate-800/80">
-				<div class="flex items-center justify-between">
-					<span class="text-[11px] uppercase tracking-wider font-semibold text-slate-400">
-						SHA256 Key Fingerprint
-					</span>
-					<button
-						type="button"
-						class="text-[11px] font-mono text-indigo-400 hover:text-indigo-300 transition-colors cursor-pointer"
-						onclick={() => copyText(signerInfo?.public_key?.fingerprint || 'SHA256:d8N7xM9qP4zKv8Lm2Ts1W6yR0cBn5E3uHj9F4pA7o=', 'fp')}
-					>
-						{copiedField === 'fp' ? '✓ Copied' : 'Copy'}
-					</button>
-				</div>
-				<p class="font-mono text-xs text-emerald-400 break-all select-all font-semibold">
-					{signerInfo?.public_key?.fingerprint ?? 'SHA256:d8N7xM9qP4zKv8Lm2Ts1W6yR0cBn5E3uHj9F4pA7o='}
-				</p>
-			</div>
+		<p class="text-xs text-zinc-400 leading-relaxed font-sans">
+			Your SSH private key resides inside an isolated, hardware-enforced microkernel memory boundary.
+			Every authentication attempt presents an interactive visual 1P challenge that must be verified before an Ed25519 signature is issued.
+		</p>
 
-			<!-- Protocol Specs -->
-			<div class="space-y-1.5 p-3.5 rounded-xl bg-slate-950/60 border border-slate-800/80">
-				<div class="flex items-center justify-between">
-					<span class="text-[11px] uppercase tracking-wider font-semibold text-slate-400">
-						Signing Core
-					</span>
-					<span class="text-[11px] font-mono text-indigo-400">HMBL v1 Wire Protocol</span>
+		<!-- Active Key & Implementation Specs -->
+		{#if signerInfo?.public_key}
+			<div class="grid grid-cols-1 sm:grid-cols-2 gap-3 pt-1">
+				<div class="p-3.5 rounded-2xl bg-black/40 border border-white/[0.06] space-y-1">
+					<div class="flex items-center justify-between text-[10px] font-mono uppercase tracking-wider text-zinc-400">
+						<span>Public Key Fingerprint</span>
+						<button
+							type="button"
+							class="text-zinc-500 hover:text-white transition-colors cursor-pointer"
+							onclick={() => copyText(signerInfo?.public_key?.fingerprint || '', 'fp')}
+						>
+							{copiedField === 'fp' ? '✓ Copied' : 'Copy'}
+						</button>
+					</div>
+					<div class="font-mono text-xs text-emerald-400 truncate">
+						{signerInfo.public_key.fingerprint}
+					</div>
 				</div>
-				<p class="font-mono text-xs text-indigo-300 truncate" title={signerInfo?.version?.implementation}>
-					{signerInfo?.version?.implementation ?? 'humbled-signer 0.2.0 (Xous Microkernel)'}
-				</p>
-			</div>
-		</div>
 
-		<!-- Authorized Keys Quick Copy -->
-		<div class="space-y-2 p-3.5 rounded-xl bg-slate-950/70 border border-slate-800">
-			<div class="flex items-center justify-between">
-				<span class="text-[11px] uppercase tracking-wider font-semibold text-slate-400">
-					OpenSSH Public Key (authorized_keys)
-				</span>
-				<button
-					type="button"
-					class="px-2.5 py-1 rounded bg-indigo-600 hover:bg-indigo-500 text-white font-mono text-xs font-semibold transition-all shadow cursor-pointer"
-					onclick={() =>
-						copyText(
-							signerInfo?.public_key?.authorized_keys_line ||
-								'ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIHWJq2k031L23LqM3... humbled-hosted@xous',
-							'auth'
-						)}
-				>
-					{copiedField === 'auth' ? '✓ Copied to Clipboard' : 'Copy authorized_keys line'}
-				</button>
+				<div class="p-3.5 rounded-2xl bg-black/40 border border-white/[0.06] space-y-1">
+					<div class="flex items-center justify-between text-[10px] font-mono uppercase tracking-wider text-zinc-400">
+						<span>OpenSSH Authorized Keys</span>
+						<button
+							type="button"
+							class="text-zinc-500 hover:text-white transition-colors cursor-pointer"
+							onclick={() => copyText(signerInfo?.public_key?.authorized_keys_line || '', 'line')}
+						>
+							{copiedField === 'line' ? '✓ Copied' : 'Copy'}
+						</button>
+					</div>
+					<div class="font-mono text-xs text-zinc-300 truncate">
+						{signerInfo.public_key.authorized_keys_line}
+					</div>
+				</div>
 			</div>
-			<div class="font-mono text-[11px] text-slate-300 bg-black/40 p-2.5 rounded-lg border border-slate-800/80 break-all select-all leading-relaxed">
-				{signerInfo?.public_key?.authorized_keys_line ??
-					'ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIHWJq2k031L23LqM3... humbled-hosted@xous'}
-			</div>
-		</div>
+		{/if}
 	</div>
 
-	<!-- Active Workflow & Session Launcher -->
-	<div class="grid grid-cols-1 md:grid-cols-2 gap-4">
-		<!-- Manual Session Input -->
-		<div class="rounded-2xl border border-slate-700/60 bg-slate-900/60 p-5 space-y-4 backdrop-blur-md">
-			<div class="space-y-1">
-				<h3 class="text-sm font-bold text-white flex items-center gap-2">
-					<svg class="h-4 w-4 text-indigo-400" fill="none" viewBox="0 0 24 24" stroke="currentColor">
-						<path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M13 10V3L4 14h7v7l9-11h-7z" />
-					</svg>
-					Join Active Challenge Session
-				</h3>
-				<p class="text-xs text-slate-400">
-					If your terminal initiated an SSH connection, enter the session ID here or wait for your browser to open automatically.
-				</p>
-			</div>
-
-			<form onsubmit={handleSessionSubmit} class="space-y-3">
-				<div class="space-y-1">
-					<label for="session-input" class="text-[11px] font-semibold text-slate-400 uppercase tracking-wider">
-						Session Identifier
-					</label>
-					<input
-						id="session-input"
-						type="text"
-						bind:value={inputSessionId}
-						placeholder="e.g. sess_abc123"
-						class="w-full px-3 py-2 rounded-xl bg-slate-950 border border-slate-700 focus:border-indigo-500 focus:ring-1 focus:ring-indigo-500 text-sm font-mono text-slate-200 placeholder:text-slate-600 outline-none transition-all"
-					/>
-				</div>
-
+	<!-- Direct Session Jump & Simulation Sandbox Row -->
+	<div class="grid grid-cols-1 sm:grid-cols-2 gap-4">
+		<!-- Manual Session Form -->
+		<div class="rounded-3xl border border-white/[0.08] bg-[#0c0e15]/80 p-5 backdrop-blur-xl shadow-xl space-y-3">
+			<span class="text-[10px] font-mono uppercase tracking-[0.2em] text-zinc-400">
+				Inspect Live Session
+			</span>
+			<p class="text-xs text-zinc-400">
+				Manually attach to an existing session identifier registered on loopback.
+			</p>
+			<form onsubmit={handleSessionSubmit} class="flex items-center gap-2 pt-1">
+				<input
+					type="text"
+					bind:value={inputSessionId}
+					placeholder="sess_..."
+					class="flex-1 px-3.5 py-2 bg-black/50 border border-white/[0.08] rounded-xl text-xs font-mono text-zinc-200 placeholder:text-zinc-600 focus:outline-none focus:border-white/20"
+				/>
 				<button
 					type="submit"
-					disabled={!inputSessionId.trim()}
-					class="w-full py-2.5 px-4 rounded-xl font-bold text-xs tracking-wide text-white transition-all cursor-pointer shadow
-					{inputSessionId.trim()
-						? 'bg-indigo-600 hover:bg-indigo-500 shadow-indigo-500/20 active:scale-[0.99]'
-						: 'bg-slate-800 text-slate-500 cursor-not-allowed'}"
+					class="px-4 py-2 rounded-xl bg-white text-black font-semibold text-xs hover:bg-zinc-200 transition-colors cursor-pointer"
 				>
-					Open Authorization Challenge
+					Open →
 				</button>
 			</form>
 		</div>
 
-		<!-- Developer Sandbox Card -->
-		<div class="rounded-2xl border border-indigo-500/30 bg-gradient-to-br from-indigo-950/20 via-slate-900/60 to-purple-950/20 p-5 space-y-4 backdrop-blur-md flex flex-col justify-between">
-			<div class="space-y-2">
-				<div class="inline-flex items-center gap-1.5 px-2 py-0.5 rounded bg-indigo-500/20 border border-indigo-500/30 text-[10px] font-mono text-indigo-300 font-bold uppercase">
-					Developer Mode
+		<!-- Sandbox Card -->
+		<div class="rounded-3xl border border-white/[0.08] bg-[#0c0e15]/80 p-5 backdrop-blur-xl shadow-xl space-y-3 flex flex-col justify-between">
+			<div class="space-y-1.5">
+				<div class="flex items-center justify-between">
+					<span class="text-[10px] font-mono uppercase tracking-[0.2em] text-zinc-400">
+						Developer Simulation
+					</span>
+					<span class="h-1.5 w-1.5 rounded-full bg-emerald-400"></span>
 				</div>
-				<h3 class="text-sm font-bold text-white">
-					Interactive Test Simulation Sandbox
-				</h3>
-				<p class="text-xs text-slate-300/80 leading-relaxed">
-					Develop, demo, and test keyboard navigation, latency simulation, and challenge expiration without needing a live microkernel or OpenSSH instance.
+				<p class="text-xs text-zinc-400">
+					Test challenge workflows, wrong-answer rejections, timeout expirations, and all 5 view layouts in offline mock mode.
 				</p>
 			</div>
-
-			<div class="pt-2">
-				<button
-					type="button"
-					onclick={onOpenSandbox}
-					class="w-full py-2.5 px-4 rounded-xl bg-gradient-to-r from-indigo-600 to-purple-600 hover:from-indigo-500 hover:to-purple-500 text-white font-bold text-xs transition-all shadow-md shadow-indigo-500/20 active:scale-[0.99] cursor-pointer"
-				>
-					Launch Simulation Sandbox →
-				</button>
-			</div>
+			<button
+				type="button"
+				onclick={onOpenSandbox}
+				class="w-full py-2.5 px-4 rounded-xl border border-white/[0.1] bg-white/[0.04] hover:bg-white/[0.08] text-white font-mono text-xs font-semibold transition-all cursor-pointer text-center"
+			>
+				Launch Developer Sandbox →
+			</button>
 		</div>
 	</div>
 
-	<!-- Principle Card -->
-	<div class="rounded-xl border border-slate-800 bg-slate-950/50 p-4 text-center space-y-1">
-		<p class="text-xs font-mono text-slate-400">
-			Hardware Boundary Principle:
-			<span class="text-indigo-400 font-semibold italic">"Your laptop can ask. The chip decides."</span>
-		</p>
-		<p class="text-[11px] text-slate-400">
-			Private keys never leave the hardware enclave. Each signature requires real-time interactive user challenge resolution.
-		</p>
+	<!-- Minimalist Terminal Quickstart Guide -->
+	<div class="rounded-3xl border border-white/[0.08] bg-black/40 p-5 backdrop-blur-md space-y-2.5">
+		<span class="text-[10px] font-mono uppercase tracking-[0.2em] text-zinc-400">
+			Terminal Invocation Guide
+		</span>
+		<div class="p-3 rounded-xl bg-black/60 border border-white/[0.06] font-mono text-xs text-zinc-300 space-y-1">
+			<p class="text-zinc-600"># Start background services and trigger an SSH challenge</p>
+			<p><span class="text-emerald-400">$env:SSH_AUTH_SOCK</span> = <span class="text-amber-300">"\\.\pipe\humbled-ssh-agent"</span></p>
+			<p>ssh user@target-host</p>
+		</div>
 	</div>
 </div>

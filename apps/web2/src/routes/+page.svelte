@@ -128,6 +128,7 @@
 				remainingSeconds={challengeStore.remainingSeconds}
 				urgency={challengeStore.timerUrgency}
 				round={challengeStore.round}
+				totalRounds={challengeStore.totalRounds}
 				status={challengeStore.status}
 			/>
 

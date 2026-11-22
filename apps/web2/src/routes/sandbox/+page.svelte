@@ -33,7 +33,6 @@
 	});
 
 	function handleKeydown(e: KeyboardEvent) {
-		// Only listen if challenging
 		if (store.status !== 'Challenging') return;
 
 		const key = e.key;
@@ -65,17 +64,16 @@
 	}
 </script>
 
-
 <div class="space-y-6">
 	<!-- Sandbox Header & Control Strip -->
-	<div class="rounded-2xl border border-indigo-500/40 bg-slate-900/90 p-4 sm:p-5 backdrop-blur-md shadow-xl space-y-4">
-		<div class="flex flex-col sm:flex-row sm:items-center justify-between gap-3 border-b border-slate-800 pb-3">
+	<div class="rounded-3xl border border-white/[0.08] bg-gradient-to-b from-[#0e1017]/90 to-[#08090d]/95 p-5 sm:p-6 backdrop-blur-2xl shadow-2xl space-y-4">
+		<div class="flex flex-col sm:flex-row sm:items-center justify-between gap-3 border-b border-white/[0.06] pb-4">
 			<div>
 				<div class="flex items-center gap-2">
-					<span class="inline-flex items-center px-2 py-0.5 rounded text-[10px] font-mono font-bold bg-indigo-500/20 text-indigo-300 border border-indigo-500/30 uppercase">
+					<span class="inline-flex items-center px-2 py-0.5 rounded-md text-[10px] font-mono font-bold bg-white/[0.06] text-zinc-300 border border-white/[0.1] uppercase tracking-wider">
 						Developer Simulation Sandbox
 					</span>
-					<span class="text-xs text-slate-500 font-mono">Mock Engine v1.0</span>
+					<span class="text-xs text-zinc-500 font-mono">Mock Engine v1.0</span>
 				</div>
 				<h2 class="text-base font-bold text-white mt-1">
 					Interactive Hardware Challenge Simulator
@@ -84,7 +82,7 @@
 
 			<a
 				href="/"
-				class="text-xs font-mono text-slate-400 hover:text-white flex items-center gap-1.5 transition-colors self-start sm:self-auto py-1 px-2.5 rounded-lg border border-slate-700 bg-slate-800/80 cursor-pointer"
+				class="text-xs font-mono text-zinc-400 hover:text-white flex items-center gap-1.5 transition-colors self-start sm:self-auto py-1.5 px-3 rounded-xl border border-white/[0.08] bg-white/[0.02] cursor-pointer"
 			>
 				<span>← Back to Dashboard</span>
 			</a>
@@ -94,21 +92,21 @@
 		<div class="grid grid-cols-1 md:grid-cols-3 gap-3 pt-1">
 			<!-- Scenario presets -->
 			<div class="space-y-1.5">
-				<span class="text-[10px] font-semibold uppercase tracking-wider text-slate-400">
+				<span class="text-[10px] font-mono font-semibold uppercase tracking-wider text-zinc-400">
 					Preset Scenarios
 				</span>
 				<div class="flex flex-wrap gap-1.5">
 					<button
 						type="button"
 						onclick={() => startNewMock(store.expectedDirection || 'U', 60)}
-						class="px-2.5 py-1.5 rounded-lg text-xs font-semibold bg-emerald-950/60 hover:bg-emerald-900/70 text-emerald-300 border border-emerald-500/40 transition-colors cursor-pointer"
+						class="px-3 py-1.5 rounded-xl text-xs font-semibold bg-white/[0.04] hover:bg-white/[0.08] text-zinc-200 border border-white/[0.08] transition-colors cursor-pointer"
 					>
 						Reset (60s)
 					</button>
 					<button
 						type="button"
 						onclick={() => startNewMock(undefined, 8)}
-						class="px-2.5 py-1.5 rounded-lg text-xs font-semibold bg-red-950/60 hover:bg-red-900/70 text-red-300 border border-red-500/40 transition-colors cursor-pointer"
+						class="px-3 py-1.5 rounded-xl text-xs font-semibold bg-red-950/30 hover:bg-red-900/40 text-red-300 border border-red-500/30 transition-colors cursor-pointer"
 					>
 						Fast Timeout (8s)
 					</button>
@@ -120,7 +118,7 @@
 								store.submit();
 							}
 						}}
-						class="px-2.5 py-1.5 rounded-lg text-xs font-semibold bg-indigo-950/60 hover:bg-indigo-900/70 text-indigo-300 border border-indigo-500/40 transition-colors cursor-pointer"
+						class="px-3 py-1.5 rounded-xl text-xs font-semibold bg-emerald-950/30 hover:bg-emerald-900/40 text-emerald-300 border border-emerald-500/30 transition-colors cursor-pointer"
 					>
 						Auto-Pass
 					</button>
@@ -131,69 +129,72 @@
 							store.selectDirection(wrong);
 							store.submit();
 						}}
-						class="px-2.5 py-1.5 rounded-lg text-xs font-semibold bg-amber-950/60 hover:bg-amber-900/70 text-amber-300 border border-amber-500/40 transition-colors cursor-pointer"
+						class="px-3 py-1.5 rounded-xl text-xs font-semibold bg-amber-950/30 hover:bg-amber-900/40 text-amber-300 border border-amber-500/30 transition-colors cursor-pointer"
 					>
 						Auto-Fail
 					</button>
 				</div>
 			</div>
 
-			<!-- Secret Character Inspector -->
-			<div class="space-y-1.5 p-2.5 rounded-xl bg-slate-950/60 border border-slate-800">
-				<span class="text-[10px] font-semibold uppercase tracking-wider text-slate-400">
-					Simulated Secret Guide
+			<!-- Secret Character Guide & Target Direction -->
+			<div class="space-y-1.5">
+				<span class="text-[10px] font-mono font-semibold uppercase tracking-wider text-zinc-400">
+					Simulated User Secret
 				</span>
-				<div class="flex items-center gap-3">
-					<div class="flex items-center gap-1.5">
-						<span class="text-xs text-slate-400">Secret Char:</span>
-						<span class="h-7 w-7 rounded bg-indigo-600/30 border border-indigo-400 font-mono font-bold text-white flex items-center justify-center text-sm shadow">
-							{store.secretChar ?? '?'}
-						</span>
+				<div class="flex items-center gap-2">
+					<div class="h-8 w-8 rounded-xl bg-white/[0.06] border border-white/20 flex items-center justify-center font-mono font-bold text-white text-base shadow-sm">
+						{store.secretChar || 'K'}
 					</div>
-					<div class="flex items-center gap-1.5">
-						<span class="text-xs text-slate-400">Target Dir:</span>
-						<span class="font-mono font-bold text-emerald-400 bg-emerald-950/50 px-2 py-0.5 rounded border border-emerald-500/30 text-xs">
-							{store.expectedDirection ?? 'U'}
+					<div class="text-xs font-mono">
+						<span class="text-zinc-500">Correct Target:</span>
+						<span class="font-bold text-emerald-400 ml-1">
+							{store.expectedDirection} (
+							{store.expectedDirection === 'U' ? 'Up' : store.expectedDirection === 'D' ? 'Down' : store.expectedDirection === 'L' ? 'Left' : 'Right'}
+							)
 						</span>
 					</div>
 				</div>
 			</div>
 
-			<!-- Latency Simulator -->
-			<div class="space-y-1.5 p-2.5 rounded-xl bg-slate-950/60 border border-slate-800">
-				<div class="flex items-center justify-between">
-					<span class="text-[10px] font-semibold uppercase tracking-wider text-slate-400">
-						Simulated Latency
-					</span>
-					<span class="text-xs font-mono text-indigo-300 font-semibold">{latencyOption}ms</span>
+			<!-- Latency & Window Adjustments -->
+			<div class="space-y-1.5">
+				<span class="text-[10px] font-mono font-semibold uppercase tracking-wider text-zinc-400">
+					Latency Simulation
+				</span>
+				<div class="flex items-center gap-2 text-xs font-mono">
+					<select
+						bind:value={latencyOption}
+						class="px-2.5 py-1.5 rounded-xl bg-black/60 border border-white/[0.08] text-zinc-300 text-xs focus:outline-none focus:border-white/20"
+					>
+						<option value={0}>0ms (Instant)</option>
+						<option value={200}>200ms (Local TCP)</option>
+						<option value={1000}>1000ms (Slow I/O)</option>
+					</select>
+					<span class="text-[10px] text-zinc-500">Simulate bus delay</span>
 				</div>
-				<input
-					type="range"
-					min="0"
-					max="1500"
-					step="100"
-					bind:value={latencyOption}
-					class="w-full accent-indigo-500 cursor-pointer"
-				/>
 			</div>
 		</div>
 	</div>
 
-	<!-- Main Active Challenge Area -->
+	<!-- Active Mock Session Card -->
 	<SessionCard
-		sessionId={store.sessionId}
+		sessionId={store.sessionId || 'mock_sandbox_session_01'}
 		fingerprint={store.fingerprint}
 		digest={store.digest}
 		remainingSeconds={store.remainingSeconds}
 		urgency={store.timerUrgency}
 		round={store.round}
+		totalRounds={store.totalRounds}
 		status={store.status}
 	/>
 
+	<!-- Active Stage (Grid / Pad or Terminal Banner) -->
 	{#if store.status === 'Challenging'}
 		<div class="space-y-5 animate-in fade-in duration-150">
+			<!-- Multi-View Challenge Grid (Honeycomb, Radar Dial, Orbital, Spiral, Matrix) -->
 			<ChallengeGrid buckets={store.buckets} secretChar={store.secretChar} />
 
+			<!-- Directional Controls -->
 			<DirectionPad
 				selectedDirection={store.selectedDirection}
 				canSubmit={store.canSubmit}
@@ -207,7 +208,7 @@
 		<StatusBanner
 			status={store.status}
 			errorMessage={store.errorMessage}
-			onReset={() => startNewMock()}
+			onReset={() => startNewMock(store.expectedDirection || 'U', 60)}
 		/>
 	{/if}
 </div>
