@@ -2,6 +2,8 @@
 # Fast, one-off commands & scripting automation
 # Docs: https://just.systems
 
+set dotenv-load := true
+
 # Default: list all available recipes
 default:
     @just --list
@@ -48,6 +50,14 @@ clean:
 # Install or sync Lefthook git hooks
 hooks:
     lefthook install
+
+# Start full Humbled stack with uncommitted primary key from .env
+start-primary:
+    powershell.exe -ExecutionPolicy Bypass -File .\tools\windows\start-humbled.ps1 -Primary
+
+# Run remote E2E authentication test against point-llm Linux VM
+verify-remote:
+    powershell.exe -ExecutionPolicy Bypass -File .\tools\windows\verify-remote-point-llm.ps1
 
 # =========================================================================
 # SvelteKit Web App (apps/web2) Quick Actions
