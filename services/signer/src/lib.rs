@@ -14,14 +14,18 @@ use rand::rngs::OsRng;
 use rand::Rng;
 use sha2::{Digest, Sha256};
 use std::collections::HashMap;
+use std::path::Path;
 use std::sync::{Arc, Mutex};
-use std::time::{SystemTime, UNIX_EPOCH};
+use std::time::{Duration, SystemTime, UNIX_EPOCH};
 use thiserror::Error;
 
 use humbled_protocol::*;
 
+pub mod authorization;
+pub use authorization::*;
+
 pub const SIGNER_NAME: &str = "humbled-signer";
-pub const SIGNER_VERSION: &str = "0.2.0";
+pub const SIGNER_VERSION: &str = "0.5.0";
 
 #[derive(Error, Debug, PartialEq, Eq)]
 pub enum SignerError {
@@ -49,6 +53,12 @@ pub enum SignerError {
     PayloadMismatch,
     #[error("Unknown or invalid session: {0}")]
     InvalidSession(String),
+    #[error("Verification throttled: must wait at least 2 seconds between attempts (FR-12)")]
+    RateLimited,
+    #[error("Session purpose mismatch: operation not permitted for this session type")]
+    SessionPurposeMismatch,
+    #[error("Administrative token invalid or expired")]
+    InvalidAdminToken,
     #[error("Internal signer error: {0}")]
     Internal(String),
 }
@@ -74,6 +84,7 @@ pub struct ActiveSession {
     pub password: Vec<char>,
     pub expected_answer: String,
     pub challenge_data: ChallengeData,
+    pub purpose: SessionPurpose,
 }
 
 struct SignerInner {
@@ -84,6 +95,10 @@ struct SignerInner {
     min_rounds: u32,
     max_rounds: u32,
     direction_legend: HashMap<String, String>,
+    totp_seed: Option<Vec<u8>>,
+    replay_state: ReplayState,
+    throttle: BackendThrottle,
+    admin_manager: AdminSessionManager,
 }
 
 #[derive(Clone)]
@@ -115,8 +130,51 @@ impl SignerService {
                 min_rounds: 1,
                 max_rounds: 1,
                 direction_legend: default_direction_legend(),
+                totp_seed: None,
+                replay_state: ReplayState::memory_only(),
+                throttle: BackendThrottle::default(),
+                admin_manager: AdminSessionManager::new(),
             })),
         }
+    }
+
+    /// Configures the TOTP verification seed for owner authentication (v0.5).
+    pub fn set_totp_seed(&self, seed: Option<Vec<u8>>) {
+        if let Ok(mut lock) = self.inner.lock() {
+            lock.totp_seed = seed;
+        }
+    }
+
+    /// Sets the file path for durable replay state persistence (FR-08).
+    pub fn set_replay_state_path(&self, path: &Path) {
+        if let Ok(mut lock) = self.inner.lock() {
+            lock.replay_state = ReplayState::load_or_create(path);
+        }
+    }
+
+    /// Configures minimum interval between verification attempts (FR-12).
+    pub fn set_throttle_min_interval(&self, min_interval: Duration) {
+        if let Ok(mut lock) = self.inner.lock() {
+            lock.throttle = BackendThrottle::new(min_interval);
+        }
+    }
+
+    /// Resets the attempt throttle (for test harnesses).
+    pub fn reset_throttle_for_test(&self) {
+        if let Ok(mut lock) = self.inner.lock() {
+            lock.throttle.reset_for_test();
+        }
+    }
+
+    /// Rotates the development seed: updates seed, invalidates active sessions,
+    /// and safely clears replay state (FR-14).
+    pub fn rotate_totp_seed(&self, new_seed: Vec<u8>) -> Result<(), std::io::Error> {
+        if let Ok(mut lock) = self.inner.lock() {
+            lock.totp_seed = Some(new_seed);
+            lock.active_session = None;
+            lock.replay_state.clear()?;
+        }
+        Ok(())
     }
 
     /// Creates a signer service pre-seeded with a new ephemeral identity.
@@ -378,6 +436,7 @@ impl SignerService {
             password,
             expected_answer,
             challenge_data,
+            purpose: SessionPurpose::SshSigning,
         };
 
         lock.active_session = Some(session);
@@ -388,6 +447,134 @@ impl SignerService {
             expires_at,
             timeout_secs: timeout,
         })
+    }
+
+    /// Initiates an administrative login visual challenge session (FR-06, FR-07, FR-13).
+    pub fn begin_admin_session(
+        &self,
+        timeout_secs: u64,
+    ) -> Result<BeginAdminSessionResponse, SignerError> {
+        let mut lock = self
+            .inner
+            .lock()
+            .map_err(|e| SignerError::Internal(e.to_string()))?;
+
+        if lock.key.is_none() {
+            return Err(SignerError::NoIdentity);
+        }
+
+        let now = current_timestamp_secs();
+
+        // Enforce max 1 pending session across clients and purposes (FR-12)
+        if let Some(ref sess) = lock.active_session {
+            if now < sess.expires_at
+                && (sess.state == SessionState::Pending
+                    || sess.state == SessionState::Challenging
+                    || sess.state == SessionState::Authorized)
+            {
+                return Err(SignerError::Busy);
+            }
+        }
+
+        let session_num = OsRng.gen::<u32>();
+        let challenge_num = OsRng.gen::<u32>();
+        let session_id = format!("sess-adm-{session_num:08x}");
+        let challenge_id = format!("chal-{challenge_num:08x}");
+
+        let timeout = if timeout_secs == 0 { 60 } else { timeout_secs };
+        let expires_at = now + timeout;
+
+        let fingerprint = lock
+            .key
+            .as_ref()
+            .map(|k| k.pubkey_info.fingerprint.clone())
+            .unwrap_or_default();
+
+        let password = lock.password.clone();
+        let total_rounds = if lock.min_rounds == lock.max_rounds {
+            lock.min_rounds
+        } else {
+            OsRng.gen_range(lock.min_rounds..=lock.max_rounds)
+        };
+        let legend = lock.direction_legend.clone();
+
+        let target_char = get_cyclic_target_char(&password, 1);
+        let (challenge_data, expected_answer) = generate_multip_challenge(
+            &session_id,
+            &challenge_id,
+            "ADMIN_SESSION_LOGIN",
+            &fingerprint,
+            timeout,
+            target_char,
+            1,
+            total_rounds,
+            &legend,
+            &mut OsRng,
+        );
+
+        let session = ActiveSession {
+            session_id: session_id.clone(),
+            challenge_id: challenge_id.clone(),
+            payload_digest: "ADMIN_SESSION_LOGIN".to_string(),
+            payload_len: 0,
+            created_at: now,
+            expires_at,
+            state: SessionState::Challenging,
+            current_round: 1,
+            total_rounds,
+            password,
+            expected_answer,
+            challenge_data,
+            purpose: SessionPurpose::AdminAccess,
+        };
+
+        lock.active_session = Some(session);
+
+        Ok(BeginAdminSessionResponse {
+            session_id,
+            challenge_id,
+            expires_at,
+            timeout_secs: timeout,
+        })
+    }
+
+    /// Validates an active administrative session token.
+    pub fn validate_admin_session(&self, token: &str) -> ValidateAdminSessionResponse {
+        let now = current_timestamp_secs();
+        if let Ok(mut lock) = self.inner.lock() {
+            if let Some(record) = lock.admin_manager.validate_token(token, now) {
+                return ValidateAdminSessionResponse {
+                    valid: true,
+                    expires_at: record.expires_at,
+                    message: "Administrative session is valid and active.".to_string(),
+                };
+            }
+        }
+        ValidateAdminSessionResponse {
+            valid: false,
+            expires_at: 0,
+            message: "Administrative token is invalid or expired.".to_string(),
+        }
+    }
+
+    /// Logs out an administrative session token.
+    pub fn admin_logout(&self, token: &str) -> AdminLogoutResponse {
+        if let Ok(mut lock) = self.inner.lock() {
+            let success = lock.admin_manager.revoke_token(token);
+            AdminLogoutResponse {
+                success,
+                message: if success {
+                    "Administrative session logged out successfully.".to_string()
+                } else {
+                    "Administrative session not found or already expired.".to_string()
+                },
+            }
+        } else {
+            AdminLogoutResponse {
+                success: false,
+                message: "Internal lock error".to_string(),
+            }
+        }
     }
 
     /// Retrieves renderable challenge data for the browser.
@@ -456,104 +643,177 @@ impl SignerService {
             return Err(SignerError::NoIdentity);
         }
 
+        // 1. Backend verification throttling admission check (FR-12)
+        lock.throttle
+            .check_admission()
+            .map_err(|_| SignerError::RateLimited)?;
+
         let legend = lock.direction_legend.clone();
         let fingerprint = lock
             .key
             .as_ref()
             .map(|k| k.pubkey_info.fingerprint.clone())
             .unwrap_or_default();
-
+        let totp_seed = lock.totp_seed.clone();
         let now = current_timestamp_secs();
-        let session = lock
-            .active_session
-            .as_mut()
-            .ok_or_else(|| SignerError::InvalidSession(payload.session_id.clone()))?;
 
-        if session.session_id != payload.session_id {
-            return Err(SignerError::InvalidSession(payload.session_id.clone()));
-        }
+        // 2. Validate session existence and non-terminal state
+        let (expected_answer, sess_id, purpose, current_round, total_rounds) = {
+            let session = lock
+                .active_session
+                .as_mut()
+                .ok_or_else(|| SignerError::InvalidSession(payload.session_id.clone()))?;
 
-        if now >= session.expires_at {
-            session.state = SessionState::Expired;
-            return Err(SignerError::SessionExpired);
-        }
+            if session.session_id != payload.session_id {
+                return Err(SignerError::InvalidSession(payload.session_id.clone()));
+            }
 
-        if session.state == SessionState::Authorized {
-            return Ok(SubmitResponseResult {
-                session_id: session.session_id.clone(),
-                status: SessionState::Authorized,
-                message: "Session is already authorized".to_string(),
-            });
-        }
+            if now >= session.expires_at {
+                session.state = SessionState::Expired;
+                return Err(SignerError::SessionExpired);
+            }
 
-        if session.state != SessionState::Pending && session.state != SessionState::Challenging {
-            return Err(SignerError::InvalidSession(format!(
-                "Session is in terminal state {:?}",
-                session.state
-            )));
-        }
+            if session.state == SessionState::Authorized {
+                return Ok(SubmitResponseResult {
+                    session_id: session.session_id.clone(),
+                    status: SessionState::Authorized,
+                    message: "Session is already authorized".to_string(),
+                    code: None,
+                    admin_token: None,
+                });
+            }
 
-        if payload.round != session.current_round {
-            return Err(SignerError::InvalidPayload(format!(
-                "Out of order round response: expected {}, got {}",
-                session.current_round, payload.round
-            )));
-        }
+            if session.state != SessionState::Pending && session.state != SessionState::Challenging
+            {
+                return Err(SignerError::InvalidSession(format!(
+                    "Session is in terminal state {:?}",
+                    session.state
+                )));
+            }
 
-        let is_valid = verify_1p_response(&session.expected_answer, &payload.response);
+            if payload.round != session.current_round {
+                return Err(SignerError::InvalidPayload(format!(
+                    "Out of order round response: expected {}, got {}",
+                    session.current_round, payload.round
+                )));
+            }
 
-        if is_valid {
-            if session.current_round < session.total_rounds {
+            (
+                session.expected_answer.clone(),
+                session.session_id.clone(),
+                session.purpose,
+                session.current_round,
+                session.total_rounds,
+            )
+        };
+
+        if current_round < total_rounds {
+            let is_valid = verify_1p_response(&expected_answer, &payload.response);
+            if is_valid {
                 // Advance to next round!
-                session.current_round += 1;
-                let next_target = get_cyclic_target_char(&session.password, session.current_round);
+                let next_round = current_round + 1;
+                let next_target = get_cyclic_target_char(&lock.password, next_round);
                 let next_chal_num = OsRng.gen::<u32>();
                 let next_chal_id = format!("chal-{next_chal_num:08x}");
+
+                let session = lock.active_session.as_mut().unwrap();
                 let remaining_timeout = session.expires_at.saturating_sub(now);
 
                 let (next_data, next_answer) = generate_multip_challenge(
-                    &session.session_id,
+                    &sess_id,
                     &next_chal_id,
                     &session.payload_digest,
                     &fingerprint,
                     remaining_timeout,
                     next_target,
-                    session.current_round,
-                    session.total_rounds,
+                    next_round,
+                    total_rounds,
                     &legend,
                     &mut OsRng,
                 );
 
+                session.current_round = next_round;
                 session.challenge_id = next_chal_id;
                 session.expected_answer = next_answer;
                 session.challenge_data = next_data;
                 session.state = SessionState::Challenging;
 
                 Ok(SubmitResponseResult {
-                    session_id: session.session_id.clone(),
+                    session_id: sess_id,
                     status: SessionState::Challenging,
                     message: format!(
                         "Round {} verified. Proceeding to round {} of {}.",
-                        session.current_round - 1,
-                        session.current_round,
-                        session.total_rounds
+                        current_round, next_round, total_rounds
                     ),
+                    code: None,
+                    admin_token: None,
                 })
             } else {
-                session.state = SessionState::Authorized;
+                if let Some(session) = lock.active_session.as_mut() {
+                    session.state = SessionState::Failed;
+                }
                 Ok(SubmitResponseResult {
-                    session_id: session.session_id.clone(),
-                    status: SessionState::Authorized,
-                    message: "All challenge rounds verified. Signing authorized.".to_string(),
+                    session_id: sess_id,
+                    status: SessionState::Failed,
+                    message: "Authentication failed.".to_string(),
+                    code: Some(AUTH_FAILED_CODE.to_string()),
+                    admin_token: None,
                 })
             }
         } else {
-            session.state = SessionState::Failed;
-            Ok(SubmitResponseResult {
-                session_id: session.session_id.clone(),
-                status: SessionState::Failed,
-                message: "Incorrect challenge response. Authorization denied.".to_string(),
-            })
+            // Final round: combined dual-factor verification (FR-06, FR-07, FR-10, FR-11)
+            let outcome = verify_combined_factors(
+                &expected_answer,
+                &payload.response,
+                totp_seed.as_deref(),
+                payload.totp.as_deref(),
+                now,
+                &lock.replay_state,
+            );
+
+            match outcome {
+                CombinedVerificationOutcome::Success { step } => {
+                    if let Some(s) = step {
+                        let _ = lock.replay_state.record_consumed(s);
+                    }
+                    if let Some(session) = lock.active_session.as_mut() {
+                        session.state = SessionState::Authorized;
+                    }
+
+                    match purpose {
+                        SessionPurpose::SshSigning => Ok(SubmitResponseResult {
+                            session_id: sess_id,
+                            status: SessionState::Authorized,
+                            message: "All challenge rounds verified. Signing authorized."
+                                .to_string(),
+                            code: None,
+                            admin_token: None,
+                        }),
+                        SessionPurpose::AdminAccess => {
+                            let admin_rec = lock.admin_manager.create_session(now, 900);
+                            Ok(SubmitResponseResult {
+                                session_id: sess_id,
+                                status: SessionState::Authorized,
+                                message: "Admin authentication succeeded.".to_string(),
+                                code: None,
+                                admin_token: Some(admin_rec.token),
+                            })
+                        }
+                    }
+                }
+                CombinedVerificationOutcome::FailedGeneric => {
+                    if let Some(session) = lock.active_session.as_mut() {
+                        session.state = SessionState::Failed;
+                    }
+                    Ok(SubmitResponseResult {
+                        session_id: sess_id,
+                        status: SessionState::Failed,
+                        message: "Authentication failed.".to_string(),
+                        code: Some(AUTH_FAILED_CODE.to_string()),
+                        admin_token: None,
+                    })
+                }
+            }
         }
     }
 
@@ -596,6 +856,7 @@ impl SignerService {
             created_at: session.created_at,
             expires_at: session.expires_at,
             message: format!("Session status: {:?}", session.state),
+            purpose: session.purpose,
         })
     }
 
@@ -626,6 +887,7 @@ impl SignerService {
             created_at: session.created_at,
             expires_at: session.expires_at,
             message: "Session has been cancelled by caller".to_string(),
+            purpose: session.purpose,
         })
     }
 
@@ -675,6 +937,9 @@ impl SignerService {
 
             match session.state {
                 SessionState::Authorized => {
+                    if session.purpose != SessionPurpose::SshSigning {
+                        return Err(SignerError::SessionPurposeMismatch);
+                    }
                     if session.payload_digest != digest {
                         return Err(SignerError::PayloadMismatch);
                     }
@@ -855,6 +1120,55 @@ impl SignerService {
                     ),
                 }
             }
+            Opcode::BeginAdminSession => {
+                let req_payload: Result<BeginAdminSessionPayload, _> =
+                    serde_json::from_slice(&request.payload);
+                match req_payload {
+                    Ok(req) => match self.begin_admin_session(req.timeout_secs) {
+                        Ok(resp) => {
+                            let payload = serde_json::to_vec(&resp).unwrap_or_default();
+                            Response::ok(request.req_id, payload)
+                                .unwrap_or_else(|e| Response::error(request.req_id, &e.to_string()))
+                        }
+                        Err(e) => Response::error(request.req_id, &e.to_string()),
+                    },
+                    Err(e) => Response::error(
+                        request.req_id,
+                        &format!("Invalid begin admin session json: {e}"),
+                    ),
+                }
+            }
+            Opcode::ValidateAdminSession => {
+                let req_payload: Result<ValidateAdminSessionPayload, _> =
+                    serde_json::from_slice(&request.payload);
+                match req_payload {
+                    Ok(req) => {
+                        let resp = self.validate_admin_session(&req.token);
+                        let payload = serde_json::to_vec(&resp).unwrap_or_default();
+                        Response::ok(request.req_id, payload)
+                            .unwrap_or_else(|e| Response::error(request.req_id, &e.to_string()))
+                    }
+                    Err(e) => Response::error(
+                        request.req_id,
+                        &format!("Invalid validate admin session json: {e}"),
+                    ),
+                }
+            }
+            Opcode::AdminLogout => {
+                let req_payload: Result<AdminLogoutPayload, _> =
+                    serde_json::from_slice(&request.payload);
+                match req_payload {
+                    Ok(req) => {
+                        let resp = self.admin_logout(&req.token);
+                        let payload = serde_json::to_vec(&resp).unwrap_or_default();
+                        Response::ok(request.req_id, payload)
+                            .unwrap_or_else(|e| Response::error(request.req_id, &e.to_string()))
+                    }
+                    Err(e) => {
+                        Response::error(request.req_id, &format!("Invalid admin logout json: {e}"))
+                    }
+                }
+            }
         }
     }
 }
@@ -932,11 +1246,11 @@ mod tests {
 
         // Submitting correct answer
         let sub_res = signer
-            .submit_response(&SubmitResponsePayload {
-                session_id: begin_resp.session_id.clone(),
-                round: 1,
-                response: expected,
-            })
+            .submit_response(&SubmitResponsePayload::new(
+                begin_resp.session_id.clone(),
+                1,
+                expected,
+            ))
             .unwrap();
         assert_eq!(sub_res.status, SessionState::Authorized);
 
@@ -982,11 +1296,11 @@ mod tests {
         let wrong = if expected == "U" { "D" } else { "U" };
 
         let sub_res = signer
-            .submit_response(&SubmitResponsePayload {
-                session_id: begin_resp.session_id.clone(),
-                round: 1,
-                response: wrong.to_string(),
-            })
+            .submit_response(&SubmitResponsePayload::new(
+                begin_resp.session_id.clone(),
+                1,
+                wrong.to_string(),
+            ))
             .unwrap();
         assert_eq!(sub_res.status, SessionState::Failed);
 
@@ -1049,11 +1363,11 @@ mod tests {
         drop(lock);
 
         let _ = signer
-            .submit_response(&SubmitResponsePayload {
-                session_id: begin_resp.session_id,
-                round: 1,
-                response: expected,
-            })
+            .submit_response(&SubmitResponsePayload::new(
+                begin_resp.session_id,
+                1,
+                expected,
+            ))
             .unwrap();
 
         // Attempt to sign a DIFFERENT payload than what was authorized
@@ -1065,6 +1379,7 @@ mod tests {
     #[test]
     fn test_multip_password_cyclic_two_rounds() {
         let signer = SignerService::dabao_static();
+        signer.set_throttle_min_interval(Duration::ZERO);
         // Set multi-character password "K9" and 2 rounds
         signer.set_password_credentials("K9", 2, default_direction_legend());
 
@@ -1095,11 +1410,11 @@ mod tests {
         drop(lock);
 
         let sub1 = signer
-            .submit_response(&SubmitResponsePayload {
-                session_id: begin_resp.session_id.clone(),
-                round: 1,
-                response: exp1,
-            })
+            .submit_response(&SubmitResponsePayload::new(
+                begin_resp.session_id.clone(),
+                1,
+                exp1,
+            ))
             .unwrap();
         assert_eq!(sub1.status, SessionState::Challenging);
 
@@ -1124,11 +1439,11 @@ mod tests {
         drop(lock);
 
         let sub2 = signer
-            .submit_response(&SubmitResponsePayload {
-                session_id: begin_resp.session_id.clone(),
-                round: 2,
-                response: exp2,
-            })
+            .submit_response(&SubmitResponsePayload::new(
+                begin_resp.session_id.clone(),
+                2,
+                exp2,
+            ))
             .unwrap();
         assert_eq!(sub2.status, SessionState::Authorized);
 
@@ -1145,6 +1460,7 @@ mod tests {
     #[test]
     fn test_multip_cyclic_when_password_shorter_than_rounds() {
         let signer = SignerService::dabao_static();
+        signer.set_throttle_min_interval(Duration::ZERO);
         // Password length 1 ("Z"), but requires 3 challenge rounds (cycles 3 times!)
         signer.set_password_credentials("Z", 3, default_direction_legend());
 
@@ -1176,11 +1492,11 @@ mod tests {
             drop(lock);
 
             let sub = signer
-                .submit_response(&SubmitResponsePayload {
-                    session_id: begin.session_id.clone(),
-                    round: r,
-                    response: exp,
-                })
+                .submit_response(&SubmitResponsePayload::new(
+                    begin.session_id.clone(),
+                    r,
+                    exp,
+                ))
                 .unwrap();
 
             if r < 3 {
@@ -1196,6 +1512,7 @@ mod tests {
     #[test]
     fn test_multip_fails_if_any_round_wrong() {
         let signer = SignerService::dabao_static();
+        signer.set_throttle_min_interval(Duration::ZERO);
         signer.set_password_credentials("SECRET", 2, default_direction_legend());
 
         let payload = b"fail round 2 test";
@@ -1221,11 +1538,11 @@ mod tests {
         drop(lock);
 
         let sub1 = signer
-            .submit_response(&SubmitResponsePayload {
-                session_id: begin.session_id.clone(),
-                round: 1,
-                response: exp1,
-            })
+            .submit_response(&SubmitResponsePayload::new(
+                begin.session_id.clone(),
+                1,
+                exp1,
+            ))
             .unwrap();
         assert_eq!(sub1.status, SessionState::Challenging);
 
@@ -1241,11 +1558,11 @@ mod tests {
         let wrong = if exp2 == "U" { "D" } else { "U" };
 
         let sub2 = signer
-            .submit_response(&SubmitResponsePayload {
-                session_id: begin.session_id.clone(),
-                round: 2,
-                response: wrong.to_string(),
-            })
+            .submit_response(&SubmitResponsePayload::new(
+                begin.session_id.clone(),
+                2,
+                wrong.to_string(),
+            ))
             .unwrap();
         assert_eq!(sub2.status, SessionState::Failed);
 
@@ -1254,5 +1571,254 @@ mod tests {
             signer.sign(payload).unwrap_err(),
             SignerError::SessionFailed
         );
+    }
+
+    #[test]
+    fn test_combined_totp_success_and_replay_rejection() {
+        use humbled_protocol::totp::{
+            decode_base32_seed, generate_totp, DEFAULT_TOTP_DIGITS, DEFAULT_TOTP_STEP_SECS,
+        };
+
+        let signer = SignerService::dabao_static();
+        signer.set_throttle_min_interval(Duration::ZERO);
+
+        let seed_b32 = "JBSWY3DPEHPK3PXP";
+        let raw_seed = decode_base32_seed(seed_b32).expect("valid seed");
+        signer.set_totp_seed(Some(raw_seed.clone()));
+
+        let payload = b"ssh combined test";
+        let digest = hex::encode(Sha256::digest(payload));
+
+        // Attempt 1: Valid visual + valid TOTP
+        let begin = signer
+            .begin_signing_request(&BeginSigningRequestPayload {
+                payload_digest: digest.clone(),
+                payload_len: payload.len(),
+                key_type: SSH_KEY_TYPE.to_string(),
+                timeout_secs: 60,
+            })
+            .unwrap();
+
+        let lock = signer.inner.lock().unwrap();
+        let expected = lock
+            .active_session
+            .as_ref()
+            .unwrap()
+            .expected_answer
+            .clone();
+        drop(lock);
+
+        let now = SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .unwrap()
+            .as_secs();
+        let totp_code =
+            generate_totp(&raw_seed, now, DEFAULT_TOTP_DIGITS, DEFAULT_TOTP_STEP_SECS).unwrap();
+
+        let sub = signer
+            .submit_response(
+                &SubmitResponsePayload::new(begin.session_id.clone(), 1, expected)
+                    .with_totp(totp_code.clone()),
+            )
+            .unwrap();
+
+        assert_eq!(sub.status, SessionState::Authorized);
+        assert!(signer.sign(payload).is_ok());
+
+        // Attempt 2: Replay same TOTP step -> MUST BE REJECTED (FR-08)
+        let begin2 = signer
+            .begin_signing_request(&BeginSigningRequestPayload {
+                payload_digest: digest,
+                payload_len: payload.len(),
+                key_type: SSH_KEY_TYPE.to_string(),
+                timeout_secs: 60,
+            })
+            .unwrap();
+
+        let lock2 = signer.inner.lock().unwrap();
+        let expected2 = lock2
+            .active_session
+            .as_ref()
+            .unwrap()
+            .expected_answer
+            .clone();
+        drop(lock2);
+
+        let replay_sub = signer
+            .submit_response(
+                &SubmitResponsePayload::new(begin2.session_id, 1, expected2).with_totp(totp_code),
+            )
+            .unwrap();
+
+        assert_eq!(replay_sub.status, SessionState::Failed);
+        assert_eq!(
+            replay_sub.code.as_deref(),
+            Some(humbled_protocol::AUTH_FAILED_CODE)
+        );
+    }
+
+    #[test]
+    fn test_combined_totp_wrong_code_fails() {
+        use humbled_protocol::totp::decode_base32_seed;
+
+        let signer = SignerService::dabao_static();
+        signer.set_throttle_min_interval(Duration::ZERO);
+
+        let seed_b32 = "JBSWY3DPEHPK3PXP";
+        let raw_seed = decode_base32_seed(seed_b32).expect("valid seed");
+        signer.set_totp_seed(Some(raw_seed));
+
+        let payload = b"ssh wrong totp test";
+        let digest = hex::encode(Sha256::digest(payload));
+
+        let begin = signer
+            .begin_signing_request(&BeginSigningRequestPayload {
+                payload_digest: digest,
+                payload_len: payload.len(),
+                key_type: SSH_KEY_TYPE.to_string(),
+                timeout_secs: 60,
+            })
+            .unwrap();
+
+        let lock = signer.inner.lock().unwrap();
+        let expected = lock
+            .active_session
+            .as_ref()
+            .unwrap()
+            .expected_answer
+            .clone();
+        drop(lock);
+
+        // Submitting correct visual response, but completely invalid TOTP code
+        let sub = signer
+            .submit_response(
+                &SubmitResponsePayload::new(begin.session_id, 1, expected)
+                    .with_totp("999999".to_string()),
+            )
+            .unwrap();
+
+        assert_eq!(sub.status, SessionState::Failed);
+        assert_eq!(
+            sub.code.as_deref(),
+            Some(humbled_protocol::AUTH_FAILED_CODE)
+        );
+    }
+
+    #[test]
+    fn test_throttling_enforced() {
+        let signer = SignerService::dabao_static();
+        // default throttle is 2 seconds
+        let payload = b"throttle test";
+        let digest = hex::encode(Sha256::digest(payload));
+
+        let begin = signer
+            .begin_signing_request(&BeginSigningRequestPayload {
+                payload_digest: digest,
+                payload_len: payload.len(),
+                key_type: SSH_KEY_TYPE.to_string(),
+                timeout_secs: 60,
+            })
+            .unwrap();
+
+        // Immediate submission 1
+        let _ = signer.submit_response(&SubmitResponsePayload::new(
+            begin.session_id.clone(),
+            1,
+            "U".to_string(),
+        ));
+
+        // Immediate submission 2 without delay MUST trigger RateLimited
+        let res2 = signer.submit_response(&SubmitResponsePayload::new(
+            begin.session_id,
+            1,
+            "U".to_string(),
+        ));
+        assert_eq!(res2.unwrap_err(), SignerError::RateLimited);
+    }
+
+    #[test]
+    fn test_admin_session_lifecycle() {
+        use humbled_protocol::totp::{
+            decode_base32_seed, generate_totp, DEFAULT_TOTP_DIGITS, DEFAULT_TOTP_STEP_SECS,
+        };
+
+        let signer = SignerService::dabao_static();
+        signer.set_throttle_min_interval(Duration::ZERO);
+
+        let seed_b32 = "JBSWY3DPEHPK3PXP";
+        let raw_seed = decode_base32_seed(seed_b32).expect("valid seed");
+        signer.set_totp_seed(Some(raw_seed.clone()));
+
+        // 1. Begin admin session
+        let begin_admin = signer.begin_admin_session(300).unwrap();
+        assert!(!begin_admin.session_id.is_empty());
+
+        let lock = signer.inner.lock().unwrap();
+        let expected = lock
+            .active_session
+            .as_ref()
+            .unwrap()
+            .expected_answer
+            .clone();
+        drop(lock);
+
+        let now = SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .unwrap()
+            .as_secs();
+        let totp_code =
+            generate_totp(&raw_seed, now, DEFAULT_TOTP_DIGITS, DEFAULT_TOTP_STEP_SECS).unwrap();
+
+        // 2. Submit response with TOTP
+        let sub = signer
+            .submit_response(
+                &SubmitResponsePayload::new(begin_admin.session_id, 1, expected)
+                    .with_totp(totp_code),
+            )
+            .unwrap();
+
+        assert_eq!(sub.status, SessionState::Authorized);
+        let token = sub.admin_token.expect("admin_token returned");
+
+        // 3. Validate admin token
+        assert!(signer.validate_admin_session(&token).valid);
+
+        // 4. Invalid token returns false
+        assert!(!signer.validate_admin_session("invalid-token").valid);
+
+        // 5. Admin logout
+        let _ = signer.admin_logout(&token);
+        assert!(!signer.validate_admin_session(&token).valid);
+    }
+
+    #[test]
+    fn test_admin_session_cannot_sign_ssh() {
+        let signer = SignerService::dabao_static();
+        signer.set_throttle_min_interval(Duration::ZERO);
+
+        let begin_admin = signer.begin_admin_session(300).unwrap();
+
+        let lock = signer.inner.lock().unwrap();
+        let expected = lock
+            .active_session
+            .as_ref()
+            .unwrap()
+            .expected_answer
+            .clone();
+        drop(lock);
+
+        let sub = signer
+            .submit_response(&SubmitResponsePayload::new(
+                begin_admin.session_id,
+                1,
+                expected,
+            ))
+            .unwrap();
+
+        assert_eq!(sub.status, SessionState::Authorized);
+
+        // Now attempt to sign SSH with an admin session -> MUST FAIL WITH SessionPurposeMismatch (FR-03)
+        let err = signer.sign(b"forbidden ssh request").unwrap_err();
+        assert_eq!(err, SignerError::SessionPurposeMismatch);
     }
 }

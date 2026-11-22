@@ -199,6 +199,7 @@
 				<StatusBanner
 					status={challengeStore.status}
 					errorMessage={challengeStore.errorMessage}
+					adminToken={challengeStore.adminToken}
 					onReset={handleResetSession}
 				/>
 			{/if}

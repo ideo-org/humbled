@@ -121,6 +121,13 @@ All commands can be executed from the repository root:
 
 # 5. Start Humbled stack for interactive shell sessions
 .\tools\windows\start-humbled.ps1
+
+# 6. Run master PRD v0.5 Dual-Factor Acceptance Test Suite (19 test cases)
+.\tools\windows\test-v05.ps1
+
+# 7. Provision / rotate local development TOTP seed
+.\tools\development-enrollment\enroll.ps1
+.\tools\development-enrollment\rotate.ps1
 ```
 
 To configure your shell to use the running Humbled stack:
@@ -136,12 +143,24 @@ When finished, stop background services:
 
 ---
 
+## PRD v0.5: Automated TOTP Augmentation
+
+Humbled v0.5 augments visual 1P challenges with automated RFC 6238 TOTP authentication:
+1. **Dual-Factor Security:** Verification authoritatively requires both visual confirmation and a valid 6-digit TOTP code.
+2. **Zero Developer Friction:** The local coordinator (`humbled-agent` / web server bridge) automatically generates and injects the TOTP from `~/.humbled/config.toml`. Developers never type OTPs.
+3. **Unified Mechanism, Isolated Purpose:** Single owner authentication protects both SSH signing (1 signature) and Admin sessions (bounded 900s TTL). Admin sessions cannot sign SSH; SSH signing sessions cannot grant admin access.
+4. **Replay Prevention & Throttling:** Microkernel enforces a minimum 2-second rate-limiting throttle and commits consumed steps to `replay_state.json` to prevent replay across restarts.
+5. **Strict Boundary Isolation:** Browser clients never receive, generate, or store OTP secrets.
+
+---
+
 ## Repository Layout
 
 ```
 .
 ├── apps/
-│   └── agent/             # SSH-agent adapter (Named Pipe & TCP listener)
+│   ├── agent/             # SSH-agent adapter (Named Pipe & TCP listener)
+│   └── web2/              # Visual authorization Web UI (SvelteKit + Svelte 5 static client)
 ├── crates/
 │   ├── protocol/          # HMBL v1 binary wire framing, opcodes, OpenSSH wire encoding
 │   └── test-support/      # Independent Ed25519 and OpenSSH wire verification helpers

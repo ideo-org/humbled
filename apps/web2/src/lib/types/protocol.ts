@@ -67,3 +67,21 @@ export interface SessionStatusResponse {
 	status: string;
 	state?: string;
 }
+
+export interface AdminSessionStartResponse {
+	session_id: string;
+	challenge_id: string;
+	expires_at: number;
+	timeout_secs: number;
+}
+
+export interface AdminValidateResponse {
+	valid: boolean;
+	expires_at: number;
+	message: string;
+}
+
+export interface AdminLogoutResponse {
+	success: boolean;
+	message: string;
+}

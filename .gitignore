@@ -41,6 +41,12 @@ apps/web2/.github/
 id_*
 !id_*.pub
 
+# Humbled local development configuration & replay state (PRD v0.5)
+.humbled/
+**/.humbled/
+replay_state.json
+**/replay_state.json
+
 # Whitelist project packages
 !packages/
 !packages/**

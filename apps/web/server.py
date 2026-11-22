@@ -1,12 +1,17 @@
 #!/usr/bin/env python3
 """
-Humbled Local Web UI Server (PRD v0.2 & v0.3)
+Humbled Local Web UI Server (PRD v0.2, v0.3 & v0.5)
 Serves browser-based visual challenge interfaces on loopback:
-- Client 'web'  (default, v0.2): apps/web/static
-- Client 'web2' (v0.3):          apps/web2/build (SvelteKit static bundle)
+- Client 'web'  (legacy, v0.2): apps/web/static
+- Client 'web2' (default, v0.3+): apps/web2/build (SvelteKit static bundle)
 
 Relays challenge queries and responses to the Humbled hosted signer microkernel
 using the native HMBL wire protocol.
+
+PRD v0.5 Dual-Factor Augmentation:
+- The local coordinator holds the development TOTP seed on the developer's laptop.
+- The coordinator automatically generates and attaches RFC 6238 TOTP codes to verification requests.
+- The browser client NEVER receives, generates, or stores OTP secrets.
 """
 
 import sys
@@ -16,8 +21,20 @@ import socket
 import struct
 import argparse
 import mimetypes
+import time
+import base64
+import hmac
+import hashlib
 from http.server import HTTPServer, BaseHTTPRequestHandler
 from urllib.parse import urlparse, parse_qs
+
+try:
+    import tomllib
+except ImportError:
+    try:
+        import tomli as tomllib
+    except ImportError:
+        tomllib = None
 
 mimetypes.init()
 mimetypes.add_type("application/javascript", ".js")
@@ -42,6 +59,95 @@ OP_GET_CHALLENGE = 7
 OP_SUBMIT_RESPONSE = 8
 OP_GET_SESSION_STATUS = 9
 OP_CANCEL_REQUEST = 10
+OP_BEGIN_ADMIN_SESSION = 11
+OP_VALIDATE_ADMIN_SESSION = 12
+OP_ADMIN_LOGOUT = 13
+
+
+def decode_base32_seed(b32_str: str) -> bytes:
+    """Decodes an RFC 4648 Base32 seed string with or without padding."""
+    clean = b32_str.strip().replace(" ", "").upper()
+    pad_len = (8 - (len(clean) % 8)) % 8
+    clean += "=" * pad_len
+    return base64.b32decode(clean, casefold=True)
+
+
+def generate_totp(secret_bytes: bytes, timestamp_secs: int = None, digits: int = 6, step_secs: int = 30) -> str:
+    """Computes standard RFC 6238 TOTP code using HMAC-SHA-1."""
+    if timestamp_secs is None:
+        timestamp_secs = int(time.time())
+    counter = timestamp_secs // step_secs
+    counter_bytes = struct.pack(">Q", counter)
+    mac = hmac.new(secret_bytes, counter_bytes, hashlib.sha1).digest()
+    offset = mac[-1] & 0x0F
+    binary = struct.unpack(">I", mac[offset:offset+4])[0] & 0x7FFFFFFF
+    modulus = 10 ** digits
+    code = binary % modulus
+    return str(code).zfill(digits)
+
+
+class CoordinatorConfig:
+    """Loads plaintext development configuration from local workstation."""
+    def __init__(self, path: str = None, raw_seed: bytes = None, mode: str = "visual-plus-totp"):
+        self.path = path
+        self.raw_seed = raw_seed
+        self.mode = mode
+        self.provider = "plaintext-development" if raw_seed else "none"
+
+    @classmethod
+    def load(cls, path_override: str = None):
+        candidates = []
+        if path_override:
+            candidates.append(os.path.abspath(path_override))
+        if os.environ.get("HUMBLED_CONFIG"):
+            candidates.append(os.path.abspath(os.environ["HUMBLED_CONFIG"]))
+        candidates.append(os.path.abspath(os.path.join(".humbled", "config.toml")))
+        home = os.environ.get("USERPROFILE") or os.environ.get("HOME")
+        if home:
+            candidates.append(os.path.abspath(os.path.join(home, ".humbled", "config.toml")))
+
+        resolved_path = None
+        for c in candidates:
+            if os.path.isfile(c):
+                resolved_path = c
+                break
+
+        if not resolved_path:
+            return cls(path=None, raw_seed=None, mode="visual-only")
+
+        try:
+            with open(resolved_path, "rb") as f:
+                if tomllib:
+                    data = tomllib.load(f)
+                else:
+                    # Minimal TOML parser for authentication section
+                    content = f.read().decode("utf-8")
+                    data = {"authentication": {}}
+                    for line in content.splitlines():
+                        line = line.strip()
+                        if line.startswith("mode"):
+                            data["authentication"]["mode"] = line.split("=", 1)[1].strip().strip('"\'')
+                        elif line.startswith("totp_seed"):
+                            data["authentication"]["totp_seed"] = line.split("=", 1)[1].strip().strip('"\'')
+                        elif line.startswith("totp_provider"):
+                            data["authentication"]["totp_provider"] = line.split("=", 1)[1].strip().strip('"\'')
+
+            auth = data.get("authentication", {})
+            mode = auth.get("mode", "visual-plus-totp")
+            seed_b32 = auth.get("totp_seed")
+            if seed_b32:
+                raw_seed = decode_base32_seed(seed_b32)
+                return cls(path=resolved_path, raw_seed=raw_seed, mode=mode)
+            else:
+                return cls(path=resolved_path, raw_seed=None, mode=mode)
+        except Exception as e:
+            sys.stderr.write(f"[WARN] Failed to load config from {resolved_path}: {e}\n")
+            return cls(path=resolved_path, raw_seed=None, mode="visual-only")
+
+    def redacted_summary(self) -> str:
+        if self.raw_seed:
+            return f"path: {self.path}, mode: {self.mode}, provider: {self.provider}, seed: [SET, REDACTED]"
+        return f"path: {self.path or 'none'}, mode: {self.mode}, provider: {self.provider}, seed: [NOT CONFIGURED]"
 
 
 def call_signer(signer_addr: str, opcode: int, payload_dict=None) -> dict:
@@ -93,8 +199,9 @@ def call_signer(signer_addr: str, opcode: int, payload_dict=None) -> dict:
 
 class HumbledWebHandler(BaseHTTPRequestHandler):
     signer_addr = "127.0.0.1:44555"
-    static_dir = os.path.join(os.path.dirname(os.path.abspath(__file__)), "static")
-    client_name = "web"
+    static_dir = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "web2", "build")
+    client_name = "web2"
+    coordinator_config = CoordinatorConfig()
 
     def _send_json(self, status_code: int, data: dict):
         body = json.dumps(data).encode("utf-8")
@@ -137,7 +244,7 @@ class HumbledWebHandler(BaseHTTPRequestHandler):
         query = parse_qs(parsed.query)
 
         # 1. REST API endpoints
-        if path == "/api/challenge":
+        if path == "/api/challenge" or path == "/api/admin/challenge":
             session_id = query.get("session", [""])[0]
             res = call_signer(self.signer_addr, OP_GET_CHALLENGE, {"session_id": session_id})
             if res.get("ok"):
@@ -155,10 +262,44 @@ class HumbledWebHandler(BaseHTTPRequestHandler):
                 self._send_json(400, res)
             return
 
+        elif path == "/api/admin/status":
+            token = query.get("token", [""])[0]
+            if not token:
+                auth_hdr = self.headers.get("Authorization", "")
+                if auth_hdr.startswith("Bearer "):
+                    token = auth_hdr[7:].strip()
+            res = call_signer(self.signer_addr, OP_VALIDATE_ADMIN_SESSION, {"token": token})
+            if res.get("ok"):
+                self._send_json(200, res)
+            else:
+                self._send_json(400, res)
+            return
+
         elif path == "/api/info":
             ver = call_signer(self.signer_addr, OP_GET_VERSION)
             pk = call_signer(self.signer_addr, OP_GET_PUBLIC_KEY)
-            self._send_json(200, {"ok": True, "version": ver.get("data"), "public_key": pk.get("data")})
+            self._send_json(200, {
+                "ok": True,
+                "version": ver.get("data"),
+                "public_key": pk.get("data"),
+                "auth": {
+                    "mode": self.coordinator_config.mode,
+                    "provider": self.coordinator_config.provider,
+                    "totp_augmented": self.coordinator_config.raw_seed is not None,
+                }
+            })
+            return
+
+        elif path == "/api/admin/info":
+            self._send_json(200, {
+                "ok": True,
+                "admin": {
+                    "mode": self.coordinator_config.mode,
+                    "provider": self.coordinator_config.provider,
+                    "totp_configured": self.coordinator_config.raw_seed is not None,
+                    "redacted_summary": self.coordinator_config.redacted_summary(),
+                }
+            })
             return
 
         # 2. Static Assets Serving
@@ -210,18 +351,51 @@ class HumbledWebHandler(BaseHTTPRequestHandler):
             self._send_json(400, {"ok": False, "error": "Invalid JSON body"})
             return
 
-        if path == "/api/response":
+        if path == "/api/response" or path == "/api/admin/response":
             session_id = body.get("session_id", "")
             round_num = body.get("round", 1)
             response_code = body.get("response", "")
             if not session_id or not response_code:
                 self._send_json(400, {"ok": False, "error": "session_id and response required"})
                 return
-            res = call_signer(self.signer_addr, OP_SUBMIT_RESPONSE, {
+
+            submit_payload = {
                 "session_id": session_id,
                 "round": round_num,
                 "response": response_code,
-            })
+            }
+
+            # Coordinator Automatic OTP Augmentation (FR-01, FR-02, FR-09)
+            # Browser never sees or types OTP; coordinator generates and attaches from seed
+            if "totp" in body:
+                submit_payload["totp"] = body["totp"]
+            elif self.coordinator_config.raw_seed:
+                totp_code = generate_totp(self.coordinator_config.raw_seed)
+                submit_payload["totp"] = totp_code
+
+            res = call_signer(self.signer_addr, OP_SUBMIT_RESPONSE, submit_payload)
+            if res.get("ok"):
+                self._send_json(200, res)
+            else:
+                self._send_json(400, res)
+            return
+
+        elif path == "/api/admin/login":
+            timeout_secs = int(body.get("timeout_secs", 900))
+            res = call_signer(self.signer_addr, OP_BEGIN_ADMIN_SESSION, {"timeout_secs": timeout_secs})
+            if res.get("ok"):
+                self._send_json(200, res)
+            else:
+                self._send_json(400, res)
+            return
+
+        elif path == "/api/admin/logout":
+            token = body.get("token", "")
+            if not token:
+                auth_hdr = self.headers.get("Authorization", "")
+                if auth_hdr.startswith("Bearer "):
+                    token = auth_hdr[7:].strip()
+            res = call_signer(self.signer_addr, OP_ADMIN_LOGOUT, {"token": token})
             if res.get("ok"):
                 self._send_json(200, res)
             else:
@@ -247,7 +421,7 @@ class HumbledWebHandler(BaseHTTPRequestHandler):
         sys.stdout.flush()
 
 
-def run_server(port: int = 44556, signer_addr: str = "127.0.0.1:44555", client: str = "web", static_dir: str = None):
+def run_server(port: int = 44556, signer_addr: str = "127.0.0.1:44555", client: str = "web2", static_dir: str = None, config_path: str = None, disable_totp: bool = False):
     base_dir = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
     if static_dir:
         resolved_static = os.path.abspath(static_dir)
@@ -263,14 +437,24 @@ def run_server(port: int = 44556, signer_addr: str = "127.0.0.1:44555", client: 
     HumbledWebHandler.static_dir = resolved_static
     HumbledWebHandler.client_name = client
 
+    if disable_totp:
+        HumbledWebHandler.coordinator_config = CoordinatorConfig(mode="visual-only")
+    else:
+        HumbledWebHandler.coordinator_config = CoordinatorConfig.load(config_path)
+
     server_address = ("127.0.0.1", port)
     httpd = HTTPServer(server_address, HumbledWebHandler)
     print("=" * 80)
-    print("Humbled Visual Authorization Web Server (PRD v0.2 & v0.3)")
+    print("Humbled Visual Authorization Web Server (PRD v0.2, v0.3 & v0.5)")
     print(f"Active Client:        {client}")
     print(f"Serving Static Dir:   {resolved_static}")
     print(f"Serving UI at:        http://127.0.0.1:{port}/")
     print(f"Relaying to Signer:   tcp://{signer_addr}")
+    if HumbledWebHandler.coordinator_config.raw_seed:
+        print("[INFO] Coordinator TOTP Augmentation: ACTIVE (automatic 6-digit OTP injection)")
+        print(f"[INFO] Config: {HumbledWebHandler.coordinator_config.redacted_summary()}")
+    else:
+        print("[INFO] Coordinator TOTP Augmentation: INACTIVE (visual-only mode)")
     print("Tagline: Your laptop can ask. The chip decides.")
     print("=" * 80)
     sys.stdout.flush()
@@ -285,7 +469,16 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser(description="Humbled Visual Authorization Web UI Server")
     parser.add_argument("--port", "-p", type=int, default=44556, help="Port to listen on (default: 44556)")
     parser.add_argument("--signer", "-s", type=str, default="127.0.0.1:44555", help="Address of Humbled signer (default: 127.0.0.1:44555)")
-    parser.add_argument("--client", "-c", type=str, choices=["web", "web2"], default="web", help="Client UI to serve: web (default v0.2) or web2 (v0.3 SvelteKit)")
+    parser.add_argument("--client", "-c", type=str, choices=["web", "web2"], default="web2", help="Client UI to serve: web2 (default v0.3 SvelteKit) or web (v0.2 legacy)")
     parser.add_argument("--static-dir", type=str, default=None, help="Explicit static directory to serve (overrides --client)")
+    parser.add_argument("--config", "-C", type=str, default=None, help="Path to humbled config file (e.g. ~/.humbled/config.toml)")
+    parser.add_argument("--no-totp", action="store_true", help="Disable TOTP augmentation (visual-only)")
     args = parser.parse_args()
-    run_server(port=args.port, signer_addr=args.signer, client=args.client, static_dir=args.static_dir)
+    run_server(
+        port=args.port,
+        signer_addr=args.signer,
+        client=args.client,
+        static_dir=args.static_dir,
+        config_path=args.config,
+        disable_totp=args.no_totp,
+    )

@@ -119,11 +119,11 @@ fn test_acc_02_correct_challenge_response_yields_one_signature() {
     };
 
     let sub_res = signer
-        .submit_response(&SubmitResponsePayload {
-            session_id: begin.session_id.clone(),
-            round: 1,
-            response: expected.to_string(),
-        })
+        .submit_response(&SubmitResponsePayload::new(
+            begin.session_id.clone(),
+            1,
+            expected.to_string(),
+        ))
         .expect("Submit response");
     assert_eq!(sub_res.status, SessionState::Authorized);
 
@@ -171,11 +171,11 @@ fn test_acc_03_incorrect_response_fails_and_produces_no_signature() {
     let wrong = if expected == "U" { "D" } else { "U" };
 
     let sub_res = signer
-        .submit_response(&SubmitResponsePayload {
-            session_id: begin.session_id.clone(),
-            round: 1,
-            response: wrong.to_string(),
-        })
+        .submit_response(&SubmitResponsePayload::new(
+            begin.session_id.clone(),
+            1,
+            wrong.to_string(),
+        ))
         .expect("Submit response");
     assert_eq!(sub_res.status, SessionState::Failed);
 
@@ -260,11 +260,7 @@ fn test_acc_06_unknown_session_rejected() {
 fn test_acc_07_wrong_request_session_pairing_rejected() {
     let signer = SignerService::dabao_static();
     let err = signer
-        .submit_response(&SubmitResponsePayload {
-            session_id: "sess-fake-00000".to_string(),
-            round: 1,
-            response: "U".to_string(),
-        })
+        .submit_response(&SubmitResponsePayload::new("sess-fake-00000", 1, "U"))
         .unwrap_err();
     assert!(matches!(err, SignerError::InvalidSession(_)));
 }
@@ -289,11 +285,11 @@ fn test_acc_08_out_of_order_response_rejected() {
         .expect("Begin request");
 
     let err = signer
-        .submit_response(&SubmitResponsePayload {
-            session_id: begin.session_id,
-            round: 99, // Out of order / invalid round
-            response: "U".to_string(),
-        })
+        .submit_response(&SubmitResponsePayload::new(
+            begin.session_id,
+            99, // Out of order / invalid round
+            "U",
+        ))
         .unwrap_err();
     assert!(matches!(err, SignerError::InvalidPayload(_)));
 }
@@ -331,11 +327,11 @@ fn test_acc_09_replayed_completed_session_fails() {
     };
 
     signer
-        .submit_response(&SubmitResponsePayload {
-            session_id: begin.session_id,
-            round: 1,
-            response: expected.to_string(),
-        })
+        .submit_response(&SubmitResponsePayload::new(
+            begin.session_id,
+            1,
+            expected.to_string(),
+        ))
         .expect("Submit response");
 
     // First sign consumes authorization
@@ -354,6 +350,7 @@ fn test_acc_09_replayed_completed_session_fails() {
 #[test]
 fn test_acc_10_duplicate_final_submission_at_most_one_signing() {
     let signer = SignerService::dabao_static();
+    signer.set_throttle_min_interval(std::time::Duration::ZERO);
     let payload = b"Test 10 duplicate submission";
     let digest = hex::encode(Sha256::digest(payload));
 
@@ -379,21 +376,21 @@ fn test_acc_10_duplicate_final_submission_at_most_one_signing() {
 
     // First submission
     let res1 = signer
-        .submit_response(&SubmitResponsePayload {
-            session_id: begin.session_id.clone(),
-            round: 1,
-            response: expected.to_string(),
-        })
+        .submit_response(&SubmitResponsePayload::new(
+            begin.session_id.clone(),
+            1,
+            expected.to_string(),
+        ))
         .expect("First submission");
     assert_eq!(res1.status, SessionState::Authorized);
 
     // Duplicate submission
     let res2 = signer
-        .submit_response(&SubmitResponsePayload {
-            session_id: begin.session_id,
-            round: 1,
-            response: expected.to_string(),
-        })
+        .submit_response(&SubmitResponsePayload::new(
+            begin.session_id,
+            1,
+            expected.to_string(),
+        ))
         .expect("Duplicate submission");
     assert_eq!(res2.status, SessionState::Authorized);
 
@@ -472,11 +469,11 @@ fn test_acc_12_payload_changed_after_challenge_creation_rejected() {
     };
 
     signer
-        .submit_response(&SubmitResponsePayload {
-            session_id: begin.session_id,
-            round: 1,
-            response: expected.to_string(),
-        })
+        .submit_response(&SubmitResponsePayload::new(
+            begin.session_id,
+            1,
+            expected.to_string(),
+        ))
         .expect("Submit response");
 
     // Attempt to sign a substituted payload

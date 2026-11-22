@@ -1,5 +1,6 @@
 <script lang="ts">
 	import type { SignerInfo } from '../types/protocol.js';
+	import { startAdminSession } from '../stores/api.js';
 
 	interface Props {
 		signerInfo: SignerInfo | null;
@@ -21,6 +22,20 @@
 
 	let inputSessionId = $state('');
 	let copiedField = $state<string | null>(null);
+	let isStartingAdmin = $state(false);
+	let adminError = $state<string | null>(null);
+
+	async function handleBeginAdminSession() {
+		isStartingAdmin = true;
+		adminError = null;
+		const res = await startAdminSession(900);
+		isStartingAdmin = false;
+		if (res.ok && res.data?.session_id) {
+			onOpenSession(res.data.session_id);
+		} else {
+			adminError = res.error || 'Failed to start admin session';
+		}
+	}
 
 	function copyText(text: string, field: string) {
 		if (!text) return;
@@ -171,6 +186,40 @@
 			>
 				Launch Developer Sandbox →
 			</button>
+		</div>
+
+		<!-- Admin Session Card (PRD v0.5) -->
+		<div class="rounded-3xl border border-white/[0.08] bg-[#0c0e15]/80 p-5 backdrop-blur-xl shadow-xl space-y-3 flex flex-col justify-between sm:col-span-2">
+			<div class="space-y-1.5">
+				<div class="flex items-center justify-between">
+					<div class="flex items-center gap-2">
+						<span class="text-[10px] font-mono uppercase tracking-[0.2em] text-zinc-400">
+							Administrative Access (PRD v0.5)
+						</span>
+						<span class="text-[9px] font-mono px-1.5 py-0.5 rounded bg-indigo-500/10 text-indigo-400 border border-indigo-500/20">
+							Bounded 900s Session
+						</span>
+					</div>
+					<span class="text-[10px] font-mono text-zinc-500">Purpose: AdminAccess</span>
+				</div>
+				<p class="text-xs text-zinc-400 leading-relaxed">
+					Single unified owner authentication mechanism protects both SSH signing and administrative sessions.
+					Admin sessions are strictly isolated from SSH signing: an admin session cannot authorize an SSH signature, and vice versa.
+				</p>
+				{#if adminError}
+					<p class="text-xs font-mono text-red-400">{adminError}</p>
+				{/if}
+			</div>
+			<div class="flex flex-col sm:flex-row gap-2 pt-1">
+				<button
+					type="button"
+					onclick={handleBeginAdminSession}
+					disabled={isStartingAdmin || !isSignerOnline}
+					class="py-2.5 px-4 rounded-xl bg-gradient-to-r from-indigo-500 to-cyan-500 hover:from-indigo-400 hover:to-cyan-400 disabled:opacity-50 text-white font-mono text-xs font-semibold transition-all cursor-pointer text-center"
+				>
+					{isStartingAdmin ? 'Initiating Admin Session...' : 'Authenticate Admin Session →'}
+				</button>
+			</div>
 		</div>
 	</div>
 
