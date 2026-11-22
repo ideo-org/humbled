@@ -30,6 +30,7 @@ export interface ColorBuckets {
 export interface ChallengeData {
   session_id: string;
   round: number;
+  total_rounds?: number;
   buckets?: ColorBuckets;
   color_groups?: ColorBuckets;
   expires_in_secs?: number;

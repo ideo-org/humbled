@@ -452,11 +452,17 @@ pub struct ChallengeColorGroups {
     pub yellow: Vec<String>,
 }
 
+fn default_total_rounds() -> u32 {
+    1
+}
+
 #[derive(serde::Serialize, serde::Deserialize, Debug, Clone, PartialEq, Eq)]
 pub struct ChallengeData {
     pub session_id: String,
     pub challenge_id: String,
     pub round: u32,
+    #[serde(default = "default_total_rounds")]
+    pub total_rounds: u32,
     pub grid: String,
     pub color_groups: ChallengeColorGroups,
     pub colors: std::collections::HashMap<String, String>,
@@ -552,15 +558,25 @@ pub fn default_direction_legend() -> std::collections::HashMap<String, String> {
     map
 }
 
-/// Generates a visual 1P challenge using an explicit domain preset.
+/// Returns the target character for round `round` (1-indexed) given a multi-character password,
+/// using cyclic / modular indexing so password length is never leaked or deducible from round count.
+pub fn get_cyclic_target_char(password: &[char], round: u32) -> char {
+    assert!(!password.is_empty(), "Password cannot be empty");
+    let idx = (round.saturating_sub(1) as usize) % password.len();
+    password[idx]
+}
+
+/// Generates a visual Multi-P challenge for a given round and total rounds using an explicit domain preset.
 #[allow(clippy::too_many_arguments)]
-pub fn generate_1p_challenge_with_preset<R: rand::Rng>(
+pub fn generate_multip_challenge_with_preset<R: rand::Rng>(
     session_id: &str,
     challenge_id: &str,
     payload_digest: &str,
     key_fingerprint: &str,
     timeout_remaining_secs: u64,
-    secret_char: char,
+    target_char: char,
+    round: u32,
+    total_rounds: u32,
     preset: DomainPreset,
     legend: &std::collections::HashMap<String, String>,
     rng: &mut R,
@@ -569,15 +585,15 @@ pub fn generate_1p_challenge_with_preset<R: rand::Rng>(
     assert_eq!(
         grid_chars.len(),
         64,
-        "1P challenge grid requires exactly 64 unique characters"
+        "Challenge grid requires exactly 64 unique characters"
     );
 
     use rand::seq::SliceRandom;
     grid_chars.shuffle(rng);
 
-    if !grid_chars.contains(&secret_char) {
+    if !grid_chars.contains(&target_char) {
         let idx = rng.gen_range(0..grid_chars.len());
-        grid_chars[idx] = secret_char;
+        grid_chars[idx] = target_char;
     }
 
     let mut color_groups = ChallengeColorGroups::default();
@@ -602,7 +618,7 @@ pub fn generate_1p_challenge_with_preset<R: rand::Rng>(
                 "yellow"
             }
         };
-        if ch == secret_char {
+        if ch == target_char {
             secret_color = color.to_string();
         }
     }
@@ -616,7 +632,8 @@ pub fn generate_1p_challenge_with_preset<R: rand::Rng>(
     let data = ChallengeData {
         session_id: session_id.to_string(),
         challenge_id: challenge_id.to_string(),
-        round: 1,
+        round,
+        total_rounds,
         grid: grid_str,
         color_groups,
         colors: default_color_hex_map(),
@@ -635,8 +652,73 @@ pub fn generate_1p_challenge_with_preset<R: rand::Rng>(
     (data, expected)
 }
 
-/// Generates a visual 1P challenge, automatically selecting the matching domain preset
-/// for the given secret character (Emoji, Symbols, or Alphanumeric).
+/// Generates a visual Multi-P challenge, automatically selecting the matching domain preset
+/// for the target character.
+#[allow(clippy::too_many_arguments)]
+pub fn generate_multip_challenge<R: rand::Rng>(
+    session_id: &str,
+    challenge_id: &str,
+    payload_digest: &str,
+    key_fingerprint: &str,
+    timeout_remaining_secs: u64,
+    target_char: char,
+    round: u32,
+    total_rounds: u32,
+    legend: &std::collections::HashMap<String, String>,
+    rng: &mut R,
+) -> (ChallengeData, String) {
+    let preset = if DOMAIN_EMOJI.contains(target_char) {
+        DomainPreset::Emoji
+    } else if DOMAIN_SYMBOLS.contains(target_char) {
+        DomainPreset::Symbols
+    } else {
+        DomainPreset::Alphanumeric
+    };
+
+    generate_multip_challenge_with_preset(
+        session_id,
+        challenge_id,
+        payload_digest,
+        key_fingerprint,
+        timeout_remaining_secs,
+        target_char,
+        round,
+        total_rounds,
+        preset,
+        legend,
+        rng,
+    )
+}
+
+/// Generates a visual 1P challenge using an explicit domain preset (round 1 of 1).
+#[allow(clippy::too_many_arguments)]
+pub fn generate_1p_challenge_with_preset<R: rand::Rng>(
+    session_id: &str,
+    challenge_id: &str,
+    payload_digest: &str,
+    key_fingerprint: &str,
+    timeout_remaining_secs: u64,
+    secret_char: char,
+    preset: DomainPreset,
+    legend: &std::collections::HashMap<String, String>,
+    rng: &mut R,
+) -> (ChallengeData, String) {
+    generate_multip_challenge_with_preset(
+        session_id,
+        challenge_id,
+        payload_digest,
+        key_fingerprint,
+        timeout_remaining_secs,
+        secret_char,
+        1,
+        1,
+        preset,
+        legend,
+        rng,
+    )
+}
+
+/// Generates a visual 1P challenge, automatically selecting the matching domain preset (round 1 of 1).
 #[allow(clippy::too_many_arguments)]
 pub fn generate_1p_challenge<R: rand::Rng>(
     session_id: &str,
@@ -648,22 +730,15 @@ pub fn generate_1p_challenge<R: rand::Rng>(
     legend: &std::collections::HashMap<String, String>,
     rng: &mut R,
 ) -> (ChallengeData, String) {
-    let preset = if DOMAIN_EMOJI.contains(secret_char) {
-        DomainPreset::Emoji
-    } else if DOMAIN_SYMBOLS.contains(secret_char) {
-        DomainPreset::Symbols
-    } else {
-        DomainPreset::Alphanumeric
-    };
-
-    generate_1p_challenge_with_preset(
+    generate_multip_challenge(
         session_id,
         challenge_id,
         payload_digest,
         key_fingerprint,
         timeout_remaining_secs,
         secret_char,
-        preset,
+        1,
+        1,
         legend,
         rng,
     )
@@ -1123,5 +1198,69 @@ Eagp7/dv/A6/Qyk8noDDgO4fO5RNSIRGh0vPbbt3g8BJf+Ub2mqVCiFoDUhbC3YVYqmMqm\n\
         assert_eq!(challenge.color_groups.yellow.len(), 16);
 
         assert!(verify_1p_response(&expected, &expected));
+    }
+
+    #[test]
+    fn test_multip_cyclic_target_indexing() {
+        let password_long: Vec<char> = "SECRET".chars().collect();
+        // 2 rounds when password length is 6:
+        assert_eq!(get_cyclic_target_char(&password_long, 1), 'S');
+        assert_eq!(get_cyclic_target_char(&password_long, 2), 'E');
+
+        let password_short: Vec<char> = "K9".chars().collect();
+        // 3 rounds when password length is 2 (cycles!):
+        assert_eq!(get_cyclic_target_char(&password_short, 1), 'K');
+        assert_eq!(get_cyclic_target_char(&password_short, 2), '9');
+        assert_eq!(get_cyclic_target_char(&password_short, 3), 'K');
+        assert_eq!(get_cyclic_target_char(&password_short, 4), '9');
+
+        let password_single: Vec<char> = vec!['X'];
+        assert_eq!(get_cyclic_target_char(&password_single, 1), 'X');
+        assert_eq!(get_cyclic_target_char(&password_single, 2), 'X');
+    }
+
+    #[test]
+    fn test_multip_challenge_generation() {
+        let mut rng = rand::thread_rng();
+        let legend = default_direction_legend();
+        let password: Vec<char> = "K9".chars().collect();
+
+        // Round 1 of 2:
+        let char1 = get_cyclic_target_char(&password, 1);
+        let (chal1, exp1) = generate_multip_challenge(
+            "sess-multi",
+            "chal-1",
+            "digest123",
+            "fp123",
+            60,
+            char1,
+            1,
+            2,
+            &legend,
+            &mut rng,
+        );
+        assert_eq!(chal1.round, 1);
+        assert_eq!(chal1.total_rounds, 2);
+        assert!(chal1.grid.contains('K'));
+        assert!(verify_1p_response(&exp1, &exp1));
+
+        // Round 2 of 2:
+        let char2 = get_cyclic_target_char(&password, 2);
+        let (chal2, exp2) = generate_multip_challenge(
+            "sess-multi",
+            "chal-2",
+            "digest123",
+            "fp123",
+            60,
+            char2,
+            2,
+            2,
+            &legend,
+            &mut rng,
+        );
+        assert_eq!(chal2.round, 2);
+        assert_eq!(chal2.total_rounds, 2);
+        assert!(chal2.grid.contains('9'));
+        assert!(verify_1p_response(&exp2, &exp2));
     }
 }

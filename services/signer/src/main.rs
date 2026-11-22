@@ -84,6 +84,8 @@ fn main() -> io::Result<()> {
     let mut key_mode = KeyMode::Ephemeral;
     let mut bypass_auth = false;
     let mut secret_char = DEFAULT_SECRET_CHAR;
+    let mut password: Option<String> = None;
+    let mut rounds: u32 = 1;
 
     let mut i = 1;
     while i < args.len() {
@@ -120,6 +122,20 @@ fn main() -> io::Result<()> {
                     i += 1;
                 }
             }
+            "--password" | "-p" => {
+                if i + 1 < args.len() {
+                    password = Some(args[i + 1].clone());
+                    i += 1;
+                }
+            }
+            "--rounds" | "-r" => {
+                if i + 1 < args.len() {
+                    if let Ok(r) = args[i + 1].parse::<u32>() {
+                        rounds = r.max(1);
+                    }
+                    i += 1;
+                }
+            }
             "--unprotected-v01-bypass" => {
                 bypass_auth = true;
             }
@@ -138,6 +154,8 @@ fn main() -> io::Result<()> {
                     "  --key-file, -k <PATH>    Load private key from specified OpenSSH key file"
                 );
                 println!("  --secret-char <CHAR>     Set secret visual challenge character (default: 'K')");
+                println!("  --password, -p <PASS>    Set multi-character password (e.g., 'K9', 'SECRET')");
+                println!("  --rounds, -r <ROUNDS>    Set number of challenge rounds (default: 1 or 2 with password)");
                 println!("  --unprotected-v01-bypass Legacy bypass mode: sign automatically without visual challenge");
                 println!("  --comment, -c <COMMENT>  Comment for ephemeral identity");
                 println!("  --no-auto-generate       Do not load or generate identity on start");
@@ -155,9 +173,22 @@ fn main() -> io::Result<()> {
         eprintln!("[WARN] Visual challenge authorization is DISABLED.");
         signer.set_require_authorization(false);
     } else {
-        println!("[INFO] Challenge-gated signing authorization ACTIVE (v0.2).");
-        println!("[INFO] User Secret Character: '{}'", secret_char);
-        signer.set_credentials(secret_char, default_direction_legend());
+        println!("[INFO] Challenge-gated signing authorization ACTIVE.");
+        if let Some(pass) = password {
+            let actual_rounds = if rounds == 1 { 2 } else { rounds };
+            println!("[INFO] User Password: (length: {})", pass.len());
+            println!(
+                "[INFO] Challenge Rounds: {} (cyclic indexing; length is non-deducible)",
+                actual_rounds
+            );
+            signer.set_password_credentials(&pass, actual_rounds, default_direction_legend());
+        } else {
+            println!(
+                "[INFO] User Secret Character: '{}' (single-round 1P)",
+                secret_char
+            );
+            signer.set_credentials(secret_char, default_direction_legend());
+        }
     }
 
     match key_mode {

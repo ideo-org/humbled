@@ -2,14 +2,14 @@
   "version": "0.3.0",
   "client": "web2",
   "budget_bytes": 1572864,
-  "total_bytes": 229544,
-  "utilization_pct": 14.59,
+  "total_bytes": 244873,
+  "utilization_pct": 15.57,
   "file_count": 19,
   "files": [
     {
-      "path": "/_app/immutable/assets/0.D_dPsYuO.css",
-      "size_bytes": 66948,
-      "sha256": "0d9ef179db1fd9fbbfa5f3dbcc6285a95c36a834d26fbd331c2ff88dba5ddb7e",
+      "path": "/_app/immutable/assets/0.CdPqG5aO.css",
+      "size_bytes": 67605,
+      "sha256": "c4844080516211723c00989950565b2dc6f2408526b684546965b820524fc0c6",
       "mime_type": "text/css"
     },
     {
@@ -19,27 +19,33 @@
       "mime_type": "application/javascript"
     },
     {
-      "path": "/_app/immutable/chunks/Byvy5ogJ.js",
-      "size_bytes": 52374,
-      "sha256": "1814deddbc9ca47170aa622edb4bbab02ef90c3aade0a9885573a1143ede150d",
+      "path": "/_app/immutable/chunks/Bz_y3xBs.js",
+      "size_bytes": 40851,
+      "sha256": "3bd55646f9f009e69e5404eda991ce429b72b7c10643c8cc5f6f8918b95511c1",
       "mime_type": "application/javascript"
     },
     {
-      "path": "/_app/immutable/chunks/CRC5gYgZ.js",
-      "size_bytes": 28779,
-      "sha256": "13af416024fac4f649df68566d0f1fe8ddfe9476fb2ebe1701b4d44fb76a57cc",
-      "mime_type": "application/javascript"
-    },
-    {
-      "path": "/_app/immutable/chunks/Ci7dNcnP.js",
+      "path": "/_app/immutable/chunks/CKPWuIxL.js",
       "size_bytes": 52,
-      "sha256": "8ed4e27db5d392003ebb9a98991f5a2a6893f00d1c96b68eabb006b340a494c6",
+      "sha256": "919df5bd0bcd24503abd1763668ce2b904e99cc577b1ce6884634b872aefe6d6",
       "mime_type": "application/javascript"
     },
     {
-      "path": "/_app/immutable/chunks/DaJQu-2f.js",
-      "size_bytes": 40847,
-      "sha256": "7ed14c20e3e16ff8684fe2198338918592a3bf81b5f005be175f05adcc5db4f5",
+      "path": "/_app/immutable/chunks/CbVeBUar.js",
+      "size_bytes": 55524,
+      "sha256": "e7a971144e1dccaf76c8671c44a9413545ceed7f522dc670eeda7b39bffc108f",
+      "mime_type": "application/javascript"
+    },
+    {
+      "path": "/_app/immutable/chunks/Chmzg9nR.js",
+      "size_bytes": 22,
+      "sha256": "ffe4485a2f7541a72cf1e6f3d633fd485afc31db70cab2abcfa9e67c82a2a61d",
+      "mime_type": "application/javascript"
+    },
+    {
+      "path": "/_app/immutable/chunks/D0PudOXX.js",
+      "size_bytes": 4565,
+      "sha256": "a8d9865dfc4a5eba9a80bd586f5c7c13d129adfa528e472d3db37d36e71c8d6c",
       "mime_type": "application/javascript"
     },
     {
@@ -49,21 +55,15 @@
       "mime_type": "application/javascript"
     },
     {
-      "path": "/_app/immutable/chunks/DcuenmZc.js",
-      "size_bytes": 4565,
-      "sha256": "82f9ff43b411b4c04f099cb47bc47e5bb78f566b1f798219962cab3c85da61dd",
+      "path": "/_app/immutable/chunks/Dzdt05dD.js",
+      "size_bytes": 41559,
+      "sha256": "ab2991fe7fd744f07f28f416406a155066d80dcdf8c4ade3da2cbeea6dc8c12b",
       "mime_type": "application/javascript"
     },
     {
-      "path": "/_app/immutable/chunks/UVP_-5rq.js",
-      "size_bytes": 22,
-      "sha256": "3e5e3cf778c03b48152a289592736edac892c659d6e6eed91139d0d651dddee3",
-      "mime_type": "application/javascript"
-    },
-    {
-      "path": "/_app/immutable/entry/app.CypYZHCY.js",
+      "path": "/_app/immutable/entry/app.DS7DEi-j.js",
       "size_bytes": 1302,
-      "sha256": "0baf895dfcdc1a17a0dca3d34cdf6128f58b1d3251ce873e797590c14c43f50a",
+      "sha256": "d535142d1419e01b2bfd8f3bbcec491a64f65582193f78d41de2fede7cad153e",
       "mime_type": "application/javascript"
     },
     {
@@ -73,45 +73,45 @@
       "mime_type": "application/javascript"
     },
     {
-      "path": "/_app/immutable/entry/start.CjTNl12-.js",
+      "path": "/_app/immutable/entry/start.CwkSmCZX.js",
       "size_bytes": 548,
-      "sha256": "176844b855b8fdd71e0d8a1cf349ae7e03a3fc928ab7f902d62a3a662a46f58d",
+      "sha256": "3b134e5538c8643ce65fb52b38cd161c05089282467f6c696cb9e5d973617f82",
       "mime_type": "application/javascript"
     },
     {
-      "path": "/_app/immutable/nodes/0.Dg0qk2o2.js",
-      "size_bytes": 5713,
-      "sha256": "8fa35c48aaf69357ab5e33695e87b08db89765a4808cdbd46b75b26203ba2666",
+      "path": "/_app/immutable/nodes/0.ByJzG6E-.js",
+      "size_bytes": 5742,
+      "sha256": "01d6d425161570ec1a72d3f8004b9d29698a7f2b11a72940aa25dfddde3d2cd6",
       "mime_type": "application/javascript"
     },
     {
-      "path": "/_app/immutable/nodes/1.dcU02lkz.js",
+      "path": "/_app/immutable/nodes/1.E1szupY-.js",
       "size_bytes": 352,
-      "sha256": "7cf81eb31346a45ce4d69b9e09ac9324e56cdf02008b8c1a2cb8aebba1964163",
+      "sha256": "8e5a77ef3f9ed077cfa0634f62c6fb41dc529543b3088bda40acebd2eac1a337",
       "mime_type": "application/javascript"
     },
     {
-      "path": "/_app/immutable/nodes/2.9kvxV2j5.js",
-      "size_bytes": 17702,
-      "sha256": "eec20de0bfeee89ddbd026d194f8c901ddbc8ceea31b920209942111c3525873",
+      "path": "/_app/immutable/nodes/2.D6u7-F-d.js",
+      "size_bytes": 16192,
+      "sha256": "3b868df294a785d0edc7e2579b8e1d682117aee492797d706a76f325cfc6dd26",
       "mime_type": "application/javascript"
     },
     {
-      "path": "/_app/immutable/nodes/3.CwSuLW47.js",
-      "size_bytes": 5800,
-      "sha256": "f6db34ab6258c6edcb25552d5dda22a46c2c810a523fe53ee4cefd0b380551a6",
+      "path": "/_app/immutable/nodes/3.BPV4Hvz4.js",
+      "size_bytes": 6019,
+      "sha256": "d9e079c442b469f0208b441d899c8364efacac844de7c964b2fad42a249450b4",
       "mime_type": "application/javascript"
     },
     {
       "path": "/_app/version.json",
       "size_bytes": 27,
-      "sha256": "ae156fa1ffc83f058be8781f2db449f067361f475c8ca357553c02f93a42b54b",
+      "sha256": "6c54de2a60216645684c17953b62e9935d035b8763144b2fa6a1c0c7273b7749",
       "mime_type": "application/json"
     },
     {
       "path": "/index.html",
       "size_bytes": 1435,
-      "sha256": "c993d783e8ac40f9b32b109abfcfc073b2e491338cd2d35df9a90bf451a63b11",
+      "sha256": "10fd4d671138234d3e5d8ae59c4155d2f6751c946aeb2a45749017dcba0c7378",
       "mime_type": "text/html; charset=utf-8"
     },
     {

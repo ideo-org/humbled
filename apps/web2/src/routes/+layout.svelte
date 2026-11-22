@@ -12,47 +12,49 @@
 	<link rel="icon" href={favicon} />
 </svelte:head>
 
-<div class="min-h-screen bg-[#070b13] text-slate-100 flex flex-col items-center justify-between selection:bg-indigo-500/30 selection:text-indigo-200">
-	<!-- Background subtle ambient glow -->
+<div class="min-h-screen bg-[#06070a] text-zinc-100 flex flex-col items-center justify-between selection:bg-white/20 selection:text-white font-sans antialiased">
+	<!-- Atmospheric Minimalist Radial Glow -->
 	<div class="fixed inset-0 pointer-events-none overflow-hidden z-0">
-		<div class="absolute -top-40 left-1/2 -translate-x-1/2 w-[720px] h-[360px] bg-indigo-600/10 blur-[130px] rounded-full"></div>
-		<div class="absolute top-1/3 -right-40 w-[400px] h-[400px] bg-purple-600/5 blur-[120px] rounded-full"></div>
-		<div class="absolute bottom-10 -left-40 w-[400px] h-[400px] bg-cyan-600/5 blur-[120px] rounded-full"></div>
+		<div class="absolute -top-48 left-1/2 -translate-x-1/2 w-[800px] h-[400px] bg-gradient-to-b from-white/[0.04] to-transparent blur-[140px] rounded-full"></div>
+		<div class="absolute bottom-0 right-1/4 w-[500px] h-[300px] bg-sky-500/[0.02] blur-[150px] rounded-full"></div>
 	</div>
 
-	<!-- Top Navigation & Brand Header -->
-	<header class="w-full max-w-3xl px-4 pt-6 pb-2 relative z-10">
-		<div class="flex items-center justify-between border-b border-slate-800/80 pb-4">
-			<a href="/" class="flex items-center gap-3 group text-left">
-				<div class="h-10 w-10 rounded-xl bg-gradient-to-tr from-indigo-600 via-indigo-500 to-purple-500 p-0.5 shadow-lg shadow-indigo-500/20 group-hover:scale-105 transition-transform">
-					<div class="h-full w-full bg-slate-950 rounded-[10px] flex items-center justify-center">
-						<svg class="h-5 w-5 text-indigo-400 group-hover:text-indigo-300" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
-							<rect x="3" y="11" width="18" height="11" rx="2" ry="2" />
-							<path d="M7 11V7a5 5 0 0 1 10 0v4" />
-						</svg>
-					</div>
+	<!-- Top Luxury Brand Header -->
+	<header class="w-full max-w-3xl px-4 pt-7 pb-2 relative z-10">
+		<div class="flex items-center justify-between border-b border-white/[0.08] pb-5">
+			<a href="/" class="flex items-center gap-3.5 group text-left">
+				<div class="h-10 w-10 rounded-2xl bg-white/[0.04] border border-white/10 p-0.5 shadow-2xl group-hover:border-white/30 transition-all flex items-center justify-center">
+					<svg class="h-5 w-5 text-zinc-200 group-hover:text-white transition-colors" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8">
+						<rect x="3" y="11" width="18" height="11" rx="2" ry="2" />
+						<path d="M7 11V7a5 5 0 0 1 10 0v4" />
+					</svg>
 				</div>
 				<div>
-					<h1 class="text-xl font-black tracking-tight bg-gradient-to-r from-sky-400 via-indigo-300 to-purple-400 bg-clip-text text-transparent">
-						HUMBLED
-					</h1>
-					<p class="text-xs text-slate-400 tracking-normal font-sans">
+					<div class="flex items-center gap-2">
+						<h1 class="text-lg font-black tracking-[0.2em] text-white">
+							HUMBLED
+						</h1>
+						<span class="text-[9px] font-mono px-1.5 py-0.5 rounded bg-white/[0.06] border border-white/[0.1] text-zinc-400 font-semibold tracking-wider">
+							v0.2 ENCLAVE
+						</span>
+					</div>
+					<p class="text-xs text-zinc-400 tracking-wide font-mono mt-0.5">
 						Your laptop can ask. The chip decides.
 					</p>
 				</div>
 			</a>
 
-			<nav class="flex items-center gap-2">
+			<nav class="flex items-center gap-2 font-mono">
 				<a
 					href="/sandbox"
-					class="px-3 py-1.5 rounded-lg text-xs font-semibold bg-indigo-950/60 hover:bg-indigo-900/60 text-indigo-300 border border-indigo-500/30 transition-all flex items-center gap-1.5 shadow-sm"
+					class="px-3 py-1.5 rounded-xl text-xs font-semibold bg-white/[0.04] hover:bg-white/[0.08] text-zinc-300 border border-white/[0.08] hover:border-white/20 transition-all flex items-center gap-1.5"
 				>
-					<span class="inline-block h-1.5 w-1.5 rounded-full bg-indigo-400 animate-pulse"></span>
+					<span class="inline-block h-1.5 w-1.5 rounded-full bg-emerald-400 animate-pulse"></span>
 					<span>Sandbox</span>
 				</a>
 				<a
 					href="/"
-					class="px-3 py-1.5 rounded-lg text-xs font-semibold bg-slate-900/80 hover:bg-slate-800 text-slate-300 border border-slate-700/80 transition-all"
+					class="px-3 py-1.5 rounded-xl text-xs font-semibold bg-white/[0.02] hover:bg-white/[0.06] text-zinc-400 hover:text-zinc-200 border border-white/[0.06] hover:border-white/15 transition-all"
 				>
 					Dashboard
 				</a>
@@ -60,24 +62,24 @@
 		</div>
 
 		<!-- Protocol Mode Banner -->
-		<div class="mt-3 py-1.5 px-3 rounded-lg bg-red-950/20 border border-red-500/30 text-red-300 text-[11px] font-mono font-semibold tracking-wide text-center uppercase shadow-sm">
+		<div class="mt-3.5 py-1.5 px-3 rounded-xl bg-white/[0.02] border border-white/[0.06] text-zinc-400 text-[10px] font-mono tracking-[0.18em] text-center uppercase">
 			DEVELOPMENT MODE — CHALLENGE-GATED SIGNING (PRD v0.2)
 		</div>
 	</header>
 
-	<!-- Main Body Layout (Optimized for 13-inch displays) -->
+	<!-- Main Body Layout -->
 	<main class="w-full max-w-3xl px-4 py-4 relative z-10 flex-1">
 		{@render children()}
 	</main>
 
 	<!-- Footer -->
-	<footer class="w-full max-w-3xl px-4 py-6 border-t border-slate-900/90 text-center space-y-1 relative z-10 text-xs text-slate-400 font-mono">
-		<div class="flex items-center justify-center gap-2 text-slate-400">
+	<footer class="w-full max-w-3xl px-4 py-6 border-t border-white/[0.06] text-center space-y-1 relative z-10 text-xs text-zinc-400 font-mono">
+		<div class="flex items-center justify-center gap-2 text-zinc-400">
 			<span>Humbled v2 (SvelteKit + Svelte 5)</span>
 			<span>•</span>
 			<span>Hardware Enclave Relay: 127.0.0.1:44555</span>
 		</div>
-		<p class="text-[11px] text-slate-400">
+		<p class="text-[11px] text-zinc-400">
 			Zero-trust local signing protocol. SSH private keys never cross the microkernel bus.
 		</p>
 	</footer>
