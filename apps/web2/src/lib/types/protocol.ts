@@ -85,3 +85,36 @@ export interface AdminLogoutResponse {
 	success: boolean;
 	message: string;
 }
+
+export interface KeyEntry {
+	algorithm: string;
+	fingerprint: string;
+	comment: string;
+	authorized_keys_line: string;
+	public_key_raw: number[];
+	ssh_wire_blob: number[];
+	is_active: boolean;
+	is_hardcoded: boolean;
+	created_at: number;
+}
+
+export interface ListKeysResponse {
+	keys: KeyEntry[];
+	active_fingerprint: string;
+}
+
+export interface GenerateKeyResponse {
+	key: KeyEntry;
+	message: string;
+}
+
+export interface SetActiveKeyResponse {
+	success: boolean;
+	active_fingerprint: string;
+	message: string;
+}
+
+export interface DeleteKeyResponse {
+	success: boolean;
+	message: string;
+}

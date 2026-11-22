@@ -4,7 +4,7 @@ use humbled_test_support::{verify_signature_independent, verify_ssh_wire_signatu
 
 #[test]
 fn test_signing_lifecycle_and_verification() {
-    let signer = SignerService::new();
+    let signer = SignerService::empty();
     signer.set_require_authorization(false);
 
     // 1. Initial state has no identity

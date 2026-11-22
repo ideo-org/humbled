@@ -145,6 +145,16 @@ impl HostedBackend {
 impl AgentBackend for HostedBackend {
     fn get_identities(&self) -> Result<Vec<(Vec<u8>, String)>, AgentError> {
         let mut client = self.connect()?;
+        if let Ok(keys_resp) = client.list_keys() {
+            if !keys_resp.keys.is_empty() {
+                return Ok(keys_resp
+                    .keys
+                    .into_iter()
+                    .map(|k| (k.ssh_wire_blob, k.comment))
+                    .collect());
+            }
+        }
+
         let pk_resp = client
             .get_public_key()
             .map_err(|e| AgentError::BackendUnavailable(e.to_string()))?;
@@ -166,17 +176,21 @@ impl AgentBackend for HostedBackend {
         _flags: u32,
     ) -> Result<Vec<u8>, AgentError> {
         let mut client = self.connect()?;
-        let pk_resp = client
-            .get_public_key()
+        let keys_resp = client
+            .list_keys()
             .map_err(|e| AgentError::BackendUnavailable(e.to_string()))?;
 
-        if wire_public_key != pk_resp.ssh_wire_blob.as_slice() {
-            return Err(AgentError::KeyNotFound);
-        }
+        let matching_key = keys_resp
+            .keys
+            .iter()
+            .find(|k| k.ssh_wire_blob.as_slice() == wire_public_key)
+            .ok_or(AgentError::KeyNotFound)?;
+
+        let key_fingerprint = matching_key.fingerprint.clone();
 
         if !self.require_challenge {
             let sign_resp = client
-                .sign(data)
+                .sign_with_key(data, Some(&key_fingerprint))
                 .map_err(|e| AgentError::SigningFailed(e.to_string()))?;
             return Ok(sign_resp.ssh_signature_blob);
         }
@@ -189,10 +203,12 @@ impl AgentBackend for HostedBackend {
             "\n================================================================================"
         );
         println!("[HUMBLED AUTH] Visual Challenge Authorization Required for SSH Signing!");
-        println!("[HUMBLED AUTH] Payload Digest: {}", payload_digest);
+        println!("[HUMBLED AUTH] Key Fingerprint: {}", key_fingerprint);
+        println!("[HUMBLED AUTH] Key Comment:     {}", matching_key.comment);
+        println!("[HUMBLED AUTH] Payload Digest:   {}", payload_digest);
 
         let begin_resp = client
-            .begin_signing_request(&payload_digest, data.len(), 60)
+            .begin_signing_request_with_key(&payload_digest, data.len(), 60, Some(&key_fingerprint))
             .map_err(|e| AgentError::SigningFailed(format!("Failed to initiate challenge: {e}")))?;
 
         let session_id = begin_resp.session_id;
@@ -202,6 +218,7 @@ impl AgentBackend for HostedBackend {
             "session_id": session_id,
             "auth_url": auth_url,
             "payload_digest": payload_digest,
+            "key_fingerprint": key_fingerprint,
             "timestamp": std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_secs()).unwrap_or(0),
         });
         let _ = std::fs::create_dir_all(".ai");
@@ -274,7 +291,7 @@ impl AgentBackend for HostedBackend {
         }
 
         let sign_resp = client
-            .sign(data)
+            .sign_with_key(data, Some(&key_fingerprint))
             .map_err(|e| AgentError::SigningFailed(format!("Signing failed: {e}")))?;
 
         println!("[HUMBLED AUTH] Signature generated and returned to OpenSSH client.");

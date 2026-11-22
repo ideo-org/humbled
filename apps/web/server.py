@@ -62,6 +62,10 @@ OP_CANCEL_REQUEST = 10
 OP_BEGIN_ADMIN_SESSION = 11
 OP_VALIDATE_ADMIN_SESSION = 12
 OP_ADMIN_LOGOUT = 13
+OP_LIST_KEYS = 14
+OP_GENERATE_KEY = 15
+OP_SET_ACTIVE_KEY = 16
+OP_DELETE_KEY = 17
 
 
 def decode_base32_seed(b32_str: str) -> bytes:
@@ -275,6 +279,20 @@ class HumbledWebHandler(BaseHTTPRequestHandler):
                 self._send_json(400, res)
             return
 
+        elif path == "/api/admin/keys":
+            token = query.get("token", [""])[0]
+            if not token:
+                auth_hdr = self.headers.get("Authorization", "")
+                if auth_hdr.startswith("Bearer "):
+                    token = auth_hdr[7:].strip()
+            payload = {"token": token} if token else {}
+            res = call_signer(self.signer_addr, OP_LIST_KEYS, payload)
+            if res.get("ok"):
+                self._send_json(200, res)
+            else:
+                self._send_json(400, res)
+            return
+
         elif path == "/api/info":
             ver = call_signer(self.signer_addr, OP_GET_VERSION)
             pk = call_signer(self.signer_addr, OP_GET_PUBLIC_KEY)
@@ -408,6 +426,92 @@ class HumbledWebHandler(BaseHTTPRequestHandler):
                 self._send_json(400, {"ok": False, "error": "session_id required"})
                 return
             res = call_signer(self.signer_addr, OP_CANCEL_REQUEST, {"session_id": session_id})
+            if res.get("ok"):
+                self._send_json(200, res)
+            else:
+                self._send_json(400, res)
+            return
+
+        elif path == "/api/admin/keys/generate":
+            token = body.get("token", "")
+            if not token:
+                auth_hdr = self.headers.get("Authorization", "")
+                if auth_hdr.startswith("Bearer "):
+                    token = auth_hdr[7:].strip()
+            comment = str(body.get("comment", "humbled-key@chip")).strip()
+            if not comment:
+                comment = "humbled-key@chip"
+            payload = {"comment": comment}
+            if token:
+                payload["token"] = token
+            res = call_signer(self.signer_addr, OP_GENERATE_KEY, payload)
+            if res.get("ok"):
+                self._send_json(200, res)
+            else:
+                self._send_json(400, res)
+            return
+
+        elif path == "/api/admin/keys/active":
+            token = body.get("token", "")
+            if not token:
+                auth_hdr = self.headers.get("Authorization", "")
+                if auth_hdr.startswith("Bearer "):
+                    token = auth_hdr[7:].strip()
+            fingerprint = str(body.get("fingerprint", "")).strip()
+            if not fingerprint:
+                self._send_json(400, {"ok": False, "error": "fingerprint is required"})
+                return
+            payload = {"fingerprint": fingerprint}
+            if token:
+                payload["token"] = token
+            res = call_signer(self.signer_addr, OP_SET_ACTIVE_KEY, payload)
+            if res.get("ok"):
+                self._send_json(200, res)
+            else:
+                self._send_json(400, res)
+            return
+
+        elif path == "/api/admin/keys/delete":
+            token = body.get("token", "")
+            if not token:
+                auth_hdr = self.headers.get("Authorization", "")
+                if auth_hdr.startswith("Bearer "):
+                    token = auth_hdr[7:].strip()
+            fingerprint = str(body.get("fingerprint", "")).strip()
+            if not fingerprint:
+                self._send_json(400, {"ok": False, "error": "fingerprint is required"})
+                return
+            payload = {"fingerprint": fingerprint}
+            if token:
+                payload["token"] = token
+            res = call_signer(self.signer_addr, OP_DELETE_KEY, payload)
+            if res.get("ok"):
+                self._send_json(200, res)
+            else:
+                self._send_json(400, res)
+            return
+
+        self.send_error(404, "Endpoint not found")
+
+    def do_DELETE(self):
+        parsed = urllib.parse.urlparse(self.path)
+        path = parsed.path
+        query = urllib.parse.parse_qs(parsed.query)
+
+        if path == "/api/admin/keys":
+            token = query.get("token", [""])[0]
+            if not token:
+                auth_hdr = self.headers.get("Authorization", "")
+                if auth_hdr.startswith("Bearer "):
+                    token = auth_hdr[7:].strip()
+            fingerprint = query.get("fingerprint", [""])[0].strip()
+            if not fingerprint:
+                self._send_json(400, {"ok": False, "error": "fingerprint query param required"})
+                return
+            payload = {"fingerprint": fingerprint}
+            if token:
+                payload["token"] = token
+            res = call_signer(self.signer_addr, OP_DELETE_KEY, payload)
             if res.get("ok"):
                 self._send_json(200, res)
             else:
