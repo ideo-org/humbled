@@ -40,6 +40,10 @@ apps/web2/.github/
 *.key
 id_*
 !id_*.pub
+.env
+.env.*
+*.env
+!.env.example
 
 # Humbled local development configuration & replay state (PRD v0.5)
 .humbled/

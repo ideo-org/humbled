@@ -7,6 +7,7 @@
 #>
 
 param(
+    [switch]$Primary,
     [switch]$Dabao,
     [switch]$Existing,
     [string]$KeyFile = "",
@@ -38,7 +39,10 @@ Write-Host "====================================================================
 Write-Host "Starting Humbled Hosted Signer Service on 127.0.0.1:$SignerPort..." -ForegroundColor Yellow
 
 $signerArgs = @("--listen", "127.0.0.1:$SignerPort", "--secret-char", $SecretChar)
-if ($Dabao) {
+if ($Primary) {
+    $signerArgs += "--primary"
+    Write-Host "Identity Mode: PRIMARY MICROKERNEL IDENTITY (.env / environment)" -ForegroundColor Green
+} elseif ($Dabao) {
     $signerArgs += "--dabao"
     Write-Host "Identity Mode: HARDCODED DABAO STATIC KEY (constant seed for testing)" -ForegroundColor Green
 } elseif ($Existing) {

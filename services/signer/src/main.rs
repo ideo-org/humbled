@@ -69,6 +69,7 @@ fn print_banner() {
 
 enum KeyMode {
     Ephemeral,
+    Primary,
     DabaoStatic,
     ExistingKey,
     KeyFile(PathBuf),
@@ -127,6 +128,9 @@ fn main() -> io::Result<()> {
                     i += 1;
                 }
             }
+            "--primary" | "--env-key" => {
+                key_mode = KeyMode::Primary;
+            }
             "--dabao" | "--static" => {
                 key_mode = KeyMode::DabaoStatic;
             }
@@ -181,6 +185,7 @@ fn main() -> io::Result<()> {
                 println!(
                     "  --no-totp                Disable TOTP validation (visual challenge only)"
                 );
+                println!("  --primary, --env-key     Use primary microkernel identity (from .env / environment)");
                 println!("  --dabao, --static        Use hardcoded Dabao static key (deterministic for testing)");
                 println!("  --existing               Use existing user key (~/.ssh/id_ed25519)");
                 println!(
@@ -200,7 +205,11 @@ fn main() -> io::Result<()> {
         i += 1;
     }
 
-    let signer = Arc::new(SignerService::new());
+    let signer = match key_mode {
+        KeyMode::Primary => Arc::new(SignerService::primary()),
+        KeyMode::None => Arc::new(SignerService::empty()),
+        _ => Arc::new(SignerService::new()),
+    };
     if bypass_auth {
         eprintln!("[WARN] UNPROTECTED V0.1 BYPASS MODE ACTIVATED!");
         eprintln!("[WARN] Visual challenge authorization is DISABLED.");
@@ -272,9 +281,23 @@ fn main() -> io::Result<()> {
     }
 
     match key_mode {
+        KeyMode::Primary => {
+            if let Ok(keys) = signer.list_keys() {
+                if let Some(pubkey) = keys.keys.first() {
+                    println!(
+                        "[INFO] Loaded primary microkernel identity (from .env / environment):"
+                    );
+                    println!("       Fingerprint: {}", pubkey.fingerprint);
+                    println!(
+                        "       Authorized Keys Line:\n       {}",
+                        pubkey.authorized_keys_line
+                    );
+                }
+            }
+        }
         KeyMode::DabaoStatic => {
-            match signer.load_from_seed(DABAO_STATIC_SEED, "dabao@humbled-chip") {
-                Ok(pubkey) => {
+            if let Ok(keys) = signer.list_keys() {
+                if let Some(pubkey) = keys.keys.first() {
                     println!("[INFO] Loaded hardcoded Dabao static test identity:");
                     println!("       Fingerprint: {}", pubkey.fingerprint);
                     println!(
@@ -282,7 +305,6 @@ fn main() -> io::Result<()> {
                         pubkey.authorized_keys_line
                     );
                 }
-                Err(e) => eprintln!("[ERROR] Failed to load Dabao static key: {e}"),
             }
         }
         KeyMode::ExistingKey => {

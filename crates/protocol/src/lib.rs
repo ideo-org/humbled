@@ -1198,6 +1198,106 @@ pub fn parse_openssh_ed25519_private_key(pem: &str) -> Result<([u8; 32], String)
     Ok((seed, comment))
 }
 
+/// Parses a 64-character hex string into a 32-byte Ed25519 seed.
+pub fn parse_seed_hex(hex_str: &str) -> Result<[u8; 32], ProtocolError> {
+    let s = hex_str.trim().trim_matches(|c| c == '"' || c == '\'');
+    if s.len() != 64 {
+        return Err(ProtocolError::Serialization(format!(
+            "Seed hex string must be exactly 64 characters (got {})",
+            s.len()
+        )));
+    }
+    let mut out = [0u8; 32];
+    for i in 0..32 {
+        let byte_str = &s[i * 2..i * 2 + 2];
+        out[i] = u8::from_str_radix(byte_str, 16)
+            .map_err(|e| ProtocolError::Serialization(format!("Invalid hex byte in seed: {e}")))?;
+    }
+    Ok(out)
+}
+
+/// Loads a private seed and comment from a specified .env file.
+pub fn load_seed_from_env_file<P: AsRef<std::path::Path>>(path: P) -> Option<([u8; 32], String)> {
+    let content = std::fs::read_to_string(path).ok()?;
+    let mut seed = None;
+    let mut comment = None;
+
+    for line in content.lines() {
+        let trimmed = line.trim();
+        if trimmed.starts_with('#') || trimmed.is_empty() {
+            continue;
+        }
+        if let Some((k, v)) = trimmed.split_once('=') {
+            let key = k.trim();
+            let val = v.trim().trim_matches(|c| c == '"' || c == '\'');
+            if key == "HUMBLED_PRIMARY_KEY_SEED" && !val.is_empty() {
+                if let Ok(s) = parse_seed_hex(val) {
+                    seed = Some(s);
+                }
+            } else if key == "HUMBLED_PRIMARY_KEY_COMMENT" && !val.is_empty() {
+                comment = Some(val.to_string());
+            }
+        }
+    }
+
+    seed.map(|s| {
+        (
+            s,
+            comment.unwrap_or_else(|| "humbled-primary@chip".to_string()),
+        )
+    })
+}
+
+/// Resolves the primary Ed25519 seed and comment:
+/// 1. Compile-time embedded environment variable (if passed during compilation)
+/// 2. Runtime environment variable (`HUMBLED_PRIMARY_KEY_SEED`)
+/// 3. Local `.env` in current directory or parent directories (up to 5 levels)
+/// 4. User profile `~/.humbled/.env`
+/// 5. Deterministic fallback to Dabao static key for test suites and CI.
+pub fn resolve_primary_seed() -> ([u8; 32], String) {
+    if let Some(compile_seed) = option_env!("HUMBLED_PRIMARY_KEY_SEED") {
+        if let Ok(s) = parse_seed_hex(compile_seed) {
+            let comment = option_env!("HUMBLED_PRIMARY_KEY_COMMENT")
+                .unwrap_or("humbled-primary@chip")
+                .to_string();
+            return (s, comment);
+        }
+    }
+
+    if let Ok(env_seed) = std::env::var("HUMBLED_PRIMARY_KEY_SEED") {
+        if let Ok(s) = parse_seed_hex(&env_seed) {
+            let comment = std::env::var("HUMBLED_PRIMARY_KEY_COMMENT")
+                .unwrap_or_else(|_| "humbled-primary@chip".to_string());
+            return (s, comment);
+        }
+    }
+
+    if let Ok(mut current_dir) = std::env::current_dir() {
+        for _ in 0..5 {
+            let env_path = current_dir.join(".env");
+            if env_path.is_file() {
+                if let Some(res) = load_seed_from_env_file(&env_path) {
+                    return res;
+                }
+            }
+            if !current_dir.pop() {
+                break;
+            }
+        }
+    }
+
+    if let Ok(home) = std::env::var("USERPROFILE").or_else(|_| std::env::var("HOME")) {
+        let home_env = std::path::PathBuf::from(home).join(".humbled").join(".env");
+        if home_env.is_file() {
+            if let Some(res) = load_seed_from_env_file(&home_env) {
+                return res;
+            }
+        }
+    }
+
+    (DABAO_STATIC_SEED, "dabao@humbled-chip".to_string())
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -1498,5 +1598,30 @@ Eagp7/dv/A6/Qyk8noDDgO4fO5RNSIRGh0vPbbt3g8BJf+Ub2mqVCiFoDUhbC3YVYqmMqm\n\
         assert_eq!(chal2.total_rounds, 2);
         assert!(chal2.grid.contains('9'));
         assert!(verify_1p_response(&exp2, &exp2));
+    }
+
+    #[test]
+    fn test_parse_seed_hex() {
+        let valid = "85d6300bc4e34c9deb8eec7c796bd9753adefd1929bf159cd83be9b47c321d15";
+        let parsed = parse_seed_hex(valid).expect("should parse valid 64-char hex");
+        assert_eq!(parsed[0], 0x85);
+        assert_eq!(parsed[31], 0x15);
+
+        // Invalid length
+        assert!(parse_seed_hex("1234").is_err());
+
+        // Invalid characters
+        assert!(
+            parse_seed_hex("zzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzz")
+                .is_err()
+        );
+    }
+
+    #[test]
+    fn test_resolve_primary_seed_finds_local_env() {
+        let (seed, comment) = resolve_primary_seed();
+        // Since .env exists with our configured key:
+        assert_eq!(seed[0], 0x85);
+        assert_eq!(comment, "humbled-primary@chip");
     }
 }

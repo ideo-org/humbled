@@ -176,13 +176,9 @@ impl SignerService {
         }
     }
 
-    /// Creates a signer service initialized with the hardcoded Dabao static identity as key #0.
-    pub fn new() -> Self {
-        let hardcoded = Self::create_managed_key(
-            SigningKey::from_bytes(&DABAO_STATIC_SEED),
-            "dabao@humbled-chip",
-            true,
-        );
+    /// Creates a signer service initialized with a specified seed as primary key #0.
+    pub fn with_seed(seed: [u8; 32], comment: &str) -> Self {
+        let hardcoded = Self::create_managed_key(SigningKey::from_bytes(&seed), comment, true);
         Self {
             inner: Arc::new(Mutex::new(SignerInner {
                 keys: vec![hardcoded],
@@ -199,6 +195,17 @@ impl SignerService {
                 admin_manager: AdminSessionManager::new(),
             })),
         }
+    }
+
+    /// Creates a signer service initialized with the hardcoded Dabao static identity as key #0.
+    pub fn new() -> Self {
+        Self::with_seed(DABAO_STATIC_SEED, "dabao@humbled-chip")
+    }
+
+    /// Creates a signer service initialized with the resolved primary key (.env, environment, or fallback).
+    pub fn primary() -> Self {
+        let (seed, comment) = resolve_primary_seed();
+        Self::with_seed(seed, &comment)
     }
 
     /// Creates an empty signer service without any identities (for tests testing uninitialized state).

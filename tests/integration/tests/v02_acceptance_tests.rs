@@ -17,8 +17,13 @@ use std::thread;
 fn spawn_live_test_signer(
     signer: Arc<SignerService>,
     addr: &str,
-) -> (thread::JoinHandle<()>, Arc<std::sync::atomic::AtomicBool>) {
+) -> (
+    thread::JoinHandle<()>,
+    Arc<std::sync::atomic::AtomicBool>,
+    String,
+) {
     let listener = TcpListener::bind(addr).expect("Bind test signer");
+    let actual_addr = listener.local_addr().expect("local addr").to_string();
     let running = Arc::new(std::sync::atomic::AtomicBool::new(true));
     let r_clone = Arc::clone(&running);
     let s_clone = Arc::clone(&signer);
@@ -46,7 +51,8 @@ fn spawn_live_test_signer(
         }
     });
 
-    (handle, running)
+    thread::sleep(std::time::Duration::from_millis(50));
+    (handle, running, actual_addr)
 }
 
 // ---------------------------------------------------------------------------
@@ -499,10 +505,9 @@ fn test_acc_12_payload_changed_after_challenge_creation_rejected() {
 #[test]
 fn test_acc_13_backend_stopped() {
     let signer = Arc::new(SignerService::dabao_static());
-    let addr = "127.0.0.1:44755";
-    let (_handle, running) = spawn_live_test_signer(signer, addr);
+    let (_handle, running, bound_addr) = spawn_live_test_signer(signer, "127.0.0.1:0");
 
-    let mut client = humbled_xous_bridge::HumbledClient::connect(addr).expect("Connected");
+    let mut client = humbled_xous_bridge::HumbledClient::connect(&bound_addr).expect("Connected");
     assert!(client.ping(b"test").is_ok());
 
     // Stop backend
@@ -510,7 +515,7 @@ fn test_acc_13_backend_stopped() {
     thread::sleep(std::time::Duration::from_millis(100));
 
     // Subsequent connection attempt fails
-    let failed = humbled_xous_bridge::HumbledClient::connect(addr);
+    let failed = humbled_xous_bridge::HumbledClient::connect(&bound_addr);
     assert!(failed.is_err());
 }
 
