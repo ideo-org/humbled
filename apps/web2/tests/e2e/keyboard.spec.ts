@@ -16,15 +16,15 @@ test.describe('Keyboard-First Navigation & Shortcuts', () => {
 		await expect(rightBtn).toHaveAttribute('aria-pressed', 'true');
 
 		// Verify Authorize button becomes enabled
-		const authBtn = page.getByRole('button', { name: /Authorize Signature/i });
+		const authBtn = page.getByRole('button', { name: /Authorize Cryptographic Signature/i });
 		await expect(authBtn).toBeEnabled();
 
 		// Submit with Enter key
 		await page.keyboard.press('Enter');
 
-		// Verify transition to terminal status (either Authorized or Failed depending on random mock char)
+		// Verify transition to terminal status (either Authorized or Refused depending on random mock char)
 		await expect(
-			page.locator('text=AUTHENTICATION AUTHORIZED').or(page.locator('text=AUTHENTICATION FAILED'))
+			page.locator('text=AUTHENTICATION AUTHORIZED').or(page.locator('text=AUTHENTICATION REFUSED'))
 		).toBeVisible();
 	});
 

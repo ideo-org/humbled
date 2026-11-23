@@ -8,11 +8,9 @@ test.describe('Humbled Visual Challenge & Sandbox Workflow', () => {
 		await expect(page.locator('h1')).toContainText('HUMBLED');
 		await expect(page.getByText('Developer Simulation Sandbox')).toBeVisible();
 
-		// Check the 4 visual challenge buckets are rendered
-		await expect(page.getByText('Red Bucket')).toBeVisible();
-		await expect(page.getByText('Green Bucket')).toBeVisible();
-		await expect(page.getByText('Blue Bucket')).toBeVisible();
-		await expect(page.getByText('Yellow Bucket')).toBeVisible();
+		// Check the challenge grid layouts and directions are available
+		await expect(page.getByRole('tab', { name: /Honeycomb/i })).toBeVisible();
+		await expect(page.getByRole('tab', { name: /Matrix/i })).toBeVisible();
 
 		// Check D-pad buttons
 		await expect(page.getByRole('button', { name: /Direction Up/i })).toBeVisible();
@@ -22,7 +20,7 @@ test.describe('Humbled Visual Challenge & Sandbox Workflow', () => {
 		await expect(page.getByRole('button', { name: /Direction Skip/i })).toBeVisible();
 
 		// Authorize button should initially be disabled until direction is selected
-		const authorizeBtn = page.getByRole('button', { name: /Authorize Signature/i });
+		const authorizeBtn = page.getByRole('button', { name: /Authorize Cryptographic Signature/i });
 		await expect(authorizeBtn).toBeDisabled();
 	});
 
@@ -34,7 +32,7 @@ test.describe('Humbled Visual Challenge & Sandbox Workflow', () => {
 
 		// Verify success terminal status
 		await expect(page.getByText('AUTHENTICATION AUTHORIZED')).toBeVisible();
-		await expect(page.getByText(/Cryptographic signature released to terminal/i)).toBeVisible();
+		await expect(page.getByText(/Cryptographic Ed25519 signature released/i)).toBeVisible();
 	});
 
 	test('handles incorrect direction and triggers failure state', async ({ page }) => {
@@ -44,8 +42,8 @@ test.describe('Humbled Visual Challenge & Sandbox Workflow', () => {
 		await page.getByRole('button', { name: 'Auto-Fail' }).click();
 
 		// Verify failed terminal status
-		await expect(page.getByText('AUTHENTICATION FAILED')).toBeVisible();
-		await expect(page.getByText(/Microkernel refused signing authorization/i)).toBeVisible();
+		await expect(page.getByText('AUTHENTICATION REFUSED')).toBeVisible();
+		await expect(page.getByText(/secure microkernel has refused signing authorization/i)).toBeVisible();
 	});
 
 	test('handles timeout expiration gracefully', async ({ page }) => {
@@ -55,9 +53,9 @@ test.describe('Humbled Visual Challenge & Sandbox Workflow', () => {
 		await page.getByRole('button', { name: 'Fast Timeout (8s)' }).click();
 
 		// Wait for timeout to expire
-		await expect(page.getByText('SESSION EXPIRED', { exact: false })).toBeVisible({
+		await expect(page.getByText('AUTHORIZATION WINDOW EXPIRED', { exact: false })).toBeVisible({
 			timeout: 12000
 		});
-		await expect(page.getByText(/challenge window has elapsed/i)).toBeVisible();
+		await expect(page.getByText(/signing challenge window has elapsed/i)).toBeVisible();
 	});
 });
