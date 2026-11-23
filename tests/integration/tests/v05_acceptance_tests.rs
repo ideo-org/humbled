@@ -29,14 +29,14 @@ fn now_secs() -> u64 {
 
 fn solve_challenge(challenge: &ChallengeData, secret_char: char) -> &'static str {
     let s = secret_char.to_string();
-    if challenge.color_groups.red.contains(&s) {
+    if challenge.color_groups.yellow.contains(&s) {
         "U"
     } else if challenge.color_groups.green.contains(&s) {
         "D"
     } else if challenge.color_groups.blue.contains(&s) {
-        "L"
-    } else if challenge.color_groups.yellow.contains(&s) {
         "R"
+    } else if challenge.color_groups.red.contains(&s) {
+        "L"
     } else {
         "S"
     }
@@ -50,7 +50,7 @@ fn solve_challenge(challenge: &ChallengeData, secret_char: char) -> &'static str
 fn test_tc01_baseline_visual_only_regression() {
     let signer = SignerService::dabao_static();
     signer.set_throttle_min_interval(Duration::ZERO);
-    signer.set_credentials('K', default_direction_legend());
+    signer.set_credentials(DEFAULT_SECRET_CHAR, default_direction_legend());
 
     let payload = b"TC-01 baseline payload";
     let digest = hex::encode(Sha256::digest(payload));
@@ -67,7 +67,7 @@ fn test_tc01_baseline_visual_only_regression() {
         .expect("begin request");
 
     let challenge = signer.get_challenge(&begin.session_id).unwrap();
-    let expected = solve_challenge(&challenge, 'K');
+    let expected = solve_challenge(&challenge, DEFAULT_SECRET_CHAR);
 
     let sub = signer
         .submit_response(&SubmitResponsePayload::new(
@@ -115,7 +115,7 @@ fn test_tc02_valid_visual_plus_valid_totp() {
         .unwrap();
 
     let chal = signer.get_challenge(&begin.session_id).unwrap();
-    let expected = solve_challenge(&chal, 'K');
+    let expected = solve_challenge(&chal, DEFAULT_SECRET_CHAR);
 
     let now = now_secs();
     let totp = generate_totp(&raw_seed, now, DEFAULT_TOTP_DIGITS, DEFAULT_TOTP_STEP_SECS).unwrap();
@@ -156,7 +156,7 @@ fn test_tc03_valid_visual_plus_invalid_totp() {
         .unwrap();
 
     let chal = signer.get_challenge(&begin.session_id).unwrap();
-    let expected = solve_challenge(&chal, 'K');
+    let expected = solve_challenge(&chal, DEFAULT_SECRET_CHAR);
 
     let sub = signer
         .submit_response(
@@ -201,7 +201,7 @@ fn test_tc04_invalid_visual_plus_valid_totp() {
         .unwrap();
 
     let chal = signer.get_challenge(&begin.session_id).unwrap();
-    let expected = solve_challenge(&chal, 'K');
+    let expected = solve_challenge(&chal, DEFAULT_SECRET_CHAR);
     let wrong_visual = if expected == "U" { "D" } else { "U" };
 
     let now = now_secs();
@@ -286,7 +286,7 @@ fn test_tc06_missing_totp_in_visual_plus_totp_mode() {
         .unwrap();
 
     let chal = signer.get_challenge(&begin.session_id).unwrap();
-    let expected = solve_challenge(&chal, 'K');
+    let expected = solve_challenge(&chal, DEFAULT_SECRET_CHAR);
 
     // No TOTP provided
     let sub = signer
@@ -325,7 +325,7 @@ fn test_tc07_replay_current_time_step_rejected() {
         .unwrap();
 
     let chal1 = signer.get_challenge(&begin1.session_id).unwrap();
-    let exp1 = solve_challenge(&chal1, 'K');
+    let exp1 = solve_challenge(&chal1, DEFAULT_SECRET_CHAR);
 
     let now = now_secs();
     let totp = generate_totp(&raw_seed, now, DEFAULT_TOTP_DIGITS, DEFAULT_TOTP_STEP_SECS).unwrap();
@@ -355,7 +355,7 @@ fn test_tc07_replay_current_time_step_rejected() {
         .unwrap();
 
     let chal2 = signer.get_challenge(&begin2.session_id).unwrap();
-    let exp2 = solve_challenge(&chal2, 'K');
+    let exp2 = solve_challenge(&chal2, DEFAULT_SECRET_CHAR);
 
     let sub2 = signer
         .submit_response(&SubmitResponsePayload::new(begin2.session_id, 1, exp2).with_totp(totp))
@@ -393,7 +393,7 @@ fn test_tc08_previous_window_step_accepted() {
         .unwrap();
 
     let chal = signer.get_challenge(&begin.session_id).unwrap();
-    let exp = solve_challenge(&chal, 'K');
+    let exp = solve_challenge(&chal, DEFAULT_SECRET_CHAR);
 
     let now = now_secs();
     // Step T - 1
@@ -442,7 +442,7 @@ fn test_tc09_older_window_step_rejected() {
         .unwrap();
 
     let chal = signer.get_challenge(&begin.session_id).unwrap();
-    let exp = solve_challenge(&chal, 'K');
+    let exp = solve_challenge(&chal, DEFAULT_SECRET_CHAR);
 
     let now = now_secs();
     // Step T - 2 (60s ago)
@@ -491,7 +491,7 @@ fn test_tc10_future_step_rejected() {
         .unwrap();
 
     let chal = signer.get_challenge(&begin.session_id).unwrap();
-    let exp = solve_challenge(&chal, 'K');
+    let exp = solve_challenge(&chal, DEFAULT_SECRET_CHAR);
 
     let now = now_secs();
     // Future step T + 1 (+30s)
@@ -589,7 +589,7 @@ fn test_tc12_replay_state_persists_across_restart() {
             .unwrap();
 
         let chal = signer1.get_challenge(&begin.session_id).unwrap();
-        let exp = solve_challenge(&chal, 'K');
+        let exp = solve_challenge(&chal, DEFAULT_SECRET_CHAR);
 
         let sub = signer1
             .submit_response(
@@ -624,7 +624,7 @@ fn test_tc12_replay_state_persists_across_restart() {
             .unwrap();
 
         let chal2 = signer2.get_challenge(&begin2.session_id).unwrap();
-        let exp2 = solve_challenge(&chal2, 'K');
+        let exp2 = solve_challenge(&chal2, DEFAULT_SECRET_CHAR);
 
         // Attempting to reuse the same TOTP step MUST BE REJECTED by persisted state
         let sub2 = signer2
@@ -704,7 +704,7 @@ fn test_tc14_seed_rotation_lifecycle() {
         .unwrap();
 
     let chal = signer.get_challenge(&begin.session_id).unwrap();
-    let exp = solve_challenge(&chal, 'K');
+    let exp = solve_challenge(&chal, DEFAULT_SECRET_CHAR);
 
     let now = now_secs();
     let old_totp = generate_totp(&raw1, now, DEFAULT_TOTP_DIGITS, DEFAULT_TOTP_STEP_SECS).unwrap();
@@ -808,7 +808,7 @@ fn test_tc17_admin_session_authentication() {
     assert_eq!(begin.timeout_secs, 900);
 
     let chal = signer.get_challenge(&begin.session_id).unwrap();
-    let exp = solve_challenge(&chal, 'K');
+    let exp = solve_challenge(&chal, DEFAULT_SECRET_CHAR);
 
     let now = now_secs();
     let totp = generate_totp(&raw_seed, now, DEFAULT_TOTP_DIGITS, DEFAULT_TOTP_STEP_SECS).unwrap();
@@ -839,7 +839,7 @@ fn test_tc18_admin_session_cannot_sign_ssh() {
 
     let begin = signer.begin_admin_session(900).unwrap();
     let chal = signer.get_challenge(&begin.session_id).unwrap();
-    let exp = solve_challenge(&chal, 'K');
+    let exp = solve_challenge(&chal, DEFAULT_SECRET_CHAR);
 
     let sub = signer
         .submit_response(&SubmitResponsePayload::new(begin.session_id, 1, exp))

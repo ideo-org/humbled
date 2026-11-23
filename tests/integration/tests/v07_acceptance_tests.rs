@@ -16,14 +16,14 @@ use std::io::Cursor;
 
 fn solve_challenge(challenge: &ChallengeData, secret_char: char) -> &'static str {
     let s = secret_char.to_string();
-    if challenge.color_groups.red.contains(&s) {
+    if challenge.color_groups.yellow.contains(&s) {
         "U"
     } else if challenge.color_groups.green.contains(&s) {
         "D"
     } else if challenge.color_groups.blue.contains(&s) {
-        "L"
-    } else if challenge.color_groups.yellow.contains(&s) {
         "R"
+    } else if challenge.color_groups.red.contains(&s) {
+        "L"
     } else {
         "S"
     }

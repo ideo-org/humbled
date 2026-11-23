@@ -13,10 +13,10 @@
 	let { selectedDirection, canSubmit, isSubmitting, onSelect, onSubmit, onCancel }: Props = $props();
 
 	const directions: { dir: Direction; label: string; arrow: string; hotkey: string; bucket: string; color: string }[] = [
-		{ dir: 'U', label: 'Up', arrow: '↑', hotkey: 'W / ↑', bucket: 'Crimson', color: 'text-red-400' },
-		{ dir: 'D', label: 'Down', arrow: '↓', hotkey: 'S / ↓', bucket: 'Emerald', color: 'text-emerald-400' },
-		{ dir: 'L', label: 'Left', arrow: '←', hotkey: 'A / ←', bucket: 'Cobalt', color: 'text-sky-400' },
-		{ dir: 'R', label: 'Right', arrow: '→', hotkey: 'D / →', bucket: 'Champagne', color: 'text-amber-400' },
+		{ dir: 'U', label: 'Up', arrow: '↑', hotkey: 'W / ↑', bucket: 'Champagne (Yellow)', color: 'text-amber-400' },
+		{ dir: 'D', label: 'Down', arrow: '↓', hotkey: 'S / ↓', bucket: 'Emerald (Green)', color: 'text-emerald-400' },
+		{ dir: 'R', label: 'Right', arrow: '→', hotkey: 'D / →', bucket: 'Cobalt (Blue)', color: 'text-sky-400' },
+		{ dir: 'L', label: 'Left', arrow: '←', hotkey: 'A / ←', bucket: 'Crimson (Red)', color: 'text-red-400' },
 		{ dir: 'S', label: 'Skip', arrow: '⏭', hotkey: 'X', bucket: 'Bypass', color: 'text-zinc-400' }
 	];
 </script>
