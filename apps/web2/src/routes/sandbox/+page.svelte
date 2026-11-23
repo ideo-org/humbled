@@ -139,19 +139,29 @@
 			<!-- Secret Character Guide & Target Direction -->
 			<div class="space-y-1.5">
 				<span class="text-[10px] font-mono font-semibold uppercase tracking-wider text-zinc-400">
-					Simulated User Secret
+					Simulated User Secret (UTF-8)
 				</span>
-				<div class="flex items-center gap-2">
+				<div class="flex flex-wrap items-center gap-2">
 					<div class="h-8 w-8 rounded-xl bg-white/[0.06] border border-white/20 flex items-center justify-center font-mono font-bold text-white text-base shadow-sm">
 						{store.secretChar || 'K'}
 					</div>
-					<div class="text-xs font-mono">
-						<span class="text-zinc-500">Correct Target:</span>
-						<span class="font-bold text-emerald-400 ml-1">
-							{store.expectedDirection} (
-							{store.expectedDirection === 'U' ? 'Up' : store.expectedDirection === 'D' ? 'Down' : store.expectedDirection === 'L' ? 'Left' : 'Right'}
-							)
-						</span>
+					<div class="flex gap-1">
+						{#each ['K', '龙', '🚀', 'Ж', 'é'] as sampleChar}
+							<button
+								type="button"
+								onclick={() => {
+									store.initMock({
+										timeoutSecs: timeoutOption,
+										secretChar: sampleChar,
+										latencyMs: latencyOption
+									});
+								}}
+								class="px-2 py-0.5 rounded-lg text-xs font-mono font-semibold transition-colors cursor-pointer {store.secretChar === sampleChar ? 'bg-white text-black font-bold' : 'bg-white/[0.04] hover:bg-white/[0.1] text-zinc-300 border border-white/[0.08]'}"
+								title="Switch to {sampleChar} script mock"
+							>
+								{sampleChar}
+							</button>
+						{/each}
 					</div>
 				</div>
 			</div>

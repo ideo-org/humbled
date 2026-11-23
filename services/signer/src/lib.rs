@@ -1921,6 +1921,60 @@ mod tests {
     }
 
     #[test]
+    fn test_multip_password_multilingual_utf8() {
+        let signer = SignerService::dabao_static();
+        signer.set_throttle_min_interval(Duration::ZERO);
+        // Password with mixed CJK, ASCII digit, Emoji, and Latin-Extended: "龙9🚀é"
+        signer.set_password_credentials("龙9🚀é", 3, default_direction_legend());
+
+        let payload = b"multilingual utf8 password verification";
+        let digest = hex::encode(Sha256::digest(payload));
+
+        let begin = signer
+            .begin_signing_request(&BeginSigningRequestPayload::new(digest, payload.len(), 60))
+            .unwrap();
+
+        let expected_targets = ['龙', '9', '🚀'];
+
+        for (idx, &expected_target) in expected_targets.iter().enumerate() {
+            let round = (idx + 1) as u32;
+            let chal = signer.get_challenge(&begin.session_id).unwrap();
+            assert_eq!(chal.round, round);
+            assert_eq!(chal.total_rounds, 3);
+            assert!(
+                chal.grid.contains(expected_target),
+                "Grid must contain target character {}",
+                expected_target
+            );
+
+            let lock = signer.inner.lock().unwrap();
+            let exp = lock
+                .active_session
+                .as_ref()
+                .unwrap()
+                .expected_answer
+                .clone();
+            drop(lock);
+
+            let sub = signer
+                .submit_response(&SubmitResponsePayload::new(
+                    begin.session_id.clone(),
+                    round,
+                    exp,
+                ))
+                .unwrap();
+
+            if round < 3 {
+                assert_eq!(sub.status, SessionState::Challenging);
+            } else {
+                assert_eq!(sub.status, SessionState::Authorized);
+            }
+        }
+
+        assert!(signer.sign(payload).is_ok());
+    }
+
+    #[test]
     fn test_multip_fails_if_any_round_wrong() {
         let signer = SignerService::dabao_static();
         signer.set_throttle_min_interval(Duration::ZERO);

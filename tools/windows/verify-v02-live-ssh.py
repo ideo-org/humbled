@@ -112,6 +112,11 @@ def run_live_verification():
     if not uv_bin:
         uv_bin = "uv"
 
+    ssh_bin = r"C:\Windows\System32\OpenSSH\ssh.exe"
+    if not os.path.exists(ssh_bin):
+        ssh_bin = shutil.which("ssh.exe") or "ssh"
+    subprocess.run(["cmd.exe", "/c", r"del \\?\N:\hack\humbled\NUL"], capture_output=True)
+
     # 1. Start Signer
     print(f"\n[*] Starting Signer microkernel on 127.0.0.1:{SIGNER_PORT} (secret-char: {SECRET_CHAR})...")
     signer_proc = subprocess.Popen(
@@ -213,7 +218,7 @@ def run_live_verification():
         env["SSH_AUTH_SOCK"] = PIPE_NAME
 
         ssh_cmd = [
-            "ssh.exe",
+            ssh_bin,
             "-p", str(SSHD_PORT),
             "-o", "StrictHostKeyChecking=no",
             "-o", "UserKnownHostsFile=NUL",
@@ -347,7 +352,7 @@ def run_live_verification():
         solver_thread4.start()
 
         remote_ssh_cmd = [
-            "ssh.exe",
+            ssh_bin,
             "-o", "StrictHostKeyChecking=no",
             "-o", "UserKnownHostsFile=NUL",
             "-o", "BatchMode=yes",
@@ -378,6 +383,7 @@ def run_live_verification():
         kill_proc(sshd_proc)
         kill_proc(web_proc)
         kill_proc(signer_proc)
+        subprocess.run(["cmd.exe", "/c", r"del \\?\N:\hack\humbled\NUL"], capture_output=True)
 
     print("\n" + "=" * 80)
     print("                     LIVE VERIFICATION SUMMARY")

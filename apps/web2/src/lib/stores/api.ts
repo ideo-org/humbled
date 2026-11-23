@@ -161,9 +161,34 @@ export function generateMockChallenge(options?: {
 }): { challenge: ChallengeData; correctDirection: Direction; secretChar: string } {
 	const sessionId = options?.sessionId || `sess_${Math.random().toString(36).substring(2, 9)}`;
 	const timeoutSecs = options?.timeoutSecs ?? 60;
+	const secretChar = options?.secretChar || 'K';
 
-	const alphabet = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789#@!&%*?';
-	const shuffled = [...alphabet].sort(() => 0.5 - Math.random());
+	// Select matching 64-character domain palette based on target character script
+	let domain = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789#$';
+	const cp = secretChar.codePointAt(0) ?? 0;
+
+	if ((cp >= 0x4e00 && cp <= 0x9fff) || (cp >= 0x3400 && cp <= 0x4dbf)) {
+		domain = '日月星辰天地玄黄山水木火金石田土风雨雷电海川江河龙虎鸟兽鱼虫花草树竹春夏秋冬东西南北内外上下高低长短大小多女人父母兄弟福寿安康喜';
+	} else if (
+		(cp >= 0x1f300 && cp <= 0x1faff) ||
+		(cp >= 0x2600 && cp <= 0x27bf) ||
+		'🚀💎🔥⭐🎯🎨🎉🤖👀✨❤👍🙏😍😎🏆👑⚡🌟🌈🐱🐶🦊🐼🦁🐯🐸🍎🍕☕🎲🎸🎮🕹🔑🔒💡📡🛸🚁🚗🚴⛵⚓⏰⏳📦🎁🔔📣💬💭⚙🔧🛡🗡🔮🧿🪐☀🌙🌊🌲🌸'.includes(secretChar)
+	) {
+		domain = '🚀💎🔥⭐🎯🎨🎉🤖👀✨❤👍🙏😍😎🏆👑⚡🌟🌈🐱🐶🦊🐼🦁🐯🐸🍎🍕☕🎲🎸🎮🕹🔑🔒💡📡🛸🚁🚗🚴⛵⚓⏰⏳📦🎁🔔📣💬💭⚙🔧🛡🗡🔮🧿🪐☀🌙🌊🌲🌸';
+	} else if (cp >= 0x0400 && cp <= 0x04ff) {
+		domain = 'АБВГДЕЖЗИЙКЛМНОПРСТУФХЦЧШЩЪЫЬЭЮЯабвгдежзийклмнопрстуфхцчшщъыьэюя';
+	} else if ((cp >= 0x00c0 && cp <= 0x024f) || 'ÀÁÂÃÄÅÆÇÈÉÊËÌÍÎÏÐÑÒÓÔÕÖØÙÚÛÜÝÞßàáâãäåæçèéêëìíîïðñòóôõöøùúûüýþÿŒœ'.includes(secretChar)) {
+		domain = 'ÀÁÂÃÄÅÆÇÈÉÊËÌÍÎÏÐÑÒÓÔÕÖØÙÚÛÜÝÞßàáâãäåæçèéêëìíîïðñòóôõöøùúûüýþÿŒœ';
+	} else if (cp >= 0x0370 && cp <= 0x03ff) {
+		domain = 'ΑΒΓΔΕΖΗΘΙΚΛΜΝΞΟΠΡΣΤΥΦΧΨΩαβγδεζηθικλμνξοπρστυφχψωΆΈΉΊΌΎΏάέήίόύώΪΫ';
+	}
+
+	const charList = Array.from(domain);
+	// Fisher-Yates shuffle
+	for (let i = charList.length - 1; i > 0; i--) {
+		const j = Math.floor(Math.random() * (i + 1));
+		[charList[i], charList[j]] = [charList[j], charList[i]];
+	}
 
 	const directions: Direction[] = ['U', 'D', 'L', 'R'];
 	const chosenDirection: Direction =
@@ -179,10 +204,10 @@ export function generateMockChallenge(options?: {
 
 	const secretBucketName = dirToColor[chosenDirection];
 
-	const redChars = shuffled.slice(0, 4);
-	const greenChars = shuffled.slice(4, 8);
-	const blueChars = shuffled.slice(8, 12);
-	const yellowChars = shuffled.slice(12, 16);
+	const redChars = charList.slice(0, 16);
+	const greenChars = charList.slice(16, 32);
+	const blueChars = charList.slice(32, 48);
+	const yellowChars = charList.slice(48, 64);
 
 	const buckets: ColorBuckets = {
 		red: redChars,
@@ -191,7 +216,7 @@ export function generateMockChallenge(options?: {
 		yellow: yellowChars
 	};
 
-	const secretChar = options?.secretChar || buckets[secretBucketName][0];
+	// Ensure secretChar is guaranteed present in the chosen secret bucket
 	if (!buckets[secretBucketName].includes(secretChar)) {
 		buckets[secretBucketName][0] = secretChar;
 	}
