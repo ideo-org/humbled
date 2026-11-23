@@ -8,7 +8,8 @@ import type {
 	ListKeysResponse,
 	GenerateKeyResponse,
 	SetActiveKeyResponse,
-	DeleteKeyResponse
+	DeleteKeyResponse,
+	DabaoSiliconTelemetry
 } from '../types/protocol.js';
 
 const DEFAULT_API_BASE = '';
@@ -391,6 +392,49 @@ export async function deleteAdminKey(
 		return {
 			ok: false,
 			error: err instanceof Error ? err.message : 'Network error deleting key'
+		};
+	}
+}
+
+export async function fetchDabaoTelemetry(
+	apiBase = DEFAULT_API_BASE
+): Promise<ApiResponse<DabaoSiliconTelemetry>> {
+	try {
+		const res = await fetch(`${apiBase}/api/telemetry`, {
+			headers: { Accept: 'application/json' }
+		});
+		return await res.json();
+	} catch (err) {
+		return {
+			ok: false,
+			error: err instanceof Error ? err.message : 'Network error fetching telemetry'
+		};
+	}
+}
+
+export async function triggerTamperSimulation(
+	reason: string,
+	token = '',
+	apiBase = DEFAULT_API_BASE
+): Promise<ApiResponse<{ tampered: boolean; message: string }>> {
+	try {
+		const headers: Record<string, string> = {
+			'Content-Type': 'application/json',
+			Accept: 'application/json'
+		};
+		if (token) {
+			headers['Authorization'] = `Bearer ${token}`;
+		}
+		const res = await fetch(`${apiBase}/api/admin/tamper`, {
+			method: 'POST',
+			headers,
+			body: JSON.stringify({ reason, token })
+		});
+		return await res.json();
+	} catch (err) {
+		return {
+			ok: false,
+			error: err instanceof Error ? err.message : 'Network error triggering tamper simulation'
 		};
 	}
 }

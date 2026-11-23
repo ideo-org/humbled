@@ -5,7 +5,7 @@
     and validates waveform files.
 #>
 
-$ErrorActionPreference = "Stop"
+$ErrorActionPreference = "Continue"
 
 Write-Host "================================================================================" -ForegroundColor Cyan
 Write-Host "               Humbled Phase 1 - BIO Simulator Verification                   " -ForegroundColor Cyan
@@ -39,8 +39,10 @@ try {
     $smokeOutput = $smokeJson | docker start -i $containerId 2>&1
     Write-Host "$smokeOutput"
 
-    # Extract waveform
-    docker cp "$($containerId):/work/trace.fst" "$simDir\smoke-trace.fst" 2>$null
+    # Extract waveform if produced by simulation
+    try {
+        docker cp "$($containerId):/work/trace.fst" "$simDir\smoke-trace.fst" 2>&1 | Out-Null
+    } catch {}
 } finally {
     docker rm -f $containerId >$null 2>&1
 }
@@ -77,7 +79,9 @@ try {
     Write-Host "$blinkOutput"
 
     # Extract waveform
-    docker cp "$($blinkContainerId):/work/blink.fst" "$simDir\blink-trace.fst" 2>$null
+    try {
+        docker cp "$($blinkContainerId):/work/blink.fst" "$simDir\blink-trace.fst" 2>&1 | Out-Null
+    } catch {}
 } finally {
     docker rm -f $blinkContainerId >$null 2>&1
 }

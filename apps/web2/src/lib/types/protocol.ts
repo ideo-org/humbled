@@ -118,3 +118,16 @@ export interface DeleteKeyResponse {
 	success: boolean;
 	message: string;
 }
+
+export interface DabaoSiliconTelemetry {
+	hardware_enclave_active: boolean;
+	silicon_target: string;
+	trng_health_status: string;
+	trng_reseed_count: number;
+	trng_bytes_drawn: number;
+	dpa_chaff_passes: number;
+	owc_monotonic_counter: number;
+	tamper_mesh_status: string;
+	tamper_event_count: number;
+	active_rram_slots: number;
+}

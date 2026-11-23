@@ -38,6 +38,8 @@ pub enum Opcode {
     GenerateKey = 15,
     SetActiveKey = 16,
     DeleteKey = 17,
+    GetDabaoTelemetry = 18,
+    TriggerTamper = 19,
 }
 
 impl TryFrom<u8> for Opcode {
@@ -63,6 +65,8 @@ impl TryFrom<u8> for Opcode {
             15 => Ok(Opcode::GenerateKey),
             16 => Ok(Opcode::SetActiveKey),
             17 => Ok(Opcode::DeleteKey),
+            18 => Ok(Opcode::GetDabaoTelemetry),
+            19 => Ok(Opcode::TriggerTamper),
             other => Err(ProtocolError::UnsupportedOpcode(other)),
         }
     }
@@ -690,6 +694,33 @@ pub struct DeleteKeyPayload {
 #[derive(serde::Serialize, serde::Deserialize, Debug, Clone, PartialEq, Eq)]
 pub struct DeleteKeyResponse {
     pub success: bool,
+    pub message: String,
+}
+
+#[derive(serde::Serialize, serde::Deserialize, Debug, Clone, PartialEq, Eq)]
+pub struct DabaoSiliconTelemetry {
+    pub hardware_enclave_active: bool,
+    pub silicon_target: String,
+    pub trng_health_status: String,
+    pub trng_reseed_count: u64,
+    pub trng_bytes_drawn: u64,
+    pub dpa_chaff_passes: u64,
+    pub owc_monotonic_counter: u64,
+    pub tamper_mesh_status: String,
+    pub tamper_event_count: u64,
+    pub active_rram_slots: usize,
+}
+
+#[derive(serde::Serialize, serde::Deserialize, Debug, Clone, PartialEq, Eq)]
+pub struct TriggerTamperPayload {
+    pub reason: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub token: Option<String>,
+}
+
+#[derive(serde::Serialize, serde::Deserialize, Debug, Clone, PartialEq, Eq)]
+pub struct TriggerTamperResponse {
+    pub tampered: bool,
     pub message: String,
 }
 

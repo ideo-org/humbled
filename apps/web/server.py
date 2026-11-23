@@ -66,6 +66,8 @@ OP_LIST_KEYS = 14
 OP_GENERATE_KEY = 15
 OP_SET_ACTIVE_KEY = 16
 OP_DELETE_KEY = 17
+OP_GET_DABAO_TELEMETRY = 18
+OP_TRIGGER_TAMPER = 19
 
 
 def decode_base32_seed(b32_str: str) -> bytes:
@@ -320,6 +322,14 @@ class HumbledWebHandler(BaseHTTPRequestHandler):
             })
             return
 
+        elif path == "/api/telemetry" or path == "/api/admin/telemetry":
+            res = call_signer(self.signer_addr, OP_GET_DABAO_TELEMETRY, {})
+            if res.get("ok"):
+                self._send_json(200, res)
+            else:
+                self._send_json(500, res)
+            return
+
         # 2. Static Assets Serving
         if path == "/" or path == "/index.html":
             self._serve_file(os.path.join(self.static_dir, "index.html"), "text/html; charset=utf-8")
@@ -485,6 +495,23 @@ class HumbledWebHandler(BaseHTTPRequestHandler):
             if token:
                 payload["token"] = token
             res = call_signer(self.signer_addr, OP_DELETE_KEY, payload)
+            if res.get("ok"):
+                self._send_json(200, res)
+            else:
+                self._send_json(400, res)
+            return
+
+        elif path == "/api/admin/tamper":
+            token = body.get("token", "")
+            if not token:
+                auth_hdr = self.headers.get("Authorization", "")
+                if auth_hdr.startswith("Bearer "):
+                    token = auth_hdr[7:].strip()
+            reason = str(body.get("reason", "Simulated active mesh breach & voltage glitch")).strip()
+            payload = {"reason": reason}
+            if token:
+                payload["token"] = token
+            res = call_signer(self.signer_addr, OP_TRIGGER_TAMPER, payload)
             if res.get("ok"):
                 self._send_json(200, res)
             else:

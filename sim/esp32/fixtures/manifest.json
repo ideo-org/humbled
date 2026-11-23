@@ -2,14 +2,14 @@
   "version": "0.3.0",
   "client": "web2",
   "budget_bytes": 1572864,
-  "total_bytes": 263864,
-  "utilization_pct": 16.78,
+  "total_bytes": 270416,
+  "utilization_pct": 17.19,
   "file_count": 19,
   "files": [
     {
-      "path": "/_app/immutable/assets/0.DwegdTOQ.css",
-      "size_bytes": 73240,
-      "sha256": "b9de9f32780ba8581acf4ab77cd2db68c678e97428a39d719e7ee36621d4f1a8",
+      "path": "/_app/immutable/assets/0.D2jBjWX8.css",
+      "size_bytes": 73661,
+      "sha256": "79fc4e17ca76fcb9e3d77e98f829017212a6791fa04ef8ce545b00b264149b2f",
       "mime_type": "text/css"
     },
     {
@@ -22,6 +22,12 @@
       "path": "/_app/immutable/chunks/Bz_y3xBs.js",
       "size_bytes": 40851,
       "sha256": "3bd55646f9f009e69e5404eda991ce429b72b7c10643c8cc5f6f8918b95511c1",
+      "mime_type": "application/javascript"
+    },
+    {
+      "path": "/_app/immutable/chunks/C14a3HVb.js",
+      "size_bytes": 44700,
+      "sha256": "1363399e2dd27c050107a92ebd518d6a288711e10b67a2a356d6421552dc15c6",
       "mime_type": "application/javascript"
     },
     {
@@ -43,12 +49,6 @@
       "mime_type": "application/javascript"
     },
     {
-      "path": "/_app/immutable/chunks/CtY2SmI1.js",
-      "size_bytes": 44105,
-      "sha256": "50735e123f33d95e9ad1226ce9c6682f2e78d20c9974a041e243dc2c7020971d",
-      "mime_type": "application/javascript"
-    },
-    {
       "path": "/_app/immutable/chunks/D0PudOXX.js",
       "size_bytes": 4565,
       "sha256": "a8d9865dfc4a5eba9a80bd586f5c7c13d129adfa528e472d3db37d36e71c8d6c",
@@ -61,9 +61,9 @@
       "mime_type": "application/javascript"
     },
     {
-      "path": "/_app/immutable/entry/app.CV3gaqS7.js",
+      "path": "/_app/immutable/entry/app.BgYSNDxq.js",
       "size_bytes": 1302,
-      "sha256": "7503ad586206de371829b3c6fe640a444cdfcbb18f896f0be651cfe06652d88a",
+      "sha256": "e2517fcd3f580fda1d2cb358318659fea536b377acf0872faf00417a2753020b",
       "mime_type": "application/javascript"
     },
     {
@@ -79,7 +79,7 @@
       "mime_type": "application/javascript"
     },
     {
-      "path": "/_app/immutable/nodes/0.C68IannI.js",
+      "path": "/_app/immutable/nodes/0.DMuOF2Xg.js",
       "size_bytes": 5742,
       "sha256": "01d6d425161570ec1a72d3f8004b9d29698a7f2b11a72940aa25dfddde3d2cd6",
       "mime_type": "application/javascript"
@@ -91,27 +91,27 @@
       "mime_type": "application/javascript"
     },
     {
-      "path": "/_app/immutable/nodes/2.CHMv8gZ6.js",
-      "size_bytes": 27000,
-      "sha256": "68b71964c71bd19ccfb375f27ea74445cc884ded259809784d5c7e36ebe2bb7d",
+      "path": "/_app/immutable/nodes/2.Bf9Q5CV1.js",
+      "size_bytes": 32536,
+      "sha256": "cd026887fe2c29daf6770fa7a60a0e87048d9e8239095b98e65f5a087b45a0d3",
       "mime_type": "application/javascript"
     },
     {
-      "path": "/_app/immutable/nodes/3.D04f-Fvb.js",
+      "path": "/_app/immutable/nodes/3.EoBOyy3j.js",
       "size_bytes": 6019,
-      "sha256": "47d67bf750857cf3c182c1b6009f99784c97a95756ea224b8a2498e607113116",
+      "sha256": "96bc76ab2011f7a16c305799b24a7e5e057043ecd4c609235572824b81be34dd",
       "mime_type": "application/javascript"
     },
     {
       "path": "/_app/version.json",
       "size_bytes": 27,
-      "sha256": "963daf5cbf6a1fd132f299a2ff8f8d420f94662f8f63449df4d0741fb7dda2e1",
+      "sha256": "bcefd87f07129e148f6cc9e0d88b5d8e014c14e71b398a60779cd0fd869eb949",
       "mime_type": "application/json"
     },
     {
       "path": "/index.html",
       "size_bytes": 1437,
-      "sha256": "d2b7cf66e11dadcda2741c398adbf86c52c0ec35583f823377b0a5e8676fa905",
+      "sha256": "c2a4680c8fa7d8e209797f6823d3b6abd242635ec0265c0a381aa33de109a1eb",
       "mime_type": "text/html; charset=utf-8"
     },
     {

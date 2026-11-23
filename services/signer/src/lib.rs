@@ -10,8 +10,6 @@
 //! - In v0.2, signatures require prior single-use backend visual challenge authorization.
 
 use ed25519_dalek::{Signer, SigningKey, VerifyingKey};
-use rand::rngs::OsRng;
-use rand::Rng;
 use sha2::{Digest, Sha256};
 use std::collections::HashMap;
 use std::path::Path;
@@ -23,6 +21,9 @@ use humbled_protocol::*;
 
 pub mod authorization;
 pub use authorization::*;
+
+pub mod dabao_enclave;
+pub use dabao_enclave::*;
 
 pub const SIGNER_NAME: &str = "humbled-signer";
 pub const SIGNER_VERSION: &str = "0.5.0";
@@ -63,6 +64,8 @@ pub enum SignerError {
     CannotDeleteHardcodedKey,
     #[error("Key not found with fingerprint: {0}")]
     KeyNotFound(String),
+    #[error("Hardware tamper detected: enclave locked and private keys zeroized ({0})")]
+    HardwareTamperDetected(String),
     #[error("Internal signer error: {0}")]
     Internal(String),
 }
@@ -125,6 +128,7 @@ struct SignerInner {
     replay_state: ReplayState,
     throttle: BackendThrottle,
     admin_manager: AdminSessionManager,
+    enclave: DabaoEnclave,
 }
 
 #[derive(Clone)]
@@ -193,6 +197,7 @@ impl SignerService {
                 replay_state: ReplayState::memory_only(),
                 throttle: BackendThrottle::default(),
                 admin_manager: AdminSessionManager::new(),
+                enclave: DabaoEnclave::new(),
             })),
         }
     }
@@ -224,6 +229,7 @@ impl SignerService {
                 replay_state: ReplayState::memory_only(),
                 throttle: BackendThrottle::default(),
                 admin_manager: AdminSessionManager::new(),
+                enclave: DabaoEnclave::new(),
             })),
         }
     }
@@ -359,15 +365,22 @@ impl SignerService {
     /// Generates a fresh ephemeral Ed25519 identity inside the service.
     /// The private key is retained in memory and never exported.
     pub fn generate_identity(&self, comment: &str) -> Result<PublicKeyInfo, SignerError> {
-        let mut csprng = OsRng;
-        let signing_key = SigningKey::generate(&mut csprng);
-        let managed = Self::create_managed_key(signing_key, comment, false);
-        let pubkey_info = managed.pubkey_info.clone();
-
         let mut lock = self
             .inner
             .lock()
             .map_err(|e| SignerError::Internal(e.to_string()))?;
+
+        if lock.enclave.tamper.is_tampered() {
+            return Err(SignerError::HardwareTamperDetected(
+                "hardware tamper active: key generation forbidden".to_string(),
+            ));
+        }
+
+        lock.enclave.rram.execute_dpa_chaff_pass(&lock.enclave.trng);
+        let signing_key = SigningKey::generate(&mut lock.enclave.trng);
+        let managed = Self::create_managed_key(signing_key, comment, false);
+        let pubkey_info = managed.pubkey_info.clone();
+
         lock.keys.push(managed);
         lock.active_key_index = lock.keys.len() - 1;
 
@@ -445,15 +458,21 @@ impl SignerService {
 
     /// Generates a new Ed25519 identity on-chip with a specified comment/label.
     pub fn generate_key(&self, comment: &str) -> Result<GenerateKeyResponse, SignerError> {
-        let mut csprng = OsRng;
-        let signing_key = SigningKey::generate(&mut csprng);
-        let managed = Self::create_managed_key(signing_key, comment, false);
-        let entry = managed.to_key_entry(false);
-
         let mut lock = self
             .inner
             .lock()
             .map_err(|e| SignerError::Internal(e.to_string()))?;
+
+        if lock.enclave.tamper.is_tampered() {
+            return Err(SignerError::HardwareTamperDetected(
+                "hardware tamper active: key generation forbidden".to_string(),
+            ));
+        }
+
+        lock.enclave.rram.execute_dpa_chaff_pass(&lock.enclave.trng);
+        let signing_key = SigningKey::generate(&mut lock.enclave.trng);
+        let managed = Self::create_managed_key(signing_key, comment, false);
+        let entry = managed.to_key_entry(false);
 
         lock.keys.push(managed);
 
@@ -549,6 +568,12 @@ impl SignerService {
 
         let now = current_timestamp_secs();
 
+        if lock.enclave.tamper.is_tampered() {
+            return Err(SignerError::HardwareTamperDetected(
+                "hardware tamper active: signing request rejected".to_string(),
+            ));
+        }
+
         // Enforce single active pending request rule
         if let Some(ref session) = lock.active_session {
             let is_terminal = matches!(
@@ -567,8 +592,8 @@ impl SignerService {
             }
         }
 
-        let session_num = OsRng.gen::<u32>();
-        let challenge_num = OsRng.gen::<u32>();
+        let session_num = lock.enclave.trng.next_u32_hardware();
+        let challenge_num = lock.enclave.trng.next_u32_hardware();
         let session_id = format!("sess-{session_num:08x}");
         let challenge_id = format!("chal-{challenge_num:08x}");
 
@@ -596,7 +621,8 @@ impl SignerService {
         let total_rounds = if lock.min_rounds == lock.max_rounds {
             lock.min_rounds
         } else {
-            OsRng.gen_range(lock.min_rounds..=lock.max_rounds)
+            let diff = lock.max_rounds - lock.min_rounds + 1;
+            lock.min_rounds + (lock.enclave.trng.next_u32_hardware() % diff)
         };
         let legend = lock.direction_legend.clone();
 
@@ -611,7 +637,7 @@ impl SignerService {
             1,
             total_rounds,
             &legend,
-            &mut OsRng,
+            &mut lock.enclave.trng,
         );
 
         let session = ActiveSession {
@@ -656,6 +682,12 @@ impl SignerService {
 
         let now = current_timestamp_secs();
 
+        if lock.enclave.tamper.is_tampered() {
+            return Err(SignerError::HardwareTamperDetected(
+                "hardware tamper active: admin session rejected".to_string(),
+            ));
+        }
+
         // Enforce max 1 pending session across clients and purposes (FR-12)
         if let Some(ref sess) = lock.active_session {
             if now < sess.expires_at
@@ -667,8 +699,8 @@ impl SignerService {
             }
         }
 
-        let session_num = OsRng.gen::<u32>();
-        let challenge_num = OsRng.gen::<u32>();
+        let session_num = lock.enclave.trng.next_u32_hardware();
+        let challenge_num = lock.enclave.trng.next_u32_hardware();
         let session_id = format!("sess-adm-{session_num:08x}");
         let challenge_id = format!("chal-{challenge_num:08x}");
 
@@ -685,7 +717,8 @@ impl SignerService {
         let total_rounds = if lock.min_rounds == lock.max_rounds {
             lock.min_rounds
         } else {
-            OsRng.gen_range(lock.min_rounds..=lock.max_rounds)
+            let diff = lock.max_rounds - lock.min_rounds + 1;
+            lock.min_rounds + (lock.enclave.trng.next_u32_hardware() % diff)
         };
         let legend = lock.direction_legend.clone();
 
@@ -700,7 +733,7 @@ impl SignerService {
             1,
             total_rounds,
             &legend,
-            &mut OsRng,
+            &mut lock.enclave.trng,
         );
 
         let session = ActiveSession {
@@ -904,25 +937,28 @@ impl SignerService {
                 // Advance to next round!
                 let next_round = current_round + 1;
                 let next_target = get_cyclic_target_char(&lock.password, next_round);
-                let next_chal_num = OsRng.gen::<u32>();
+                let next_chal_num = lock.enclave.trng.next_u32_hardware();
                 let next_chal_id = format!("chal-{next_chal_num:08x}");
 
-                let session = lock.active_session.as_mut().unwrap();
-                let remaining_timeout = session.expires_at.saturating_sub(now);
+                let (remaining_timeout, payload_digest) = {
+                    let s = lock.active_session.as_ref().unwrap();
+                    (s.expires_at.saturating_sub(now), s.payload_digest.clone())
+                };
 
                 let (next_data, next_answer) = generate_multip_challenge(
                     &sess_id,
                     &next_chal_id,
-                    &session.payload_digest,
+                    &payload_digest,
                     &fingerprint,
                     remaining_timeout,
                     next_target,
                     next_round,
                     total_rounds,
                     &legend,
-                    &mut OsRng,
+                    &mut lock.enclave.trng,
                 );
 
+                let session = lock.active_session.as_mut().unwrap();
                 session.current_round = next_round;
                 session.challenge_id = next_chal_id;
                 session.expected_answer = next_answer;
@@ -1115,6 +1151,12 @@ impl SignerService {
             .lock()
             .map_err(|e| SignerError::Internal(e.to_string()))?;
 
+        if lock.enclave.tamper.is_tampered() {
+            return Err(SignerError::HardwareTamperDetected(
+                "hardware tamper active: signing rejected and keys zeroized".to_string(),
+            ));
+        }
+
         if lock.keys.is_empty() {
             return Err(SignerError::NoIdentity);
         }
@@ -1153,6 +1195,11 @@ impl SignerService {
                 _ => return Err(SignerError::AuthorizationRequired),
             }
         }
+
+        // Execute Dabao silicon DPA power side-channel mitigation
+        lock.enclave.rram.execute_dpa_chaff_pass(&lock.enclave.trng);
+        // Burn step in Dabao hardware monotonic one-way counter
+        lock.enclave.owc.inc();
 
         let key = if let Some(fp) = key_fingerprint {
             lock.keys
@@ -1443,6 +1490,57 @@ impl SignerService {
                     ),
                 }
             }
+            Opcode::GetDabaoTelemetry => {
+                let telem = self.dabao_telemetry();
+                let payload = serde_json::to_vec(&telem).unwrap_or_default();
+                Response::ok(request.req_id, payload)
+                    .unwrap_or_else(|e| Response::error(request.req_id, &e.to_string()))
+            }
+            Opcode::TriggerTamper => {
+                let req_payload: Result<TriggerTamperPayload, _> =
+                    serde_json::from_slice(&request.payload);
+                let reason = req_payload
+                    .map(|r| r.reason)
+                    .unwrap_or_else(|_| "manual tamper simulation".to_string());
+                self.trigger_hardware_tamper(&reason);
+                let resp = TriggerTamperResponse {
+                    tampered: true,
+                    message: format!(
+                        "Hardware tamper simulated: {reason}. Enclave zeroized and locked down."
+                    ),
+                };
+                let payload = serde_json::to_vec(&resp).unwrap_or_default();
+                Response::ok(request.req_id, payload)
+                    .unwrap_or_else(|e| Response::error(request.req_id, &e.to_string()))
+            }
+        }
+    }
+
+    /// Retrieves live Dabao hardware telemetry snapshot.
+    pub fn dabao_telemetry(&self) -> DabaoSiliconTelemetry {
+        if let Ok(lock) = self.inner.lock() {
+            lock.enclave.telemetry()
+        } else {
+            DabaoEnclave::new().telemetry()
+        }
+    }
+
+    /// Simulates hardware tamper (active mesh breach, glitch attack) triggering instant zeroization.
+    pub fn trigger_hardware_tamper(&self, reason: &str) {
+        if let Ok(mut lock) = self.inner.lock() {
+            lock.enclave.tamper.trigger_tamper(reason);
+            // Zeroize private key material and active sessions
+            lock.keys.clear();
+            lock.active_session = None;
+        }
+    }
+
+    /// Checks if the Dabao hardware enclave is currently in a tampered lockdown state.
+    pub fn is_hardware_tampered(&self) -> bool {
+        if let Ok(lock) = self.inner.lock() {
+            lock.enclave.tamper.is_tampered()
+        } else {
+            true
         }
     }
 }
@@ -2112,5 +2210,74 @@ mod tests {
         // Now attempt to sign SSH with an admin session -> MUST FAIL WITH SessionPurposeMismatch (FR-03)
         let err = signer.sign(b"forbidden ssh request").unwrap_err();
         assert_eq!(err, SignerError::SessionPurposeMismatch);
+    }
+
+    #[test]
+    fn test_dabao_telemetry_reporting() {
+        let signer = SignerService::dabao_static();
+        let telem = signer.dabao_telemetry();
+        assert!(telem.hardware_enclave_active);
+        assert!(telem.trng_health_status.contains("HEALTHY"));
+        assert!(telem.active_rram_slots > 0);
+        assert_eq!(telem.tamper_event_count, 0);
+        assert!(!signer.is_hardware_tampered());
+    }
+
+    #[test]
+    fn test_dabao_tamper_zeroization_lockdown() {
+        let signer = SignerService::dabao_static();
+        signer.set_require_authorization(false);
+
+        // Before tamper: signing works
+        assert!(signer.sign(b"pre-tamper-payload").is_ok());
+
+        // Simulate active mesh fault injection / tamper
+        signer.trigger_hardware_tamper("Simulated clock glitch & active mesh breach");
+
+        // Verify enclave is now tampered
+        assert!(signer.is_hardware_tampered());
+        let telem = signer.dabao_telemetry();
+        assert_eq!(telem.tamper_event_count, 1);
+        assert!(telem.tamper_mesh_status.contains("BREACHED"));
+
+        // All subsequent sign attempts fail-closed
+        let err = signer.sign(b"post-tamper-payload").unwrap_err();
+        assert!(matches!(err, SignerError::HardwareTamperDetected(_)));
+
+        // Generating new keys is also blocked
+        let gen_err = signer.generate_key("should-fail").unwrap_err();
+        assert!(matches!(gen_err, SignerError::HardwareTamperDetected(_)));
+    }
+
+    #[test]
+    fn test_dabao_wire_dispatch_telemetry_and_tamper() {
+        let signer = SignerService::dabao_static();
+
+        // 1. Dispatch GetDabaoTelemetry
+        let req_telem = Request::new(Opcode::GetDabaoTelemetry, 101, Vec::new()).unwrap();
+        let resp_telem = signer.dispatch(&req_telem);
+        assert_eq!(resp_telem.status, StatusCode::Ok);
+        let telem: DabaoSiliconTelemetry = serde_json::from_slice(&resp_telem.payload).unwrap();
+        assert!(telem.hardware_enclave_active);
+
+        // 2. Dispatch TriggerTamper
+        let tamper_req = TriggerTamperPayload {
+            reason: "Voltage glitch test".to_string(),
+            token: None,
+        };
+        let req_tamper = Request::new(
+            Opcode::TriggerTamper,
+            102,
+            serde_json::to_vec(&tamper_req).unwrap(),
+        )
+        .unwrap();
+        let resp_tamper = signer.dispatch(&req_tamper);
+        assert_eq!(resp_tamper.status, StatusCode::Ok);
+        let tamper_resp: TriggerTamperResponse =
+            serde_json::from_slice(&resp_tamper.payload).unwrap();
+        assert!(tamper_resp.tampered);
+
+        // Verify enclave state is now tampered
+        assert!(signer.is_hardware_tampered());
     }
 }
