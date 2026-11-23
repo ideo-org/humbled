@@ -10,18 +10,15 @@ test.describe('Humbled System Dashboard Workflow', () => {
 
 		// Check System Status card
 		await expect(page.getByText('Humbled Hardware-Enforced SSH Signer')).toBeVisible();
-		await expect(page.getByText('SHA256 KEY FINGERPRINT')).toBeVisible();
-		await expect(page.getByText('OPENSSH PUBLIC KEY (AUTHORIZED_KEYS)')).toBeVisible();
-
-		// Check quick copy button
-		const copyAuthBtn = page.getByRole('button', { name: /Copy authorized_keys line/i });
-		await expect(copyAuthBtn).toBeVisible();
+		await expect(page.getByText('Hardware Enclave Status')).toBeVisible();
+		await expect(page.getByText('Inspect Live Session')).toBeVisible();
+		await expect(page.getByText('Developer Simulation')).toBeVisible();
 	});
 
 	test('navigates to sandbox from dashboard CTA button', async ({ page }) => {
 		await page.goto('/');
 
-		const sandboxLink = page.getByRole('button', { name: /Launch Simulation Sandbox/i });
+		const sandboxLink = page.getByRole('button', { name: /Launch Developer Sandbox/i });
 		await expect(sandboxLink).toBeVisible();
 		await sandboxLink.click();
 
@@ -32,14 +29,14 @@ test.describe('Humbled System Dashboard Workflow', () => {
 	test('joins active session via dashboard input form', async ({ page }) => {
 		await page.goto('/');
 
-		const sessionInput = page.getByPlaceholder('e.g. sess_abc123');
+		const sessionInput = page.getByPlaceholder('sess_...');
 		await expect(sessionInput).toBeVisible();
 
 		// Fill in session id
 		await sessionInput.fill('sess_playwright_test');
 
-		// Click Open Authorization Challenge
-		await page.getByRole('button', { name: /Open Authorization Challenge/i }).click();
+		// Click Open button
+		await page.getByRole('button', { name: 'Open →' }).click();
 
 		// Should navigate to /?session=sess_playwright_test
 		await expect(page).toHaveURL(/\?session=sess_playwright_test/);
