@@ -21,7 +21,7 @@ if (-not (Test-Path $signerBin) -or -not (Test-Path $bridgeBin)) {
 
 $port = 44555
 Write-Host "[TEST-XOUS] Starting hosted Humbled signer service on 127.0.0.1:$port..." -ForegroundColor Yellow
-$signerProc = Start-Process -FilePath $signerBin -ArgumentList "--listen", "127.0.0.1:$port", "--comment", "xous-test@humbled" -PassThru
+$signerProc = Start-Process -FilePath $signerBin -ArgumentList "--listen", "127.0.0.1:$port", "--comment", "xous-test@humbled", "--unprotected-v01-bypass" -PassThru
 Start-Sleep -Milliseconds 800
 
 try {

@@ -2,6 +2,7 @@
 	import type { SignerInfo } from '../types/protocol.js';
 	import { startAdminSession } from '../stores/api.js';
 	import SSHKeyManager from './SSHKeyManager.svelte';
+	import DabaoTelemetryCard from './DabaoTelemetryCard.svelte';
 
 	interface Props {
 		signerInfo: SignerInfo | null;
@@ -140,6 +141,9 @@
 			</div>
 		{/if}
 	</div>
+
+	<!-- Dabao Silicon Hardware Security Telemetry Card -->
+	<DabaoTelemetryCard onStatusChanged={onRefreshInfo} />
 
 	<!-- Direct Session Jump & Simulation Sandbox Row -->
 	<div class="grid grid-cols-1 sm:grid-cols-2 gap-4">
