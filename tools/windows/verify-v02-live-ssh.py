@@ -64,10 +64,10 @@ def find_correct_direction(challenge_data, secret_char):
     """Finds which color bucket contains secret_char, and returns the direction for that color."""
     color_groups = challenge_data.get("color_groups", {})
     legend = {
-        "red": "U",
+        "yellow": "U",
         "green": "D",
-        "blue": "L",
-        "yellow": "R",
+        "blue": "R",
+        "red": "L",
         "skip": "S",
     }
 

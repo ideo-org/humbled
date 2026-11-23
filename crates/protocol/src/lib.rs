@@ -855,7 +855,7 @@ impl HumbledConfigFile {
     }
 }
 
-pub const DEFAULT_SECRET_CHAR: char = 'K';
+pub const DEFAULT_SECRET_CHAR: char = '1';
 
 /// 64-character standard alphanumeric domain (ASCII letters + digits + #$)
 pub const DOMAIN_ALPHANUMERIC: &str =
@@ -1080,10 +1080,10 @@ pub fn default_color_hex_map() -> std::collections::HashMap<String, String> {
 
 pub fn default_direction_legend() -> std::collections::HashMap<String, String> {
     let mut map = std::collections::HashMap::new();
-    map.insert("red".to_string(), "U".to_string());
+    map.insert("yellow".to_string(), "U".to_string());
     map.insert("green".to_string(), "D".to_string());
-    map.insert("blue".to_string(), "L".to_string());
-    map.insert("yellow".to_string(), "R".to_string());
+    map.insert("blue".to_string(), "R".to_string());
+    map.insert("red".to_string(), "L".to_string());
     map.insert("skip".to_string(), "S".to_string());
     map
 }

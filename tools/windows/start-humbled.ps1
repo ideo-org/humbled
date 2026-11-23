@@ -15,7 +15,7 @@ param(
     [string]$PipeName = "\\.\pipe\humbled-ssh-agent",
     [int]$SignerPort = 44555,
     [int]$WebPort = 44556,
-    [string]$SecretChar = "K",
+    [string]$SecretChar = "1",
     [string]$Client = "web2",
     [switch]$Bypass
 )

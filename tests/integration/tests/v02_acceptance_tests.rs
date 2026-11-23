@@ -55,6 +55,21 @@ fn spawn_live_test_signer(
     (handle, running, actual_addr)
 }
 
+fn solve_v02_challenge(challenge: &ChallengeData, secret_char: char) -> &'static str {
+    let s = secret_char.to_string();
+    if challenge.color_groups.yellow.contains(&s) {
+        "U"
+    } else if challenge.color_groups.green.contains(&s) {
+        "D"
+    } else if challenge.color_groups.blue.contains(&s) {
+        "R"
+    } else if challenge.color_groups.red.contains(&s) {
+        "L"
+    } else {
+        "S"
+    }
+}
+
 // ---------------------------------------------------------------------------
 // Test 1: Existing Signer Regression
 // Expected: Valid signatures still verify correctly
@@ -112,19 +127,7 @@ fn test_acc_02_correct_challenge_response_yields_one_signature() {
     assert_eq!(status_before.state, SessionState::Challenging);
 
     // Submitting expected answer
-    // In our test, default secret is 'K' and legend maps Red->U, Green->D, Blue->L, Yellow->R
-    // Find K's color in the challenge:
-    let expected = if challenge.color_groups.red.contains(&"K".to_string()) {
-        "U"
-    } else if challenge.color_groups.green.contains(&"K".to_string()) {
-        "D"
-    } else if challenge.color_groups.blue.contains(&"K".to_string()) {
-        "L"
-    } else if challenge.color_groups.yellow.contains(&"K".to_string()) {
-        "R"
-    } else {
-        "S"
-    };
+    let expected = solve_v02_challenge(&challenge, DEFAULT_SECRET_CHAR);
 
     let sub_res = signer
         .submit_response(&SubmitResponsePayload::new(
@@ -171,13 +174,7 @@ fn test_acc_03_incorrect_response_fails_and_produces_no_signature() {
         .expect("Get challenge");
 
     // Compute wrong answer
-    let expected = if challenge.color_groups.red.contains(&"K".to_string()) {
-        "U"
-    } else if challenge.color_groups.green.contains(&"K".to_string()) {
-        "D"
-    } else {
-        "L"
-    };
+    let expected = solve_v02_challenge(&challenge, DEFAULT_SECRET_CHAR);
     let wrong = if expected == "U" { "D" } else { "U" };
 
     let sub_res = signer
@@ -332,17 +329,7 @@ fn test_acc_09_replayed_completed_session_fails() {
         .expect("Begin request");
 
     let challenge = signer.get_challenge(&begin.session_id).expect("Challenge");
-    let expected = if challenge.color_groups.red.contains(&"K".to_string()) {
-        "U"
-    } else if challenge.color_groups.green.contains(&"K".to_string()) {
-        "D"
-    } else if challenge.color_groups.blue.contains(&"K".to_string()) {
-        "L"
-    } else if challenge.color_groups.yellow.contains(&"K".to_string()) {
-        "R"
-    } else {
-        "S"
-    };
+    let expected = solve_v02_challenge(&challenge, DEFAULT_SECRET_CHAR);
 
     signer
         .submit_response(&SubmitResponsePayload::new(
@@ -384,15 +371,7 @@ fn test_acc_10_duplicate_final_submission_at_most_one_signing() {
         .expect("Begin request");
 
     let challenge = signer.get_challenge(&begin.session_id).expect("Challenge");
-    let expected = if challenge.color_groups.red.contains(&"K".to_string()) {
-        "U"
-    } else if challenge.color_groups.green.contains(&"K".to_string()) {
-        "D"
-    } else if challenge.color_groups.blue.contains(&"K".to_string()) {
-        "L"
-    } else {
-        "R"
-    };
+    let expected = solve_v02_challenge(&challenge, DEFAULT_SECRET_CHAR);
 
     // First submission
     let res1 = signer
@@ -484,15 +463,7 @@ fn test_acc_12_payload_changed_after_challenge_creation_rejected() {
         .expect("Begin request");
 
     let challenge = signer.get_challenge(&begin.session_id).expect("Challenge");
-    let expected = if challenge.color_groups.red.contains(&"K".to_string()) {
-        "U"
-    } else if challenge.color_groups.green.contains(&"K".to_string()) {
-        "D"
-    } else if challenge.color_groups.blue.contains(&"K".to_string()) {
-        "L"
-    } else {
-        "R"
-    };
+    let expected = solve_v02_challenge(&challenge, DEFAULT_SECRET_CHAR);
 
     signer
         .submit_response(&SubmitResponsePayload::new(

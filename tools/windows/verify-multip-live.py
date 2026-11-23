@@ -62,10 +62,10 @@ def wait_for_port(port, timeout=12.0):
 def find_direction_for_char(challenge_data, target_char):
     color_groups = challenge_data.get("color_groups") or challenge_data.get("buckets", {})
     legend = {
-        "red": "U",
+        "yellow": "U",
         "green": "D",
-        "blue": "L",
-        "yellow": "R",
+        "blue": "R",
+        "red": "L",
         "skip": "S",
     }
     for color, chars in color_groups.items():

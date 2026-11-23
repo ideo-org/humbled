@@ -18,10 +18,10 @@
 	const allItems = $derived.by(() => {
 		const items: { char: string; color: keyof ColorBuckets; direction: Direction; label: string }[] = [];
 		const mapping: { key: keyof ColorBuckets; dir: Direction; label: string }[] = [
-			{ key: 'red', dir: 'U', label: 'Up' },
+			{ key: 'yellow', dir: 'U', label: 'Up' },
 			{ key: 'green', dir: 'D', label: 'Down' },
-			{ key: 'blue', dir: 'L', label: 'Left' },
-			{ key: 'yellow', dir: 'R', label: 'Right' }
+			{ key: 'blue', dir: 'R', label: 'Right' },
+			{ key: 'red', dir: 'L', label: 'Left' }
 		];
 
 		for (const m of mapping) {
@@ -61,8 +61,8 @@
 	const colorThemes = {
 		red: {
 			label: 'Crimson',
-			dir: 'U',
-			dirName: 'Up (U / W / ↑)',
+			dir: 'L',
+			dirName: 'Left (L / A / ←)',
 			accent: '#f87171',
 			border: 'border-red-500/30',
 			borderActive: 'border-red-400',
@@ -93,8 +93,8 @@
 		},
 		blue: {
 			label: 'Cobalt',
-			dir: 'L',
-			dirName: 'Left (L / A / ←)',
+			dir: 'R',
+			dirName: 'Right (R / D / →)',
 			accent: '#38bdf8',
 			border: 'border-sky-500/30',
 			borderActive: 'border-sky-400',
@@ -109,8 +109,8 @@
 		},
 		yellow: {
 			label: 'Champagne',
-			dir: 'R',
-			dirName: 'Right (R / D / →)',
+			dir: 'U',
+			dirName: 'Up (U / W / ↑)',
 			accent: '#fbbf24',
 			border: 'border-amber-500/30',
 			borderActive: 'border-amber-400',
