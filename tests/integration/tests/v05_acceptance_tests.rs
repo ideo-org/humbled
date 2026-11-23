@@ -62,6 +62,7 @@ fn test_tc01_baseline_visual_only_regression() {
             key_type: SSH_KEY_TYPE.to_string(),
             timeout_secs: 60,
             key_fingerprint: None,
+            correlation_id: None,
         })
         .expect("begin request");
 
@@ -109,6 +110,7 @@ fn test_tc02_valid_visual_plus_valid_totp() {
             key_type: SSH_KEY_TYPE.to_string(),
             timeout_secs: 60,
             key_fingerprint: None,
+            correlation_id: None,
         })
         .unwrap();
 
@@ -149,6 +151,7 @@ fn test_tc03_valid_visual_plus_invalid_totp() {
             key_type: SSH_KEY_TYPE.to_string(),
             timeout_secs: 60,
             key_fingerprint: None,
+            correlation_id: None,
         })
         .unwrap();
 
@@ -193,6 +196,7 @@ fn test_tc04_invalid_visual_plus_valid_totp() {
             key_type: SSH_KEY_TYPE.to_string(),
             timeout_secs: 60,
             key_fingerprint: None,
+            correlation_id: None,
         })
         .unwrap();
 
@@ -240,6 +244,7 @@ fn test_tc05_invalid_visual_plus_invalid_totp() {
             key_type: SSH_KEY_TYPE.to_string(),
             timeout_secs: 60,
             key_fingerprint: None,
+            correlation_id: None,
         })
         .unwrap();
 
@@ -276,6 +281,7 @@ fn test_tc06_missing_totp_in_visual_plus_totp_mode() {
             key_type: SSH_KEY_TYPE.to_string(),
             timeout_secs: 60,
             key_fingerprint: None,
+            correlation_id: None,
         })
         .unwrap();
 
@@ -314,6 +320,7 @@ fn test_tc07_replay_current_time_step_rejected() {
             key_type: SSH_KEY_TYPE.to_string(),
             timeout_secs: 60,
             key_fingerprint: None,
+            correlation_id: None,
         })
         .unwrap();
 
@@ -343,6 +350,7 @@ fn test_tc07_replay_current_time_step_rejected() {
             key_type: SSH_KEY_TYPE.to_string(),
             timeout_secs: 60,
             key_fingerprint: None,
+            correlation_id: None,
         })
         .unwrap();
 
@@ -380,6 +388,7 @@ fn test_tc08_previous_window_step_accepted() {
             key_type: SSH_KEY_TYPE.to_string(),
             timeout_secs: 60,
             key_fingerprint: None,
+            correlation_id: None,
         })
         .unwrap();
 
@@ -428,6 +437,7 @@ fn test_tc09_older_window_step_rejected() {
             key_type: SSH_KEY_TYPE.to_string(),
             timeout_secs: 60,
             key_fingerprint: None,
+            correlation_id: None,
         })
         .unwrap();
 
@@ -476,6 +486,7 @@ fn test_tc10_future_step_rejected() {
             key_type: SSH_KEY_TYPE.to_string(),
             timeout_secs: 60,
             key_fingerprint: None,
+            correlation_id: None,
         })
         .unwrap();
 
@@ -521,6 +532,7 @@ fn test_tc11_rapid_successive_authentications_throttled() {
             key_type: SSH_KEY_TYPE.to_string(),
             timeout_secs: 60,
             key_fingerprint: None,
+            correlation_id: None,
         })
         .unwrap();
 
@@ -572,6 +584,7 @@ fn test_tc12_replay_state_persists_across_restart() {
                 key_type: SSH_KEY_TYPE.to_string(),
                 timeout_secs: 60,
                 key_fingerprint: None,
+                correlation_id: None,
             })
             .unwrap();
 
@@ -606,6 +619,7 @@ fn test_tc12_replay_state_persists_across_restart() {
                 key_type: SSH_KEY_TYPE.to_string(),
                 timeout_secs: 60,
                 key_fingerprint: None,
+                correlation_id: None,
             })
             .unwrap();
 
@@ -685,6 +699,7 @@ fn test_tc14_seed_rotation_lifecycle() {
             key_type: SSH_KEY_TYPE.to_string(),
             timeout_secs: 60,
             key_fingerprint: None,
+            correlation_id: None,
         })
         .unwrap();
 
@@ -724,6 +739,7 @@ fn test_tc15_microkernel_rate_limiting() {
             key_type: SSH_KEY_TYPE.to_string(),
             timeout_secs: 60,
             key_fingerprint: None,
+            correlation_id: None,
         })
         .unwrap();
 
@@ -755,6 +771,7 @@ fn test_tc16_max_one_pending_session_returns_busy() {
             key_type: SSH_KEY_TYPE.to_string(),
             timeout_secs: 60,
             key_fingerprint: None,
+            correlation_id: None,
         })
         .unwrap();
 
@@ -767,6 +784,7 @@ fn test_tc16_max_one_pending_session_returns_busy() {
             key_type: SSH_KEY_TYPE.to_string(),
             timeout_secs: 60,
             key_fingerprint: None,
+            correlation_id: None,
         })
         .unwrap_err();
 

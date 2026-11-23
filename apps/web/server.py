@@ -68,6 +68,9 @@ OP_SET_ACTIVE_KEY = 16
 OP_DELETE_KEY = 17
 OP_GET_DABAO_TELEMETRY = 18
 OP_TRIGGER_TAMPER = 19
+OP_RESET_ENCLAVE = 20
+OP_GET_EVENT_LOG = 21
+OP_SIMULATE_ROLLBACK = 22
 
 
 def decode_base32_seed(b32_str: str) -> bytes:
@@ -330,6 +333,99 @@ class HumbledWebHandler(BaseHTTPRequestHandler):
                 self._send_json(500, res)
             return
 
+        elif path == "/api/events" or path == "/api/admin/events":
+            cid = query.get("correlation_id", [""])[0]
+            limit_val = query.get("limit", [None])[0]
+            limit = int(limit_val) if limit_val and limit_val.isdigit() else 100
+            payload = {}
+            if cid:
+                payload["correlation_id"] = cid
+            payload["limit"] = limit
+            res = call_signer(self.signer_addr, OP_GET_EVENT_LOG, payload)
+            if res.get("ok"):
+                self._send_json(200, res)
+            else:
+                self._send_json(400, res)
+            return
+
+        elif path == "/api/setup/config":
+            is_win = sys.platform == "win32"
+            pipe_name = r"\\.\pipe\humbled-ssh-agent"
+            sock_path = os.path.expanduser("~/.humbled/agent.sock")
+            agent_addr = pipe_name if is_win else sock_path
+            pk = call_signer(self.signer_addr, OP_GET_PUBLIC_KEY)
+            pubkey_line = ""
+            pk_data = pk.get("data") if pk.get("ok") and isinstance(pk.get("data"), dict) else {}
+            if pk_data:
+                pubkey_line = pk_data.get("authorized_keys_line", "")
+            config_snippet = f"Host humbled-target\n    HostName <your-server-ip-or-host>\n    User <ssh-user>\n    IdentityAgent {agent_addr}\n"
+            self._send_json(200, {
+                "ok": True,
+                "platform": sys.platform,
+                "identity_agent": agent_addr,
+                "config_snippet": config_snippet,
+                "authorized_keys_line": pubkey_line,
+                "public_key": pk_data,
+            })
+            return
+
+        elif path == "/api/diagnostics":
+            ver_res = call_signer(self.signer_addr, OP_GET_VERSION)
+            telem_res = call_signer(self.signer_addr, OP_GET_DABAO_TELEMETRY, {})
+
+            signer_online = ver_res.get("ok", False)
+            telem = telem_res.get("data", {}) if telem_res.get("ok") and isinstance(telem_res.get("data"), dict) else {}
+            tamper_mesh = telem.get("tamper_mesh_status", "UNKNOWN")
+            is_tampered = telem.get("enclave_tampered", False) or "BREACHED" in tamper_mesh
+            trng_ok = "NOMINAL" in telem.get("trng_health", "") or telem.get("trng_health") == "NOMINAL"
+            owc_val = telem.get("owc_monotonic_counter", 0)
+
+            agent_online = False
+            if sys.platform == "win32":
+                agent_online = os.path.exists(r"\\.\pipe\humbled-ssh-agent")
+            else:
+                agent_online = os.path.exists(os.path.expanduser("~/.humbled/agent.sock"))
+
+            diagnostics = [
+                {
+                    "name": "Microkernel Bridge",
+                    "status": "PASS" if signer_online else "FAIL",
+                    "details": f"Version {ver_res.get('data', {}).get('version', 'N/A')}" if signer_online else "Cannot reach signer on loopback TCP",
+                },
+                {
+                    "name": "Hardware Enclave Silicon",
+                    "status": "PASS" if telem.get("hardware_enclave_active") else "FAIL",
+                    "details": "Dabao secure enclave active" if telem.get("hardware_enclave_active") else "Enclave inactive or uninitialized",
+                },
+                {
+                    "name": "Active Mesh Tamper Latch",
+                    "status": "FAIL" if is_tampered else "PASS",
+                    "details": f"Mesh status: {tamper_mesh}",
+                },
+                {
+                    "name": "RRAM Monotonic Counter",
+                    "status": "PASS" if owc_val >= 0 else "FAIL",
+                    "details": f"Monotonic step: {owc_val} (OWC rollback protection active)",
+                },
+                {
+                    "name": "TRNG Entropy Health",
+                    "status": "PASS" if trng_ok else "WARN",
+                    "details": f"Ring oscillator status: {telem.get('trng_health', 'UNKNOWN')}",
+                },
+                {
+                    "name": "Stock OpenSSH Agent Endpoint",
+                    "status": "PASS" if agent_online else "INFO",
+                    "details": r"\\.\pipe\humbled-ssh-agent ready" if sys.platform == "win32" else "~/.humbled/agent.sock ready",
+                },
+            ]
+            self._send_json(200, {
+                "ok": True,
+                "all_healthy": signer_online and not is_tampered,
+                "diagnostics": diagnostics,
+                "telemetry": telem,
+            })
+            return
+
         # 2. Static Assets Serving
         if path == "/" or path == "/index.html":
             self._serve_file(os.path.join(self.static_dir, "index.html"), "text/html; charset=utf-8")
@@ -512,6 +608,39 @@ class HumbledWebHandler(BaseHTTPRequestHandler):
             if token:
                 payload["token"] = token
             res = call_signer(self.signer_addr, OP_TRIGGER_TAMPER, payload)
+            if res.get("ok"):
+                self._send_json(200, res)
+            else:
+                self._send_json(400, res)
+            return
+
+        elif path == "/api/admin/reset":
+            token = body.get("token", "")
+            if not token:
+                auth_hdr = self.headers.get("Authorization", "")
+                if auth_hdr.startswith("Bearer "):
+                    token = auth_hdr[7:].strip()
+            payload = {}
+            if token:
+                payload["token"] = token
+            res = call_signer(self.signer_addr, OP_RESET_ENCLAVE, payload)
+            if res.get("ok"):
+                self._send_json(200, res)
+            else:
+                self._send_json(400, res)
+            return
+
+        elif path == "/api/admin/rollback":
+            token = body.get("token", "")
+            if not token:
+                auth_hdr = self.headers.get("Authorization", "")
+                if auth_hdr.startswith("Bearer "):
+                    token = auth_hdr[7:].strip()
+            target_counter = int(body.get("target_counter", 0))
+            payload = {"target_counter": target_counter}
+            if token:
+                payload["token"] = token
+            res = call_signer(self.signer_addr, OP_SIMULATE_ROLLBACK, payload)
             if res.get("ok"):
                 self._send_json(200, res)
             else:

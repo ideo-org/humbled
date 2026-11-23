@@ -6,6 +6,8 @@
 //! - Mock In-Memory Signer (when `--mock` is enabled)
 
 use std::io::{self, Cursor, Read, Write};
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::Arc;
 use thiserror::Error;
 
 use ed25519_dalek::{Signer, SigningKey};
@@ -23,6 +25,16 @@ pub const SSH_AGENTC_REQUEST_IDENTITIES: u8 = 11;
 pub const SSH_AGENT_IDENTITIES_ANSWER: u8 = 12;
 pub const SSH_AGENTC_SIGN_REQUEST: u8 = 13;
 pub const SSH_AGENT_SIGN_RESPONSE: u8 = 14;
+pub const SSH_AGENTC_ADD_IDENTITY: u8 = 17;
+pub const SSH_AGENTC_REMOVE_IDENTITY: u8 = 18;
+pub const SSH_AGENTC_REMOVE_ALL_IDENTITIES: u8 = 19;
+pub const SSH_AGENTC_ADD_SMARTCARD_KEY: u8 = 20;
+pub const SSH_AGENTC_REMOVE_SMARTCARD_KEY: u8 = 21;
+pub const SSH_AGENTC_LOCK: u8 = 22;
+pub const SSH_AGENTC_UNLOCK: u8 = 23;
+pub const SSH_AGENTC_ADD_ID_CONSTRAINED: u8 = 25;
+pub const SSH_AGENTC_ADD_SMARTCARD_KEY_CONSTRAINED: u8 = 26;
+pub const SSH_AGENTC_EXTENSION: u8 = 27;
 
 #[derive(Error, Debug)]
 pub enum AgentError {
@@ -122,6 +134,7 @@ pub struct HostedBackend {
     signer_addr: String,
     web_ui_url: String,
     require_challenge: bool,
+    active_signing: Arc<AtomicBool>,
 }
 
 impl HostedBackend {
@@ -130,6 +143,7 @@ impl HostedBackend {
             signer_addr: signer_addr.to_string(),
             web_ui_url: "http://127.0.0.1:44556".to_string(),
             require_challenge: true,
+            active_signing: Arc::new(AtomicBool::new(false)),
         }
     }
 
@@ -138,12 +152,20 @@ impl HostedBackend {
             signer_addr: signer_addr.to_string(),
             web_ui_url: web_ui_url.to_string(),
             require_challenge,
+            active_signing: Arc::new(AtomicBool::new(false)),
         }
     }
 
     fn connect(&self) -> Result<HumbledClient, AgentError> {
         HumbledClient::connect(&self.signer_addr)
             .map_err(|e| AgentError::BackendUnavailable(format!("{}: {}", self.signer_addr, e)))
+    }
+}
+
+struct SigningGuard(Arc<AtomicBool>);
+impl Drop for SigningGuard {
+    fn drop(&mut self) {
+        self.0.store(false, Ordering::SeqCst);
     }
 }
 
@@ -200,20 +222,40 @@ impl AgentBackend for HostedBackend {
             return Ok(sign_resp.ssh_signature_blob);
         }
 
-        // v0.2 Challenge-Gated Signing Flow
+        // AG-04: Enforce single active interactive signing request
+        if self
+            .active_signing
+            .compare_exchange(false, true, Ordering::SeqCst, Ordering::SeqCst)
+            .is_err()
+        {
+            return Err(AgentError::SigningFailed(
+                "Agent busy: another interactive signing request is currently active".to_string(),
+            ));
+        }
+        let _guard = SigningGuard(Arc::clone(&self.active_signing));
+
+        // v0.2 / v0.7 Challenge-Gated Signing Flow
         use sha2::{Digest, Sha256};
         let payload_digest = hex::encode(Sha256::digest(data));
+        let correlation_id = format!("req-{:08x}", rand::random::<u32>());
 
         println!(
             "\n================================================================================"
         );
         println!("[HUMBLED AUTH] Visual Challenge Authorization Required for SSH Signing!");
-        println!("[HUMBLED AUTH] Key Fingerprint: {}", key_fingerprint);
-        println!("[HUMBLED AUTH] Key Comment:     {}", matching_key.comment);
+        println!("[HUMBLED AUTH] Correlation ID:   {}", correlation_id);
+        println!("[HUMBLED AUTH] Key Fingerprint:  {}", key_fingerprint);
+        println!("[HUMBLED AUTH] Key Comment:      {}", matching_key.comment);
         println!("[HUMBLED AUTH] Payload Digest:   {}", payload_digest);
 
         let begin_resp = client
-            .begin_signing_request_with_key(&payload_digest, data.len(), 60, Some(&key_fingerprint))
+            .begin_signing_request_with_key_and_correlation(
+                &payload_digest,
+                data.len(),
+                60,
+                Some(&key_fingerprint),
+                Some(&correlation_id),
+            )
             .map_err(|e| AgentError::SigningFailed(format!("Failed to initiate challenge: {e}")))?;
 
         let session_id = begin_resp.session_id;
@@ -221,6 +263,7 @@ impl AgentBackend for HostedBackend {
 
         let active_info = serde_json::json!({
             "session_id": session_id,
+            "correlation_id": correlation_id,
             "auth_url": auth_url,
             "payload_digest": payload_digest,
             "key_fingerprint": key_fingerprint,
@@ -246,61 +289,70 @@ impl AgentBackend for HostedBackend {
         let start_time = std::time::Instant::now();
         let timeout = std::time::Duration::from_secs(60);
 
-        loop {
-            if start_time.elapsed() > timeout {
-                println!("[HUMBLED AUTH] Timed out waiting for browser challenge completion.");
-                return Err(AgentError::SigningFailed(
-                    "Visual challenge authorization timed out".into(),
-                ));
+        let signing_result = (|| -> Result<Vec<u8>, AgentError> {
+            loop {
+                if start_time.elapsed() > timeout {
+                    println!("[HUMBLED AUTH] Timed out waiting for browser challenge completion.");
+                    return Err(AgentError::SigningFailed(
+                        "Visual challenge authorization timed out".into(),
+                    ));
+                }
+
+                std::thread::sleep(std::time::Duration::from_millis(500));
+
+                let status = client.get_session_status(&session_id).map_err(|e| {
+                    AgentError::SigningFailed(format!("Session status check failed: {e}"))
+                })?;
+
+                match status.state {
+                    SessionState::Authorized => {
+                        println!(
+                            "[HUMBLED AUTH] Microkernel verification succeeded! Signing payload..."
+                        );
+                        break;
+                    }
+                    SessionState::Failed => {
+                        println!("[HUMBLED AUTH] Visual challenge failed: authorization denied by microkernel.");
+                        return Err(AgentError::SigningFailed(
+                            "Visual challenge authorization denied".into(),
+                        ));
+                    }
+                    SessionState::Expired => {
+                        println!("[HUMBLED AUTH] Visual challenge session expired.");
+                        return Err(AgentError::SigningFailed(
+                            "Visual challenge session expired".into(),
+                        ));
+                    }
+                    SessionState::Cancelled => {
+                        println!("[HUMBLED AUTH] Visual challenge cancelled by user.");
+                        return Err(AgentError::SigningFailed(
+                            "Visual challenge cancelled".into(),
+                        ));
+                    }
+                    SessionState::Pending | SessionState::Challenging => {}
+                    SessionState::Completed | SessionState::Signing => {
+                        println!("[HUMBLED AUTH] Authorization already consumed.");
+                        return Err(AgentError::SigningFailed(
+                            "Authorization already consumed".into(),
+                        ));
+                    }
+                }
             }
 
-            std::thread::sleep(std::time::Duration::from_millis(500));
+            let sign_resp = client
+                .sign_with_key(data, Some(&key_fingerprint))
+                .map_err(|e| AgentError::SigningFailed(format!("Signing failed: {e}")))?;
 
-            let status = client.get_session_status(&session_id).map_err(|e| {
-                AgentError::SigningFailed(format!("Session status check failed: {e}"))
-            })?;
+            println!("[HUMBLED AUTH] Signature generated and returned to OpenSSH client.");
+            Ok(sign_resp.ssh_signature_blob)
+        })();
 
-            match status.state {
-                SessionState::Authorized => {
-                    println!(
-                        "[HUMBLED AUTH] Microkernel verification succeeded! Signing payload..."
-                    );
-                    break;
-                }
-                SessionState::Failed => {
-                    println!("[HUMBLED AUTH] Visual challenge failed: authorization denied by microkernel.");
-                    return Err(AgentError::SigningFailed(
-                        "Visual challenge authorization denied".into(),
-                    ));
-                }
-                SessionState::Expired => {
-                    println!("[HUMBLED AUTH] Visual challenge session expired.");
-                    return Err(AgentError::SigningFailed(
-                        "Visual challenge session expired".into(),
-                    ));
-                }
-                SessionState::Cancelled => {
-                    println!("[HUMBLED AUTH] Visual challenge cancelled by user.");
-                    return Err(AgentError::SigningFailed(
-                        "Visual challenge cancelled".into(),
-                    ));
-                }
-                SessionState::Pending | SessionState::Challenging => {}
-                SessionState::Completed | SessionState::Signing => {
-                    println!("[HUMBLED AUTH] Authorization already consumed.");
-                    return Err(AgentError::SigningFailed(
-                        "Authorization already consumed".into(),
-                    ));
-                }
-            }
+        // AG-08: Abandoned/disconnected connection handling — cancel backend session if failed
+        if signing_result.is_err() {
+            let _ = client.cancel_request(&session_id);
         }
 
-        let sign_resp = client
-            .sign_with_key(data, Some(&key_fingerprint))
-            .map_err(|e| AgentError::SigningFailed(format!("Signing failed: {e}")))?;
-
-        println!("[HUMBLED AUTH] Signature generated and returned to OpenSSH client.");
-        Ok(sign_resp.ssh_signature_blob)
+        signing_result
     }
 }
 
@@ -397,6 +449,12 @@ pub fn process_agent_request(backend: &dyn AgentBackend, req: &[u8]) -> Vec<u8> 
                 Err(_) => 0,
             };
 
+            // AG-07: Reject unsupported flags for Ed25519
+            if (flags & 0xFFFFFFF8) != 0 {
+                eprintln!("[WARN] Unsupported flags {:#x} in sign request", flags);
+                return build_failure_packet();
+            }
+
             match backend.sign(&wire_pubkey, &data_to_sign, flags) {
                 Ok(sig_blob) => {
                     let mut resp = Vec::new();
@@ -409,6 +467,23 @@ pub fn process_agent_request(backend: &dyn AgentBackend, req: &[u8]) -> Vec<u8> 
                     build_failure_packet()
                 }
             }
+        }
+
+        // AG-06: Reject unsupported mutation/lock requests cleanly
+        SSH_AGENTC_ADD_IDENTITY
+        | SSH_AGENTC_REMOVE_IDENTITY
+        | SSH_AGENTC_REMOVE_ALL_IDENTITIES
+        | SSH_AGENTC_ADD_ID_CONSTRAINED
+        | SSH_AGENTC_ADD_SMARTCARD_KEY
+        | SSH_AGENTC_REMOVE_SMARTCARD_KEY
+        | SSH_AGENTC_LOCK
+        | SSH_AGENTC_UNLOCK
+        | SSH_AGENTC_ADD_SMARTCARD_KEY_CONSTRAINED
+        | SSH_AGENTC_EXTENSION => {
+            eprintln!(
+                "[INFO] Unsupported mutation/lock request (opcode {msg_type}): keys are hardware-isolated in Dabao enclave."
+            );
+            build_failure_packet()
         }
 
         unknown => {
@@ -505,5 +580,52 @@ mod tests {
 
         let resp = process_agent_request(&mock, &sign_req);
         assert_eq!(resp, vec![SSH_AGENT_FAILURE]);
+    }
+
+    #[test]
+    fn test_v07_mutation_requests_rejected_cleanly() {
+        let mock = MockBackend::new("test");
+        let mutation_opcodes = [
+            SSH_AGENTC_ADD_IDENTITY,
+            SSH_AGENTC_REMOVE_IDENTITY,
+            SSH_AGENTC_REMOVE_ALL_IDENTITIES,
+            SSH_AGENTC_LOCK,
+            SSH_AGENTC_UNLOCK,
+            SSH_AGENTC_ADD_ID_CONSTRAINED,
+        ];
+        for op in mutation_opcodes {
+            let req = vec![op, 0, 0, 0];
+            let resp = process_agent_request(&mock, &req);
+            assert_eq!(
+                resp,
+                vec![SSH_AGENT_FAILURE],
+                "Opcode {op} must fail closed"
+            );
+        }
+    }
+
+    #[test]
+    fn test_v07_unsupported_flags_rejected() {
+        let mock = MockBackend::new("test");
+        let identities = mock.get_identities().unwrap();
+        let (pubkey, _) = &identities[0];
+
+        let mut sign_req = vec![SSH_AGENTC_SIGN_REQUEST];
+        write_ssh_string(&mut sign_req, pubkey).unwrap();
+        write_ssh_string(&mut sign_req, b"test-data").unwrap();
+        sign_req.extend_from_slice(&0x80u32.to_be_bytes()); // invalid flags
+
+        let resp = process_agent_request(&mock, &sign_req);
+        assert_eq!(resp, vec![SSH_AGENT_FAILURE]);
+    }
+
+    #[test]
+    fn test_v07_oversized_packet_rejected() {
+        // Construct packet header with length 300KB
+        let len = (300 * 1024u32).to_be_bytes();
+        let mut cursor = Cursor::new(len.to_vec());
+        let res = read_agent_packet(&mut cursor);
+        assert!(res.is_err());
+        assert_eq!(res.unwrap_err().kind(), io::ErrorKind::InvalidData);
     }
 }

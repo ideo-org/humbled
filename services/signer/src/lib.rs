@@ -113,6 +113,7 @@ pub struct ActiveSession {
     pub expected_answer: String,
     pub challenge_data: ChallengeData,
     pub purpose: SessionPurpose,
+    pub correlation_id: String,
 }
 
 struct SignerInner {
@@ -129,6 +130,34 @@ struct SignerInner {
     throttle: BackendThrottle,
     admin_manager: AdminSessionManager,
     enclave: DabaoEnclave,
+    events: std::collections::VecDeque<EventRecord>,
+    next_event_id: u64,
+}
+
+impl SignerInner {
+    fn record_event(
+        &mut self,
+        correlation_id: &str,
+        provenance: &str,
+        category: &str,
+        summary: &str,
+        details: Option<&str>,
+    ) {
+        let event = EventRecord {
+            id: self.next_event_id,
+            timestamp: current_timestamp_secs(),
+            correlation_id: correlation_id.to_string(),
+            provenance: provenance.to_string(),
+            category: category.to_string(),
+            summary: summary.to_string(),
+            details: details.map(|s| s.to_string()),
+        };
+        self.next_event_id += 1;
+        if self.events.len() >= 256 {
+            self.events.pop_front();
+        }
+        self.events.push_back(event);
+    }
 }
 
 #[derive(Clone)]
@@ -198,6 +227,8 @@ impl SignerService {
                 throttle: BackendThrottle::default(),
                 admin_manager: AdminSessionManager::new(),
                 enclave: DabaoEnclave::new(),
+                events: std::collections::VecDeque::new(),
+                next_event_id: 1,
             })),
         }
     }
@@ -230,6 +261,8 @@ impl SignerService {
                 throttle: BackendThrottle::default(),
                 admin_manager: AdminSessionManager::new(),
                 enclave: DabaoEnclave::new(),
+                events: std::collections::VecDeque::new(),
+                next_event_id: 1,
             })),
         }
     }
@@ -592,6 +625,11 @@ impl SignerService {
             }
         }
 
+        let correlation_id = req.correlation_id.clone().unwrap_or_else(|| {
+            let cid_num = lock.enclave.trng.next_u32_hardware();
+            format!("req-{cid_num:08x}")
+        });
+
         let session_num = lock.enclave.trng.next_u32_hardware();
         let challenge_num = lock.enclave.trng.next_u32_hardware();
         let session_id = format!("sess-{session_num:08x}");
@@ -627,7 +665,7 @@ impl SignerService {
         let legend = lock.direction_legend.clone();
 
         let target_char = get_cyclic_target_char(&password, 1);
-        let (challenge_data, expected_answer) = generate_multip_challenge(
+        let (mut challenge_data, expected_answer) = generate_multip_challenge(
             &session_id,
             &challenge_id,
             &req.payload_digest,
@@ -638,6 +676,22 @@ impl SignerService {
             total_rounds,
             &legend,
             &mut lock.enclave.trng,
+        );
+        challenge_data.correlation_id = Some(correlation_id.clone());
+
+        lock.record_event(
+            &correlation_id,
+            "[APPLICATION EVENT]",
+            "SIGNING_REQUEST",
+            &format!("Signing request initiated for key {}", fingerprint),
+            Some(&format!("payload_digest={}", req.payload_digest)),
+        );
+        lock.record_event(
+            &correlation_id,
+            "[SIMULATED HARDWARE EVENT]",
+            "TRNG_ENTROPY",
+            "Hardware TRNG seeded session and challenge parameters",
+            Some("TRNG ring oscillator health: NOMINAL"),
         );
 
         let session = ActiveSession {
@@ -654,6 +708,7 @@ impl SignerService {
             expected_answer,
             challenge_data,
             purpose: SessionPurpose::SshSigning,
+            correlation_id: correlation_id.clone(),
         };
 
         lock.active_session = Some(session);
@@ -663,6 +718,7 @@ impl SignerService {
             challenge_id,
             expires_at,
             timeout_secs: timeout,
+            correlation_id: Some(correlation_id),
         })
     }
 
@@ -703,6 +759,7 @@ impl SignerService {
         let challenge_num = lock.enclave.trng.next_u32_hardware();
         let session_id = format!("sess-adm-{session_num:08x}");
         let challenge_id = format!("chal-{challenge_num:08x}");
+        let correlation_id = format!("admin-{session_num:08x}");
 
         let timeout = if timeout_secs == 0 { 60 } else { timeout_secs };
         let expires_at = now + timeout;
@@ -723,7 +780,7 @@ impl SignerService {
         let legend = lock.direction_legend.clone();
 
         let target_char = get_cyclic_target_char(&password, 1);
-        let (challenge_data, expected_answer) = generate_multip_challenge(
+        let (mut challenge_data, expected_answer) = generate_multip_challenge(
             &session_id,
             &challenge_id,
             "ADMIN_SESSION_LOGIN",
@@ -734,6 +791,22 @@ impl SignerService {
             total_rounds,
             &legend,
             &mut lock.enclave.trng,
+        );
+        challenge_data.correlation_id = Some(correlation_id.clone());
+
+        lock.record_event(
+            &correlation_id,
+            "[APPLICATION EVENT]",
+            "ADMIN_SESSION",
+            "Administrative login challenge initiated",
+            None,
+        );
+        lock.record_event(
+            &correlation_id,
+            "[SIMULATED HARDWARE EVENT]",
+            "TRNG_ENTROPY",
+            "Hardware TRNG seeded admin challenge parameters",
+            Some("TRNG ring oscillator health: NOMINAL"),
         );
 
         let session = ActiveSession {
@@ -750,6 +823,7 @@ impl SignerService {
             expected_answer,
             challenge_data,
             purpose: SessionPurpose::AdminAccess,
+            correlation_id,
         };
 
         lock.active_session = Some(session);
@@ -882,7 +956,7 @@ impl SignerService {
         let now = current_timestamp_secs();
 
         // 2. Validate session existence and non-terminal state
-        let (expected_answer, sess_id, purpose, current_round, total_rounds) = {
+        let (expected_answer, sess_id, purpose, current_round, total_rounds, correlation_id) = {
             let session = lock
                 .active_session
                 .as_mut()
@@ -928,6 +1002,7 @@ impl SignerService {
                 session.purpose,
                 session.current_round,
                 session.total_rounds,
+                session.correlation_id.clone(),
             )
         };
 
@@ -945,7 +1020,7 @@ impl SignerService {
                     (s.expires_at.saturating_sub(now), s.payload_digest.clone())
                 };
 
-                let (next_data, next_answer) = generate_multip_challenge(
+                let (mut next_data, next_answer) = generate_multip_challenge(
                     &sess_id,
                     &next_chal_id,
                     &payload_digest,
@@ -956,6 +1031,18 @@ impl SignerService {
                     total_rounds,
                     &legend,
                     &mut lock.enclave.trng,
+                );
+                next_data.correlation_id = Some(correlation_id.clone());
+
+                lock.record_event(
+                    &correlation_id,
+                    "[APPLICATION EVENT]",
+                    "CHALLENGE_VERIFY",
+                    &format!(
+                        "Round {} verified. Proceeding to round {} of {}.",
+                        current_round, next_round, total_rounds
+                    ),
+                    None,
                 );
 
                 let session = lock.active_session.as_mut().unwrap();
@@ -976,6 +1063,13 @@ impl SignerService {
                     admin_token: None,
                 })
             } else {
+                lock.record_event(
+                    &correlation_id,
+                    "[APPLICATION EVENT]",
+                    "AUTH_FAILED",
+                    "Authentication failed: incorrect challenge response",
+                    None,
+                );
                 if let Some(session) = lock.active_session.as_mut() {
                     session.state = SessionState::Failed;
                 }
@@ -1007,6 +1101,21 @@ impl SignerService {
                         session.state = SessionState::Authorized;
                     }
 
+                    lock.record_event(
+                        &correlation_id,
+                        "[APPLICATION EVENT]",
+                        "CHALLENGE_VERIFY",
+                        "All challenge rounds verified. Signing authorized.",
+                        None,
+                    );
+                    lock.record_event(
+                        &correlation_id,
+                        "[SIMULATED HARDWARE EVENT]",
+                        "DUAL_FACTOR_CHECK",
+                        "Dual-factor verification succeeded on-chip",
+                        None,
+                    );
+
                     match purpose {
                         SessionPurpose::SshSigning => Ok(SubmitResponseResult {
                             session_id: sess_id,
@@ -1029,6 +1138,13 @@ impl SignerService {
                     }
                 }
                 CombinedVerificationOutcome::FailedGeneric => {
+                    lock.record_event(
+                        &correlation_id,
+                        "[APPLICATION EVENT]",
+                        "AUTH_FAILED",
+                        "Authentication failed: incorrect challenge response or TOTP token",
+                        None,
+                    );
                     if let Some(session) = lock.active_session.as_mut() {
                         session.state = SessionState::Failed;
                     }
@@ -1059,31 +1175,50 @@ impl SignerService {
         }
 
         let now = current_timestamp_secs();
-        let session = lock
-            .active_session
-            .as_mut()
-            .ok_or_else(|| SignerError::InvalidSession(session_id.to_string()))?;
+        let (sess_id, state, payload_digest, created_at, expires_at, purpose, correlation_id) = {
+            let session = lock
+                .active_session
+                .as_mut()
+                .ok_or_else(|| SignerError::InvalidSession(session_id.to_string()))?;
 
-        if !session_id.is_empty() && session.session_id != session_id {
-            return Err(SignerError::InvalidSession(session_id.to_string()));
-        }
+            if !session_id.is_empty() && session.session_id != session_id {
+                return Err(SignerError::InvalidSession(session_id.to_string()));
+            }
 
-        if now >= session.expires_at
-            && session.state != SessionState::Completed
-            && session.state != SessionState::Failed
-            && session.state != SessionState::Cancelled
-        {
-            session.state = SessionState::Expired;
-        }
+            if now >= session.expires_at
+                && session.state != SessionState::Completed
+                && session.state != SessionState::Failed
+                && session.state != SessionState::Cancelled
+            {
+                session.state = SessionState::Expired;
+            }
+
+            (
+                session.session_id.clone(),
+                session.state,
+                session.payload_digest.clone(),
+                session.created_at,
+                session.expires_at,
+                session.purpose,
+                session.correlation_id.clone(),
+            )
+        };
+
+        let key_fp = lock
+            .keys
+            .get(lock.active_key_index)
+            .map(|k| k.pubkey_info.fingerprint.clone());
 
         Ok(SessionStatusResponse {
-            session_id: session.session_id.clone(),
-            state: session.state,
-            payload_digest: session.payload_digest.clone(),
-            created_at: session.created_at,
-            expires_at: session.expires_at,
-            message: format!("Session status: {:?}", session.state),
-            purpose: session.purpose,
+            session_id: sess_id,
+            state,
+            payload_digest,
+            created_at,
+            expires_at,
+            message: format!("Session status: {:?}", state),
+            purpose,
+            key_fingerprint: key_fp,
+            correlation_id: Some(correlation_id),
         })
     }
 
@@ -1094,27 +1229,54 @@ impl SignerService {
             .lock()
             .map_err(|e| SignerError::Internal(e.to_string()))?;
 
-        let session = lock
-            .active_session
-            .as_mut()
-            .ok_or_else(|| SignerError::InvalidSession(session_id.to_string()))?;
+        let (sess_id, state, payload_digest, created_at, expires_at, purpose, correlation_id) = {
+            let session = lock
+                .active_session
+                .as_mut()
+                .ok_or_else(|| SignerError::InvalidSession(session_id.to_string()))?;
 
-        if !session_id.is_empty() && session.session_id != session_id {
-            return Err(SignerError::InvalidSession(session_id.to_string()));
-        }
+            if !session_id.is_empty() && session.session_id != session_id {
+                return Err(SignerError::InvalidSession(session_id.to_string()));
+            }
 
-        if session.state != SessionState::Completed {
-            session.state = SessionState::Cancelled;
-        }
+            if session.state != SessionState::Completed {
+                session.state = SessionState::Cancelled;
+            }
+
+            (
+                session.session_id.clone(),
+                session.state,
+                session.payload_digest.clone(),
+                session.created_at,
+                session.expires_at,
+                session.purpose,
+                session.correlation_id.clone(),
+            )
+        };
+
+        let key_fp = lock
+            .keys
+            .get(lock.active_key_index)
+            .map(|k| k.pubkey_info.fingerprint.clone());
+
+        lock.record_event(
+            &correlation_id,
+            "[APPLICATION EVENT]",
+            "SESSION_CANCELLED",
+            "Session has been cancelled by caller",
+            None,
+        );
 
         Ok(SessionStatusResponse {
-            session_id: session.session_id.clone(),
-            state: session.state,
-            payload_digest: session.payload_digest.clone(),
-            created_at: session.created_at,
-            expires_at: session.expires_at,
+            session_id: sess_id,
+            state,
+            payload_digest,
+            created_at,
+            expires_at,
             message: "Session has been cancelled by caller".to_string(),
-            purpose: session.purpose,
+            purpose,
+            key_fingerprint: key_fp,
+            correlation_id: Some(correlation_id),
         })
     }
 
@@ -1196,10 +1358,30 @@ impl SignerService {
             }
         }
 
+        let corr_id = lock
+            .active_session
+            .as_ref()
+            .map(|s| s.correlation_id.clone())
+            .unwrap_or_else(|| "req-direct".to_string());
+
         // Execute Dabao silicon DPA power side-channel mitigation
         lock.enclave.rram.execute_dpa_chaff_pass(&lock.enclave.trng);
+        lock.record_event(
+            &corr_id,
+            "[SIMULATED HARDWARE EVENT]",
+            "DPA_CHAFF",
+            "Executed RRAM chaff noise pass to prevent DPA side-channel leakage",
+            None,
+        );
         // Burn step in Dabao hardware monotonic one-way counter
-        lock.enclave.owc.inc();
+        let owc_val = lock.enclave.owc.inc();
+        lock.record_event(
+            &corr_id,
+            "[SIMULATED HARDWARE EVENT]",
+            "OWC_INCREMENT",
+            &format!("Hardware monotonic counter incremented to {owc_val}"),
+            None,
+        );
 
         let key = if let Some(fp) = key_fingerprint {
             lock.keys
@@ -1215,6 +1397,14 @@ impl SignerService {
         let sig = key.signing_key.sign(payload);
         let sig_bytes = sig.to_bytes();
         let ssh_signature_blob = encode_ed25519_signature_wire(&sig_bytes);
+
+        lock.record_event(
+            &corr_id,
+            "[APPLICATION EVENT]",
+            "SIGNATURE_GENERATED",
+            "Ed25519 signature generated in Dabao secure enclave",
+            Some(&format!("algorithm={}", SSH_KEY_TYPE)),
+        );
 
         Ok(SignResponsePayload {
             algorithm: SSH_KEY_TYPE.to_string(),
@@ -1513,6 +1703,44 @@ impl SignerService {
                 Response::ok(request.req_id, payload)
                     .unwrap_or_else(|e| Response::error(request.req_id, &e.to_string()))
             }
+            Opcode::ResetEnclave => match self.reset_enclave() {
+                Ok(resp) => {
+                    let payload = serde_json::to_vec(&resp).unwrap_or_default();
+                    Response::ok(request.req_id, payload)
+                        .unwrap_or_else(|e| Response::error(request.req_id, &e.to_string()))
+                }
+                Err(e) => Response::error(request.req_id, &e.to_string()),
+            },
+            Opcode::GetEventLog => {
+                let req_payload: Result<GetEventLogPayload, _> =
+                    serde_json::from_slice(&request.payload);
+                let (cid, limit) = match req_payload {
+                    Ok(p) => (p.correlation_id, p.limit),
+                    Err(_) => (None, None),
+                };
+                let resp = self.get_event_log(cid.as_deref(), limit);
+                let payload = serde_json::to_vec(&resp).unwrap_or_default();
+                Response::ok(request.req_id, payload)
+                    .unwrap_or_else(|e| Response::error(request.req_id, &e.to_string()))
+            }
+            Opcode::SimulateRollback => {
+                let req_payload: Result<SimulateRollbackPayload, _> =
+                    serde_json::from_slice(&request.payload);
+                match req_payload {
+                    Ok(p) => match self.simulate_rollback(p.target_counter) {
+                        Ok(resp) => {
+                            let payload = serde_json::to_vec(&resp).unwrap_or_default();
+                            Response::ok(request.req_id, payload)
+                                .unwrap_or_else(|e| Response::error(request.req_id, &e.to_string()))
+                        }
+                        Err(e) => Response::error(request.req_id, &e.to_string()),
+                    },
+                    Err(e) => Response::error(
+                        request.req_id,
+                        &format!("Invalid simulate rollback json: {e}"),
+                    ),
+                }
+            }
         }
     }
 
@@ -1532,6 +1760,13 @@ impl SignerService {
             // Zeroize private key material and active sessions
             lock.keys.clear();
             lock.active_session = None;
+            lock.record_event(
+                "tamper-alert",
+                "[SIMULATED HARDWARE EVENT]",
+                "TAMPER_LATCH",
+                &format!("Hardware tamper triggered: {reason}"),
+                Some("Silicon security mesh breach detected. All keys zeroized and enclave locked down."),
+            );
         }
     }
 
@@ -1541,6 +1776,118 @@ impl SignerService {
             lock.enclave.tamper.is_tampered()
         } else {
             true
+        }
+    }
+
+    /// Resets the enclave and reprovisions back to baseline factory state.
+    pub fn reset_enclave(&self) -> Result<ResetEnclaveResponse, SignerError> {
+        let mut lock = self
+            .inner
+            .lock()
+            .map_err(|e| SignerError::Internal(e.to_string()))?;
+        lock.enclave.tamper.reset();
+        lock.enclave.owc.reset(0);
+        lock.keys.clear();
+        let hardcoded = Self::create_managed_key(
+            SigningKey::from_bytes(&DABAO_STATIC_SEED),
+            "dabao@humbled-chip",
+            true,
+        );
+        lock.keys.push(hardcoded);
+        lock.active_key_index = 0;
+        lock.active_session = None;
+        lock.events.clear();
+        lock.record_event(
+            "sys-reset",
+            "[SIMULATED HARDWARE EVENT]",
+            "ENCLAVE_RESET",
+            "Enclave reprovisioned to clean factory state",
+            Some("Tamper latch cleared, OWC reset, primary identity re-instantiated."),
+        );
+        let active_fp = lock.keys[0].pubkey_info.fingerprint.clone();
+        Ok(ResetEnclaveResponse {
+            success: true,
+            message: "Secure enclave successfully reset and reprovisioned".to_string(),
+            active_key_fingerprint: active_fp,
+            owc_counter: lock.enclave.owc.counter(),
+            tampered: lock.enclave.tamper.is_tampered(),
+        })
+    }
+
+    /// Simulates a monotonic counter rollback attack.
+    pub fn simulate_rollback(
+        &self,
+        target_counter: u64,
+    ) -> Result<SimulateRollbackResponse, SignerError> {
+        let mut lock = self
+            .inner
+            .lock()
+            .map_err(|e| SignerError::Internal(e.to_string()))?;
+        let current = lock.enclave.owc.counter();
+        let (rejected, message) = if target_counter < current {
+            lock.record_event(
+                "rollback-attack",
+                "[SIMULATED HARDWARE EVENT]",
+                "ROLLBACK_REJECTED",
+                &format!(
+                    "Monotonic counter rollback attempt rejected: target {target_counter} < current {current}"
+                ),
+                Some("Hardware OWC enforces strict monotonically increasing counters. Decrement is physically impossible in silicon."),
+            );
+            (
+                true,
+                format!(
+                    "Hardware OWC rejected rollback: cannot set counter to {target_counter} when current is {current}"
+                ),
+            )
+        } else {
+            (
+                false,
+                format!("Counter target {target_counter} is not a rollback (current is {current})"),
+            )
+        };
+        Ok(SimulateRollbackResponse {
+            rejected,
+            current_counter: lock.enclave.owc.counter(),
+            attempted_counter: target_counter,
+            message,
+        })
+    }
+
+    /// Retrieves correlated event log records with provenance tags.
+    pub fn get_event_log(
+        &self,
+        correlation_id: Option<&str>,
+        limit: Option<usize>,
+    ) -> GetEventLogResponse {
+        if let Ok(lock) = self.inner.lock() {
+            let max = limit.unwrap_or(100);
+            let filtered: Vec<EventRecord> = lock
+                .events
+                .iter()
+                .filter(|e| {
+                    if let Some(cid) = correlation_id {
+                        if !cid.is_empty() && e.correlation_id != cid {
+                            return false;
+                        }
+                    }
+                    true
+                })
+                .rev()
+                .take(max)
+                .cloned()
+                .collect();
+            let mut chronological = filtered;
+            chronological.reverse();
+            GetEventLogResponse {
+                events: chronological,
+                total_count: lock.events.len(),
+            }
+        } else {
+            GetEventLogResponse {
+                events: Vec::new(),
+                total_count: 0,
+            }
         }
     }
 }
@@ -2333,5 +2680,77 @@ mod tests {
 
         // Verify enclave state is now tampered
         assert!(signer.is_hardware_tampered());
+    }
+
+    #[test]
+    fn test_v07_reset_enclave_and_recovery() {
+        let signer = SignerService::dabao_static();
+        // Tamper the enclave
+        signer.trigger_hardware_tamper("test glitch");
+        assert!(signer.is_hardware_tampered());
+        assert_eq!(signer.list_keys().unwrap().keys.len(), 0);
+
+        // Reset the enclave
+        let reset_res = signer.reset_enclave().unwrap();
+        assert!(reset_res.success);
+        assert!(!reset_res.tampered);
+        assert_eq!(reset_res.owc_counter, 0);
+        assert!(!signer.is_hardware_tampered());
+
+        // Verify primary identity restored
+        let keys = signer.list_keys().unwrap();
+        assert_eq!(keys.keys.len(), 1);
+        assert!(keys.keys[0].is_hardcoded);
+    }
+
+    #[test]
+    fn test_v07_rollback_simulation() {
+        let signer = SignerService::dabao_static();
+        // Counter is 0 or low
+        let initial_counter = signer.dabao_telemetry().owc_monotonic_counter;
+
+        // Rollback attempt to smaller value should be rejected
+        // First simulate counter increment by sign or direct
+        signer.set_require_authorization(false);
+        signer.sign(b"payload 1").unwrap();
+        let counter_after = signer.dabao_telemetry().owc_monotonic_counter;
+        assert!(counter_after > initial_counter);
+
+        // Attempt rollback to 0
+        let rollback_res = signer.simulate_rollback(0).unwrap();
+        assert!(rollback_res.rejected);
+        assert_eq!(rollback_res.current_counter, counter_after);
+        assert_eq!(rollback_res.attempted_counter, 0);
+
+        // Non-rollback (target >= current) should not be rejected
+        let non_rollback = signer.simulate_rollback(counter_after + 5).unwrap();
+        assert!(!non_rollback.rejected);
+    }
+
+    #[test]
+    fn test_v07_event_log_and_provenance() {
+        let signer = SignerService::dabao_static();
+        let req = BeginSigningRequestPayload {
+            payload_digest: "abcd1234abcd1234abcd1234abcd1234abcd1234abcd1234abcd1234abcd1234"
+                .to_string(),
+            payload_len: 32,
+            key_type: SSH_KEY_TYPE.to_string(),
+            timeout_secs: 60,
+            key_fingerprint: None,
+            correlation_id: Some("req-test-v07".to_string()),
+        };
+        let resp = signer.begin_signing_request(&req).unwrap();
+        assert_eq!(resp.correlation_id.as_deref(), Some("req-test-v07"));
+
+        let log = signer.get_event_log(Some("req-test-v07"), None);
+        assert!(log.events.len() >= 2);
+        assert!(log
+            .events
+            .iter()
+            .any(|e| e.provenance == "[APPLICATION EVENT]"));
+        assert!(log
+            .events
+            .iter()
+            .any(|e| e.provenance == "[SIMULATED HARDWARE EVENT]"));
     }
 }

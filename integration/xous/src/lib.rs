@@ -139,9 +139,30 @@ impl HumbledClient {
         timeout_secs: u64,
         key_fingerprint: Option<&str>,
     ) -> Result<BeginSigningResponsePayload, BridgeError> {
+        self.begin_signing_request_with_key_and_correlation(
+            payload_digest,
+            payload_len,
+            timeout_secs,
+            key_fingerprint,
+            None,
+        )
+    }
+
+    /// Begin a pending signing request with optional key fingerprint and correlation ID (v0.7).
+    pub fn begin_signing_request_with_key_and_correlation(
+        &mut self,
+        payload_digest: &str,
+        payload_len: usize,
+        timeout_secs: u64,
+        key_fingerprint: Option<&str>,
+        correlation_id: Option<&str>,
+    ) -> Result<BeginSigningResponsePayload, BridgeError> {
         let mut req = BeginSigningRequestPayload::new(payload_digest, payload_len, timeout_secs);
         if let Some(fp) = key_fingerprint {
             req = req.with_fingerprint(fp);
+        }
+        if let Some(cid) = correlation_id {
+            req = req.with_correlation_id(cid);
         }
         let req_payload = serde_json::to_vec(&req)?;
         let resp = self.call(Opcode::BeginSigningRequest, req_payload)?;
@@ -241,5 +262,70 @@ impl HumbledClient {
         let resp = self.call(Opcode::DeleteKey, req_payload)?;
         let del_resp: DeleteKeyResponse = serde_json::from_slice(&resp.payload)?;
         Ok(del_resp)
+    }
+
+    /// Retrieves live Dabao hardware telemetry snapshot (v0.7).
+    pub fn get_dabao_telemetry(&mut self) -> Result<DabaoSiliconTelemetry, BridgeError> {
+        let resp = self.call(Opcode::GetDabaoTelemetry, Vec::new())?;
+        let telem: DabaoSiliconTelemetry = serde_json::from_slice(&resp.payload)?;
+        Ok(telem)
+    }
+
+    /// Simulates hardware tamper on-chip (v0.7).
+    pub fn trigger_tamper(
+        &mut self,
+        reason: &str,
+        token: Option<&str>,
+    ) -> Result<TriggerTamperResponse, BridgeError> {
+        let req_payload = serde_json::to_vec(&TriggerTamperPayload {
+            reason: reason.to_string(),
+            token: token.map(|s| s.to_string()),
+        })?;
+        let resp = self.call(Opcode::TriggerTamper, req_payload)?;
+        let tamper_resp: TriggerTamperResponse = serde_json::from_slice(&resp.payload)?;
+        Ok(tamper_resp)
+    }
+
+    /// Resets the Dabao enclave and reprovisions back to baseline factory state (v0.7).
+    pub fn reset_enclave(
+        &mut self,
+        token: Option<&str>,
+    ) -> Result<ResetEnclaveResponse, BridgeError> {
+        let req_payload = serde_json::to_vec(&ResetEnclavePayload {
+            token: token.map(|s| s.to_string()),
+        })?;
+        let resp = self.call(Opcode::ResetEnclave, req_payload)?;
+        let reset_resp: ResetEnclaveResponse = serde_json::from_slice(&resp.payload)?;
+        Ok(reset_resp)
+    }
+
+    /// Simulates a monotonic counter rollback attack (v0.7).
+    pub fn simulate_rollback(
+        &mut self,
+        target_counter: u64,
+        token: Option<&str>,
+    ) -> Result<SimulateRollbackResponse, BridgeError> {
+        let req_payload = serde_json::to_vec(&SimulateRollbackPayload {
+            target_counter,
+            token: token.map(|s| s.to_string()),
+        })?;
+        let resp = self.call(Opcode::SimulateRollback, req_payload)?;
+        let rollback_resp: SimulateRollbackResponse = serde_json::from_slice(&resp.payload)?;
+        Ok(rollback_resp)
+    }
+
+    /// Retrieves correlated event logs with provenance tags (v0.7).
+    pub fn get_event_log(
+        &mut self,
+        correlation_id: Option<&str>,
+        limit: Option<usize>,
+    ) -> Result<GetEventLogResponse, BridgeError> {
+        let req_payload = serde_json::to_vec(&GetEventLogPayload {
+            correlation_id: correlation_id.map(|s| s.to_string()),
+            limit,
+        })?;
+        let resp = self.call(Opcode::GetEventLog, req_payload)?;
+        let log_resp: GetEventLogResponse = serde_json::from_slice(&resp.payload)?;
+        Ok(log_resp)
     }
 }

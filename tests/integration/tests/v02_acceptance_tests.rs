@@ -95,6 +95,7 @@ fn test_acc_02_correct_challenge_response_yields_one_signature() {
             key_type: SSH_KEY_TYPE.to_string(),
             timeout_secs: 60,
             key_fingerprint: None,
+            correlation_id: None,
         })
         .expect("Begin request");
 
@@ -161,6 +162,7 @@ fn test_acc_03_incorrect_response_fails_and_produces_no_signature() {
             key_type: SSH_KEY_TYPE.to_string(),
             timeout_secs: 60,
             key_fingerprint: None,
+            correlation_id: None,
         })
         .expect("Begin request");
 
@@ -210,6 +212,7 @@ fn test_acc_04_expired_session_rejected() {
             key_type: SSH_KEY_TYPE.to_string(),
             timeout_secs: 0, // Forces default or instant expiry
             key_fingerprint: None,
+            correlation_id: None,
         })
         .expect("Begin request");
 
@@ -239,6 +242,7 @@ fn test_acc_05_cancelled_request_rejected() {
             key_type: SSH_KEY_TYPE.to_string(),
             timeout_secs: 60,
             key_fingerprint: None,
+            correlation_id: None,
         })
         .expect("Begin request");
 
@@ -292,6 +296,7 @@ fn test_acc_08_out_of_order_response_rejected() {
             key_type: SSH_KEY_TYPE.to_string(),
             timeout_secs: 60,
             key_fingerprint: None,
+            correlation_id: None,
         })
         .expect("Begin request");
 
@@ -322,6 +327,7 @@ fn test_acc_09_replayed_completed_session_fails() {
             key_type: SSH_KEY_TYPE.to_string(),
             timeout_secs: 60,
             key_fingerprint: None,
+            correlation_id: None,
         })
         .expect("Begin request");
 
@@ -373,6 +379,7 @@ fn test_acc_10_duplicate_final_submission_at_most_one_signing() {
             key_type: SSH_KEY_TYPE.to_string(),
             timeout_secs: 60,
             key_fingerprint: None,
+            correlation_id: None,
         })
         .expect("Begin request");
 
@@ -434,6 +441,7 @@ fn test_acc_11_second_concurrent_signing_request_busy() {
             key_type: SSH_KEY_TYPE.to_string(),
             timeout_secs: 60,
             key_fingerprint: None,
+            correlation_id: None,
         })
         .expect("Request 1");
 
@@ -447,6 +455,7 @@ fn test_acc_11_second_concurrent_signing_request_busy() {
             key_type: SSH_KEY_TYPE.to_string(),
             timeout_secs: 60,
             key_fingerprint: None,
+            correlation_id: None,
         })
         .unwrap_err();
 
@@ -470,6 +479,7 @@ fn test_acc_12_payload_changed_after_challenge_creation_rejected() {
             key_type: SSH_KEY_TYPE.to_string(),
             timeout_secs: 60,
             key_fingerprint: None,
+            correlation_id: None,
         })
         .expect("Begin request");
 
@@ -505,14 +515,24 @@ fn test_acc_12_payload_changed_after_challenge_creation_rejected() {
 #[test]
 fn test_acc_13_backend_stopped() {
     let signer = Arc::new(SignerService::dabao_static());
-    let (_handle, running, bound_addr) = spawn_live_test_signer(signer, "127.0.0.1:0");
+    let (handle, running, bound_addr) = spawn_live_test_signer(signer, "127.0.0.1:0");
 
     let mut client = humbled_xous_bridge::HumbledClient::connect(&bound_addr).expect("Connected");
-    assert!(client.ping(b"test").is_ok());
 
-    // Stop backend
+    // Ping with brief retry in case thread scheduling is delayed
+    let mut ping_ok = false;
+    for _ in 0..10 {
+        if client.ping(b"test").is_ok() {
+            ping_ok = true;
+            break;
+        }
+        thread::sleep(std::time::Duration::from_millis(50));
+    }
+    assert!(ping_ok, "Ping should succeed while backend is running");
+
+    // Stop backend and wait for thread to terminate so the listener is fully closed
     running.store(false, std::sync::atomic::Ordering::SeqCst);
-    thread::sleep(std::time::Duration::from_millis(100));
+    let _ = handle.join();
 
     // Subsequent connection attempt fails
     let failed = humbled_xous_bridge::HumbledClient::connect(&bound_addr);
@@ -536,6 +556,7 @@ fn test_acc_14_backend_restarted_mid_session_invalidates() {
             key_type: SSH_KEY_TYPE.to_string(),
             timeout_secs: 60,
             key_fingerprint: None,
+            correlation_id: None,
         })
         .unwrap();
 
@@ -562,6 +583,7 @@ fn test_acc_15_browser_refreshed_state_handled_without_approval() {
             key_type: SSH_KEY_TYPE.to_string(),
             timeout_secs: 60,
             key_fingerprint: None,
+            correlation_id: None,
         })
         .unwrap();
 
@@ -600,6 +622,7 @@ fn test_acc_16_browser_disconnected_no_automatic_approval() {
             key_type: SSH_KEY_TYPE.to_string(),
             timeout_secs: 60,
             key_fingerprint: None,
+            correlation_id: None,
         })
         .unwrap();
 
