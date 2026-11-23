@@ -2,8 +2,8 @@
   "version": "0.3.0",
   "client": "web2",
   "budget_bytes": 1572864,
-  "total_bytes": 270416,
-  "utilization_pct": 17.19,
+  "total_bytes": 272632,
+  "utilization_pct": 17.33,
   "file_count": 19,
   "files": [
     {
@@ -25,9 +25,9 @@
       "mime_type": "application/javascript"
     },
     {
-      "path": "/_app/immutable/chunks/C14a3HVb.js",
-      "size_bytes": 44700,
-      "sha256": "1363399e2dd27c050107a92ebd518d6a288711e10b67a2a356d6421552dc15c6",
+      "path": "/_app/immutable/chunks/C-o7FvNz.js",
+      "size_bytes": 46671,
+      "sha256": "2b3cf38cd8c536a385171d03312c63ecc4e36cb7483f932e04ce7d863b6ad438",
       "mime_type": "application/javascript"
     },
     {
@@ -61,9 +61,9 @@
       "mime_type": "application/javascript"
     },
     {
-      "path": "/_app/immutable/entry/app.BgYSNDxq.js",
+      "path": "/_app/immutable/entry/app.BFjiME1x.js",
       "size_bytes": 1302,
-      "sha256": "e2517fcd3f580fda1d2cb358318659fea536b377acf0872faf00417a2753020b",
+      "sha256": "11d797d01cd86ad08f586a0dbc6ab768d154e267afa0bc3272625a82be3074a9",
       "mime_type": "application/javascript"
     },
     {
@@ -91,27 +91,27 @@
       "mime_type": "application/javascript"
     },
     {
-      "path": "/_app/immutable/nodes/2.Bf9Q5CV1.js",
+      "path": "/_app/immutable/nodes/2.DPfp7ZV5.js",
       "size_bytes": 32536,
-      "sha256": "cd026887fe2c29daf6770fa7a60a0e87048d9e8239095b98e65f5a087b45a0d3",
+      "sha256": "bb2e7cdae292b259a112e6900bfcd8214601244253540e250eb92b38e0188a1b",
       "mime_type": "application/javascript"
     },
     {
-      "path": "/_app/immutable/nodes/3.EoBOyy3j.js",
-      "size_bytes": 6019,
-      "sha256": "96bc76ab2011f7a16c305799b24a7e5e057043ecd4c609235572824b81be34dd",
+      "path": "/_app/immutable/nodes/3.CsIOc7ah.js",
+      "size_bytes": 6264,
+      "sha256": "d36860428139a2d7c3260284b789bb4d0a9289784512630618d565199cf41b5c",
       "mime_type": "application/javascript"
     },
     {
       "path": "/_app/version.json",
       "size_bytes": 27,
-      "sha256": "bcefd87f07129e148f6cc9e0d88b5d8e014c14e71b398a60779cd0fd869eb949",
+      "sha256": "6444067c8a8b0b4c9f6e12e27dd3e27c56a982024a8f5dffcb28ea99fd2c4d18",
       "mime_type": "application/json"
     },
     {
       "path": "/index.html",
       "size_bytes": 1437,
-      "sha256": "c2a4680c8fa7d8e209797f6823d3b6abd242635ec0265c0a381aa33de109a1eb",
+      "sha256": "0920fa907da51baede71f7849f8539b6821559d0b36f6594953de44889082e98",
       "mime_type": "text/html; charset=utf-8"
     },
     {

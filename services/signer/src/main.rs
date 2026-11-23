@@ -146,7 +146,11 @@ fn main() -> io::Result<()> {
             "--secret-char" => {
                 if i + 1 < args.len() {
                     if let Some(c) = args[i + 1].chars().next() {
-                        secret_char = c.to_ascii_uppercase();
+                        secret_char = if c.is_ascii_alphabetic() {
+                            c.to_ascii_uppercase()
+                        } else {
+                            c
+                        };
                     }
                     i += 1;
                 }
@@ -218,7 +222,11 @@ fn main() -> io::Result<()> {
         println!("[INFO] Challenge-gated signing authorization ACTIVE.");
         if let Some(pass) = password {
             let actual_rounds = if rounds == 1 { 2 } else { rounds };
-            println!("[INFO] User Password: (length: {})", pass.len());
+            let char_count = pass.chars().count();
+            println!(
+                "[INFO] User Password: (length: {} UTF-8 characters)",
+                char_count
+            );
             println!(
                 "[INFO] Challenge Rounds: {} (cyclic indexing; length is non-deducible)",
                 actual_rounds
@@ -226,8 +234,8 @@ fn main() -> io::Result<()> {
             signer.set_password_credentials(&pass, actual_rounds, default_direction_legend());
         } else {
             println!(
-                "[INFO] User Secret Character: '{}' (single-round 1P)",
-                secret_char
+                "[INFO] User Secret Character: '{}' (Unicode U+{:04X}, single-round 1P)",
+                secret_char, secret_char as u32
             );
             signer.set_credentials(secret_char, default_direction_legend());
         }

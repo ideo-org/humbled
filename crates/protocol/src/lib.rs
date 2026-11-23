@@ -787,13 +787,50 @@ pub const DOMAIN_EMOJI: &str =
 pub const DOMAIN_SYMBOLS: &str =
     "!@#$%^&*()_+-=[]{}|;:,.<>?~/\\§±×÷≠≤≥∞∑∏√∫≈≡°µπ€£¥¢₹₿•¶†‡¬↵αβγδεζ";
 
-/// Extensible domain preset for 1P visual challenge grids.
+/// 64 distinct high-frequency CJK characters (Hanzi / Kanji / Han)
+pub const DOMAIN_CJK: &str =
+    "日月星辰天地玄黄山水木火金石田土风雨雷电海川江河龙虎鸟兽鱼虫花草树竹春夏秋冬东西南北内外上下高低长短大小多女人父母兄弟福寿安康喜";
+
+/// 64 distinct Cyrillic alphabet letters (uppercase + lowercase)
+pub const DOMAIN_CYRILLIC: &str =
+    "АБВГДЕЖЗИЙКЛМНОПРСТУФХЦЧШЩЪЫЬЭЮЯабвгдежзийклмнопрстуфхцчшщъыьэюя";
+
+/// 64 distinct European accented / Latin Extended letters (French, German, Spanish, Portuguese, Nordic)
+pub const DOMAIN_LATIN_EXTENDED: &str =
+    "ÀÁÂÃÄÅÆÇÈÉÊËÌÍÎÏÐÑÒÓÔÕÖØÙÚÛÜÝÞßàáâãäåæçèéêëìíîïðñòóôõöøùúûüýþÿŒœ";
+
+/// 64 distinct Greek alphabet letters and symbols
+pub const DOMAIN_GREEK: &str = "ΑΒΓΔΕΖΗΘΙΚΛΜΝΞΟΠΡΣΤΥΦΧΨΩαβγδεζηθικλμνξοπρστυφχψωΆΈΉΊΌΎΏάέήίόύώΪΫ";
+
+/// 64 distinct Japanese Kana characters (Hiragana and Katakana)
+pub const DOMAIN_JAPANESE_KANA: &str =
+    "あいうえおかきくけこさしすせそたちつてとなにぬねのはひふへほまみむめもやゆよらりるれろわをんアイウエオカキクケコサシスセソタチツ";
+
+/// 64 distinct Arabic alphabet letters and symbols
+pub const DOMAIN_ARABIC: &str = "ابتثجحخدذرزسشصضطظعغفقكلمنهويءآأؤإئىة٠١٢٣٤٥٦٧٨٩ـ،؛؟٪٫٭۩۞۝؎؏ؐؑؒؓؔگچپژ";
+
+/// 64 distinct Hebrew alphabet letters and diacritics
+pub const DOMAIN_HEBREW: &str = "אבגדהוזחטיכךלמםנןסעפףצץקרשתװױײ׳״ֱֲֳִֵֶַָֹֻּֽ֑֖֛֢֣֤֦֧֪֚֭֮֒֓֔֕֗֘֙֜֝֞֟֠֡֨֩֫֬֯";
+
+/// 64 distinct Devanagari script characters (Hindi / Sanskrit / Marathi)
+pub const DOMAIN_DEVANAGARI: &str =
+    "अआइईउऊऋएऐओऔकखगघङचछजझञटठडढणतथदधनपफबभमयरलवशषसह०१२३४५६७८९ॐऽ।॥ािीुूृेैोौ्ंः";
+
+/// Extensible domain preset for 1P/Multi-P visual challenge grids.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default, serde::Serialize, serde::Deserialize)]
 pub enum DomainPreset {
     #[default]
     Alphanumeric,
     Emoji,
     Symbols,
+    Cjk,
+    Cyrillic,
+    LatinExtended,
+    Greek,
+    JapaneseKana,
+    Arabic,
+    Hebrew,
+    Devanagari,
 }
 
 impl DomainPreset {
@@ -802,8 +839,152 @@ impl DomainPreset {
             DomainPreset::Alphanumeric => DOMAIN_ALPHANUMERIC.chars().collect(),
             DomainPreset::Emoji => DOMAIN_EMOJI.chars().collect(),
             DomainPreset::Symbols => DOMAIN_SYMBOLS.chars().collect(),
+            DomainPreset::Cjk => DOMAIN_CJK.chars().collect(),
+            DomainPreset::Cyrillic => DOMAIN_CYRILLIC.chars().collect(),
+            DomainPreset::LatinExtended => DOMAIN_LATIN_EXTENDED.chars().collect(),
+            DomainPreset::Greek => DOMAIN_GREEK.chars().collect(),
+            DomainPreset::JapaneseKana => DOMAIN_JAPANESE_KANA.chars().collect(),
+            DomainPreset::Arabic => DOMAIN_ARABIC.chars().collect(),
+            DomainPreset::Hebrew => DOMAIN_HEBREW.chars().collect(),
+            DomainPreset::Devanagari => DOMAIN_DEVANAGARI.chars().collect(),
         }
     }
+}
+
+/// Returns true if a character belongs to Unicode Emoji / Pictograph blocks.
+pub fn is_emoji(c: char) -> bool {
+    let cp = c as u32;
+    (0x1F300..=0x1F5FF).contains(&cp)
+        || (0x1F600..=0x1F64F).contains(&cp)
+        || (0x1F680..=0x1F6FF).contains(&cp)
+        || (0x1F700..=0x1F77F).contains(&cp)
+        || (0x1F780..=0x1F7FF).contains(&cp)
+        || (0x1F800..=0x1F8FF).contains(&cp)
+        || (0x1F900..=0x1F9FF).contains(&cp)
+        || (0x1FA00..=0x1FA6F).contains(&cp)
+        || (0x1FA70..=0x1FAFF).contains(&cp)
+        || (0x2600..=0x26FF).contains(&cp)
+        || (0x2700..=0x27BF).contains(&cp)
+}
+
+/// Dynamically resolves or generates a 64-character uniform visual script domain for ANY valid Unicode / UTF-8 character.
+pub fn resolve_domain_for_char(target_char: char) -> Vec<char> {
+    if DOMAIN_ALPHANUMERIC.contains(target_char) {
+        return DomainPreset::Alphanumeric.characters();
+    }
+    if DOMAIN_EMOJI.contains(target_char) || is_emoji(target_char) {
+        let mut chars = DomainPreset::Emoji.characters();
+        if !chars.contains(&target_char) {
+            chars[0] = target_char;
+        }
+        return chars;
+    }
+    if DOMAIN_SYMBOLS.contains(target_char) {
+        return DomainPreset::Symbols.characters();
+    }
+    if DOMAIN_CJK.contains(target_char)
+        || (0x4E00..=0x9FFF).contains(&(target_char as u32))
+        || (0x3400..=0x4DBF).contains(&(target_char as u32))
+    {
+        let mut chars = DomainPreset::Cjk.characters();
+        if !chars.contains(&target_char) {
+            chars[0] = target_char;
+        }
+        return chars;
+    }
+    if DOMAIN_CYRILLIC.contains(target_char) || (0x0400..=0x04FF).contains(&(target_char as u32)) {
+        let mut chars = DomainPreset::Cyrillic.characters();
+        if !chars.contains(&target_char) {
+            chars[0] = target_char;
+        }
+        return chars;
+    }
+    if DOMAIN_LATIN_EXTENDED.contains(target_char)
+        || (0x00C0..=0x024F).contains(&(target_char as u32))
+    {
+        let mut chars = DomainPreset::LatinExtended.characters();
+        if !chars.contains(&target_char) {
+            chars[0] = target_char;
+        }
+        return chars;
+    }
+    if DOMAIN_GREEK.contains(target_char) || (0x0370..=0x03FF).contains(&(target_char as u32)) {
+        let mut chars = DomainPreset::Greek.characters();
+        if !chars.contains(&target_char) {
+            chars[0] = target_char;
+        }
+        return chars;
+    }
+    if DOMAIN_JAPANESE_KANA.contains(target_char)
+        || (0x3040..=0x30FF).contains(&(target_char as u32))
+    {
+        let mut chars = DomainPreset::JapaneseKana.characters();
+        if !chars.contains(&target_char) {
+            chars[0] = target_char;
+        }
+        return chars;
+    }
+    if DOMAIN_ARABIC.contains(target_char) || (0x0600..=0x06FF).contains(&(target_char as u32)) {
+        let mut chars = DomainPreset::Arabic.characters();
+        if !chars.contains(&target_char) {
+            chars[0] = target_char;
+        }
+        return chars;
+    }
+    if DOMAIN_HEBREW.contains(target_char) || (0x0590..=0x05FF).contains(&(target_char as u32)) {
+        let mut chars = DomainPreset::Hebrew.characters();
+        if !chars.contains(&target_char) {
+            chars[0] = target_char;
+        }
+        return chars;
+    }
+    if DOMAIN_DEVANAGARI.contains(target_char) || (0x0900..=0x097F).contains(&(target_char as u32))
+    {
+        let mut chars = DomainPreset::Devanagari.characters();
+        if !chars.contains(&target_char) {
+            chars[0] = target_char;
+        }
+        return chars;
+    }
+
+    // Dynamic Unicode script block generator for ANY other UTF-8 codepoint (e.g. Hangul, Thai, Runes)
+    generate_dynamic_unicode_domain(target_char)
+}
+
+/// Fallback generator creating 64 coherent characters in the target codepoint's Unicode neighborhood.
+fn generate_dynamic_unicode_domain(target_char: char) -> Vec<char> {
+    let mut chars = Vec::with_capacity(64);
+    chars.push(target_char);
+
+    let cp = target_char as u32;
+    let base = cp & !0x3F;
+
+    for offset in -64i32..128i32 {
+        let candidate = (base as i32 + offset) as u32;
+        if (0x20..=0x10FFFF).contains(&candidate) && !(0xD800..=0xDFFF).contains(&candidate) {
+            if let Some(ch) = char::from_u32(candidate) {
+                if !ch.is_control() && !chars.contains(&ch) {
+                    chars.push(ch);
+                    if chars.len() == 64 {
+                        break;
+                    }
+                }
+            }
+        }
+    }
+
+    // Pad if needed from alphanumeric so exactly 64 unique chars are always returned
+    for p in DOMAIN_ALPHANUMERIC.chars() {
+        if chars.len() >= 64 {
+            break;
+        }
+        if !chars.contains(&p) {
+            chars.push(p);
+        }
+    }
+
+    chars.truncate(64);
+    chars
 }
 
 pub fn default_color_hex_map() -> std::collections::HashMap<String, String> {
@@ -833,9 +1014,9 @@ pub fn get_cyclic_target_char(password: &[char], round: u32) -> char {
     password[idx]
 }
 
-/// Generates a visual Multi-P challenge for a given round and total rounds using an explicit domain preset.
+/// Helper: builds a ChallengeData struct and expected direction from a 64-character pool.
 #[allow(clippy::too_many_arguments)]
-pub fn generate_multip_challenge_with_preset<R: rand::Rng>(
+fn generate_multip_challenge_from_pool<R: rand::Rng>(
     session_id: &str,
     challenge_id: &str,
     payload_digest: &str,
@@ -844,11 +1025,10 @@ pub fn generate_multip_challenge_with_preset<R: rand::Rng>(
     target_char: char,
     round: u32,
     total_rounds: u32,
-    preset: DomainPreset,
+    mut grid_chars: Vec<char>,
     legend: &std::collections::HashMap<String, String>,
     rng: &mut R,
 ) -> (ChallengeData, String) {
-    let mut grid_chars = preset.characters();
     assert_eq!(
         grid_chars.len(),
         64,
@@ -919,8 +1099,43 @@ pub fn generate_multip_challenge_with_preset<R: rand::Rng>(
     (data, expected)
 }
 
+/// Generates a visual Multi-P challenge for a given round and total rounds using an explicit domain preset.
+#[allow(clippy::too_many_arguments)]
+pub fn generate_multip_challenge_with_preset<R: rand::Rng>(
+    session_id: &str,
+    challenge_id: &str,
+    payload_digest: &str,
+    key_fingerprint: &str,
+    timeout_remaining_secs: u64,
+    target_char: char,
+    round: u32,
+    total_rounds: u32,
+    preset: DomainPreset,
+    legend: &std::collections::HashMap<String, String>,
+    rng: &mut R,
+) -> (ChallengeData, String) {
+    let mut grid_chars = preset.characters();
+    if !grid_chars.contains(&target_char) {
+        let idx = rng.gen_range(0..grid_chars.len());
+        grid_chars[idx] = target_char;
+    }
+    generate_multip_challenge_from_pool(
+        session_id,
+        challenge_id,
+        payload_digest,
+        key_fingerprint,
+        timeout_remaining_secs,
+        target_char,
+        round,
+        total_rounds,
+        grid_chars,
+        legend,
+        rng,
+    )
+}
+
 /// Generates a visual Multi-P challenge, automatically selecting the matching domain preset
-/// for the target character.
+/// for any arbitrary UTF-8 character.
 #[allow(clippy::too_many_arguments)]
 pub fn generate_multip_challenge<R: rand::Rng>(
     session_id: &str,
@@ -934,15 +1149,8 @@ pub fn generate_multip_challenge<R: rand::Rng>(
     legend: &std::collections::HashMap<String, String>,
     rng: &mut R,
 ) -> (ChallengeData, String) {
-    let preset = if DOMAIN_EMOJI.contains(target_char) {
-        DomainPreset::Emoji
-    } else if DOMAIN_SYMBOLS.contains(target_char) {
-        DomainPreset::Symbols
-    } else {
-        DomainPreset::Alphanumeric
-    };
-
-    generate_multip_challenge_with_preset(
+    let grid_chars = resolve_domain_for_char(target_char);
+    generate_multip_challenge_from_pool(
         session_id,
         challenge_id,
         payload_digest,
@@ -951,7 +1159,7 @@ pub fn generate_multip_challenge<R: rand::Rng>(
         target_char,
         round,
         total_rounds,
-        preset,
+        grid_chars,
         legend,
         rng,
     )
@@ -1565,6 +1773,125 @@ Eagp7/dv/A6/Qyk8noDDgO4fO5RNSIRGh0vPbbt3g8BJf+Ub2mqVCiFoDUhbC3YVYqmMqm\n\
         assert_eq!(challenge.color_groups.yellow.len(), 16);
 
         assert!(verify_1p_response(&expected, &expected));
+    }
+
+    #[test]
+    fn test_1p_challenge_cjk_domain() {
+        let mut rng = rand::thread_rng();
+        let legend = default_direction_legend();
+        let secret = '龙';
+
+        let (challenge, expected) = generate_1p_challenge(
+            "sess-cjk",
+            "chal-cjk",
+            "deadbeef",
+            "SHA256:fingerprint",
+            60,
+            secret,
+            &legend,
+            &mut rng,
+        );
+
+        assert_eq!(challenge.grid.chars().count(), 64);
+        assert!(challenge.grid.contains('龙'));
+        assert_eq!(challenge.color_groups.red.len(), 16);
+        assert_eq!(challenge.color_groups.green.len(), 16);
+        assert_eq!(challenge.color_groups.blue.len(), 16);
+        assert_eq!(challenge.color_groups.yellow.len(), 16);
+        assert!(verify_1p_response(&expected, &expected));
+    }
+
+    #[test]
+    fn test_1p_challenge_cyrillic_domain() {
+        let mut rng = rand::thread_rng();
+        let legend = default_direction_legend();
+        let secret = 'Ж';
+
+        let (challenge, expected) = generate_1p_challenge(
+            "sess-cyrillic",
+            "chal-cyrillic",
+            "deadbeef",
+            "SHA256:fingerprint",
+            60,
+            secret,
+            &legend,
+            &mut rng,
+        );
+
+        assert_eq!(challenge.grid.chars().count(), 64);
+        assert!(challenge.grid.contains('Ж'));
+        assert!(verify_1p_response(&expected, &expected));
+    }
+
+    #[test]
+    fn test_1p_challenge_latin_extended_domain() {
+        let mut rng = rand::thread_rng();
+        let legend = default_direction_legend();
+        let secret = 'é';
+
+        let (challenge, expected) = generate_1p_challenge(
+            "sess-latinext",
+            "chal-latinext",
+            "deadbeef",
+            "SHA256:fingerprint",
+            60,
+            secret,
+            &legend,
+            &mut rng,
+        );
+
+        assert_eq!(challenge.grid.chars().count(), 64);
+        assert!(challenge.grid.contains('é'));
+        assert!(verify_1p_response(&expected, &expected));
+    }
+
+    #[test]
+    fn test_1p_challenge_greek_domain() {
+        let mut rng = rand::thread_rng();
+        let legend = default_direction_legend();
+        let secret = 'Ψ';
+
+        let (challenge, expected) = generate_1p_challenge(
+            "sess-greek",
+            "chal-greek",
+            "deadbeef",
+            "SHA256:fingerprint",
+            60,
+            secret,
+            &legend,
+            &mut rng,
+        );
+
+        assert_eq!(challenge.grid.chars().count(), 64);
+        assert!(challenge.grid.contains('Ψ'));
+        assert!(verify_1p_response(&expected, &expected));
+    }
+
+    #[test]
+    fn test_1p_challenge_universal_dynamic_unicode() {
+        let mut rng = rand::thread_rng();
+        let legend = default_direction_legend();
+        // Test Hangul (Korean), Thai, and Runes
+        for &secret in &['한', 'ก', 'ᚠ'] {
+            let (challenge, expected) = generate_1p_challenge(
+                "sess-dyn",
+                "chal-dyn",
+                "deadbeef",
+                "SHA256:fingerprint",
+                60,
+                secret,
+                &legend,
+                &mut rng,
+            );
+
+            assert_eq!(challenge.grid.chars().count(), 64);
+            assert!(challenge.grid.contains(secret));
+            assert_eq!(challenge.color_groups.red.len(), 16);
+            assert_eq!(challenge.color_groups.green.len(), 16);
+            assert_eq!(challenge.color_groups.blue.len(), 16);
+            assert_eq!(challenge.color_groups.yellow.len(), 16);
+            assert!(verify_1p_response(&expected, &expected));
+        }
     }
 
     #[test]

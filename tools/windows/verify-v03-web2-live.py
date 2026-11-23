@@ -117,6 +117,11 @@ def run_web2_verification():
     if not uv_bin:
         uv_bin = "uv"
 
+    ssh_bin = r"C:\Windows\System32\OpenSSH\ssh.exe"
+    if not os.path.exists(ssh_bin):
+        ssh_bin = shutil.which("ssh.exe") or "ssh"
+    subprocess.run(["cmd.exe", "/c", r"del \\?\N:\hack\humbled\NUL"], capture_output=True)
+
     results = []
 
     # 1. Start Signer
@@ -154,6 +159,7 @@ def run_web2_verification():
     if not auth_line:
         kill_proc(web_proc)
         kill_proc(signer_proc)
+        subprocess.run(["cmd.exe", "/c", r"del \\?\N:\hack\humbled\NUL"], capture_output=True)
         raise RuntimeError("Failed to retrieve authorized_keys line from signer!")
 
     os.makedirs(os.path.dirname(AUTH_KEYS_PATH), exist_ok=True)
@@ -172,6 +178,7 @@ def run_web2_verification():
     if not wait_for_port(SSHD_PORT, timeout=15.0):
         kill_proc(web_proc)
         kill_proc(signer_proc)
+        subprocess.run(["cmd.exe", "/c", r"del \\?\N:\hack\humbled\NUL"], capture_output=True)
         raise RuntimeError("SSH server failed to bind port!")
     print(f"[+] SSH server active on port {SSHD_PORT}")
 
@@ -306,7 +313,7 @@ def run_web2_verification():
         env["SSH_AUTH_SOCK"] = PIPE_NAME
 
         ssh_cmd = [
-            "ssh.exe",
+            ssh_bin,
             "-p", str(SSHD_PORT),
             "-o", "StrictHostKeyChecking=no",
             "-o", "UserKnownHostsFile=NUL",
@@ -422,6 +429,7 @@ def run_web2_verification():
         kill_proc(sshd_proc)
         kill_proc(web_proc)
         kill_proc(signer_proc)
+        subprocess.run(["cmd.exe", "/c", r"del \\?\N:\hack\humbled\NUL"], capture_output=True)
 
     print("\n" + "=" * 80)
     print("   PHASE B VERIFICATION SUMMARY")

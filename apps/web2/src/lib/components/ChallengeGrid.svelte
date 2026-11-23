@@ -34,12 +34,21 @@
 	});
 
 	// Find active highlight char (search takes precedence, then secretChar)
-	const highlightedChar = $derived(searchInput.trim().slice(-1) || secretChar || null);
+	const highlightedChar = $derived(
+		(searchInput.trim() ? Array.from(searchInput.trim()).pop() : null) || secretChar || null
+	);
 
 	// Get info for the highlighted character
 	const highlightedInfo = $derived.by(() => {
 		if (!highlightedChar) return null;
-		return allItems.find((item) => item.char.toLowerCase() === highlightedChar.toLowerCase()) || null;
+		return (
+			allItems.find(
+				(item) =>
+					item.char === highlightedChar ||
+					item.char.toLowerCase() === highlightedChar.toLowerCase() ||
+					item.char.toUpperCase() === highlightedChar.toUpperCase()
+			) || null
+		);
 	});
 
 	// Get info for the currently hovered character
@@ -116,9 +125,16 @@
 		}
 	} as const;
 
+	const SVG_FONT_STACK =
+		"'JetBrains Mono', ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, 'Segoe UI Emoji', 'Noto Color Emoji', 'Apple Color Emoji', 'Segoe UI Symbol', 'Noto Sans CJK SC', 'PingFang SC', 'Microsoft YaHei', sans-serif";
+
 	function isMatch(char: string) {
 		if (!highlightedChar) return false;
-		return char.toLowerCase() === highlightedChar.toLowerCase();
+		return (
+			char === highlightedChar ||
+			char.toLowerCase() === highlightedChar.toLowerCase() ||
+			char.toUpperCase() === highlightedChar.toUpperCase()
+		);
 	}
 </script>
 
@@ -208,7 +224,7 @@
 				type="text"
 				placeholder="Pinpoint character..."
 				bind:value={searchInput}
-				maxlength={2}
+				maxlength={16}
 				class="w-full pl-8 pr-7 py-1.5 bg-black/40 border border-white/[0.08] focus:border-white/20 rounded-xl text-xs font-mono text-zinc-200 placeholder:text-zinc-600 focus:outline-none transition-colors"
 			/>
 			{#if searchInput}
@@ -290,8 +306,8 @@
 									x="50"
 									y="68"
 									text-anchor="middle"
-									font-size="40"
-									font-family="monospace"
+									font-size={item.char.length > 1 || (item.char.codePointAt(0) ?? 0) > 255 ? '32' : '40'}
+									font-family={SVG_FONT_STACK}
 									font-weight="bold"
 									fill={matched ? '#ffffff' : theme.text}
 									class="select-none pointer-events-none tracking-normal"
@@ -373,7 +389,7 @@
 									y={cy + 4.5}
 									text-anchor="middle"
 									font-size={matched ? '14' : '11'}
-									font-family="monospace"
+									font-family={SVG_FONT_STACK}
 									font-weight="bold"
 									fill={matched ? '#ffffff' : theme.text}
 									class="select-none pointer-events-none"
@@ -438,7 +454,7 @@
 									y={cy + 4}
 									text-anchor="middle"
 									font-size={matched ? '13' : '10'}
-									font-family="monospace"
+									font-family={SVG_FONT_STACK}
 									font-weight="bold"
 									fill={matched ? '#ffffff' : theme.text}
 									class="select-none pointer-events-none"
@@ -490,7 +506,7 @@
 									y={cy + 4.5}
 									text-anchor="middle"
 									font-size={matched ? '14' : '11'}
-									font-family="monospace"
+									font-family={SVG_FONT_STACK}
 									font-weight="bold"
 									fill={matched ? '#ffffff' : theme.text}
 									class="select-none pointer-events-none"

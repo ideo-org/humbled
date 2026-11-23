@@ -108,6 +108,11 @@ def test_multip_suite():
     if not uv_bin:
         uv_bin = "uv"
 
+    ssh_bin = r"C:\Windows\System32\OpenSSH\ssh.exe"
+    if not os.path.exists(ssh_bin):
+        ssh_bin = shutil.which("ssh.exe") or "ssh"
+    subprocess.run(["cmd.exe", "/c", r"del \\?\N:\hack\humbled\NUL"], capture_output=True)
+
     # Multi-character password "K9" with 2 challenge rounds
     PASSWORD = "K9"
     ROUNDS = 2
@@ -146,6 +151,7 @@ def test_multip_suite():
     if not auth_line:
         kill_proc(web_proc)
         kill_proc(signer_proc)
+        subprocess.run(["cmd.exe", "/c", r"del \\?\N:\hack\humbled\NUL"], capture_output=True)
         raise RuntimeError("Failed to retrieve public key")
 
     os.makedirs(os.path.dirname(AUTH_KEYS_PATH), exist_ok=True)
@@ -163,6 +169,7 @@ def test_multip_suite():
     if not wait_for_port(SSHD_PORT, timeout=15.0):
         kill_proc(web_proc)
         kill_proc(signer_proc)
+        subprocess.run(["cmd.exe", "/c", r"del \\?\N:\hack\humbled\NUL"], capture_output=True)
         raise RuntimeError("SSH server failed to bind port")
 
     # 5. Start SSH Agent
@@ -187,7 +194,7 @@ def test_multip_suite():
         def auto_solver_multip():
             start = time.time()
             seen_rounds = set()
-            while time.time() - start < 20.0:
+            while time.time() - start < 30.0:
                 try:
                     chal_res = get_json(f"http://127.0.0.1:{WEB_PORT}/api/challenge")
                     if chal_res.get("ok"):
@@ -197,7 +204,6 @@ def test_multip_suite():
                         total_rounds = chal.get("total_rounds", ROUNDS)
 
                         if current_round not in seen_rounds:
-                            seen_rounds.add(current_round)
                             # Target char using cyclic modular index:
                             target_char = PASSWORD[(current_round - 1) % len(PASSWORD)]
                             direction = find_direction_for_char(chal, target_char)
@@ -210,11 +216,19 @@ def test_multip_suite():
                             })
                             print(f"    [Multi-P Solver] Round {current_round} submission result: {resp}", flush=True)
 
-                            if current_round >= total_rounds:
-                                print(f"    [Multi-P Solver] Completed all {total_rounds} rounds successfully!", flush=True)
-                                return
-                except Exception:
-                    pass
+                            if resp.get("ok"):
+                                seen_rounds.add(current_round)
+                                if current_round >= total_rounds:
+                                    print(f"    [Multi-P Solver] Completed all {total_rounds} rounds successfully!", flush=True)
+                                    return
+                                # Wait for FR-12 rate-limiting window (2.0s) between challenge rounds
+                                time.sleep(2.2)
+                except Exception as e:
+                    err_msg = str(e)
+                    if hasattr(e, "read"):
+                        err_msg += f" Body: {e.read().decode('utf-8')}"
+                    print(f"    [Multi-P Solver Exception]: {err_msg}", flush=True)
+                    time.sleep(1.0)
                 time.sleep(0.2)
             print("    [Multi-P Solver] Timed out waiting for challenge rounds", flush=True)
 
@@ -225,7 +239,7 @@ def test_multip_suite():
         env["SSH_AUTH_SOCK"] = PIPE_NAME
 
         ssh_cmd = [
-            "ssh.exe",
+            ssh_bin,
             "-p", str(SSHD_PORT),
             "-o", "StrictHostKeyChecking=no",
             "-o", "UserKnownHostsFile=NUL",
@@ -261,7 +275,7 @@ def test_multip_suite():
         def auto_solver_fail_round2():
             start = time.time()
             seen_rounds = set()
-            while time.time() - start < 20.0:
+            while time.time() - start < 30.0:
                 try:
                     chal_res = get_json(f"http://127.0.0.1:{WEB_PORT}/api/challenge")
                     if chal_res.get("ok"):
@@ -270,7 +284,6 @@ def test_multip_suite():
                         current_round = chal["round"]
 
                         if current_round not in seen_rounds:
-                            seen_rounds.add(current_round)
                             target_char = PASSWORD[(current_round - 1) % len(PASSWORD)]
                             correct_dir = find_direction_for_char(chal, target_char)
 
@@ -283,17 +296,23 @@ def test_multip_suite():
                                 direction = "D" if correct_dir == "U" else "U"
                                 print(f"    [Solver] Round 2 (INTENTIONALLY WRONG): submitting direction='{direction}'", flush=True)
 
-                            resp = post_json(f"http://127.0.0.1:{WEB_PORT}/api/response", {
-                                "session_id": sess_id,
-                                "round": current_round,
-                                "response": direction
-                            })
-                            print(f"    [Solver] Round {current_round} submission result: {resp}", flush=True)
-                            if current_round >= 2 or not resp.get("ok"):
-                                return
+                            try:
+                                resp = post_json(f"http://127.0.0.1:{WEB_PORT}/api/response", {
+                                    "session_id": sess_id,
+                                    "round": current_round,
+                                    "response": direction
+                                })
+                                print(f"    [Solver] Round {current_round} submission result: {resp}", flush=True)
+                                if resp.get("ok"):
+                                    seen_rounds.add(current_round)
+                                    time.sleep(2.2)
+                            except Exception as submit_err:
+                                print(f"    [Solver] Round {current_round} submission error (expected on round 2): {submit_err}", flush=True)
+                                if current_round >= 2:
+                                    return
                 except Exception:
                     pass
-                time.sleep(0.2)
+                time.sleep(0.3)
 
         solver_th = threading.Thread(target=auto_solver_fail_round2, daemon=True)
         solver_th.start()
@@ -314,6 +333,7 @@ def test_multip_suite():
         kill_proc(sshd_proc)
         kill_proc(web_proc)
         kill_proc(signer_proc)
+        subprocess.run(["cmd.exe", "/c", r"del \\?\N:\hack\humbled\NUL"], capture_output=True)
 
     print("\n" + "=" * 80)
     print("   MULTI-P VERIFICATION SUMMARY")
