@@ -282,6 +282,10 @@ impl DabaoOwc {
         self.current_counter.load(Ordering::SeqCst)
     }
 
+    pub fn counter(&self) -> u64 {
+        self.get()
+    }
+
     /// Atomically consume an authorization token/step. Returns true if newly consumed.
     pub fn consume_token(&self, token_id: &str) -> bool {
         if let Ok(mut set) = self.consumed_tokens.lock() {
@@ -302,6 +306,14 @@ impl DabaoOwc {
             set.contains(token_id)
         } else {
             true
+        }
+    }
+
+    /// Resets the counter and consumed token set to a specified baseline (for simulated reprovisioning).
+    pub fn reset(&self, baseline: u64) {
+        self.current_counter.store(baseline, Ordering::SeqCst);
+        if let Ok(mut set) = self.consumed_tokens.lock() {
+            set.clear();
         }
     }
 }
@@ -350,6 +362,14 @@ impl DabaoTamper {
         let count = self.tamper_event_count.load(Ordering::Relaxed);
         let reason = self.last_reason.lock().ok().and_then(|r| r.clone());
         (t, count, reason)
+    }
+
+    /// Resets the tamper latch and clears the last reason (reprovisioning / repair).
+    pub fn reset(&self) {
+        self.tampered.store(false, Ordering::SeqCst);
+        if let Ok(mut r) = self.last_reason.lock() {
+            *r = None;
+        }
     }
 }
 

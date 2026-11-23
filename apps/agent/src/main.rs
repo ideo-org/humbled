@@ -308,6 +308,57 @@ fn main() -> io::Result<()> {
         ))
     };
 
+    // Auto-export public key for setup and OpenSSH authorized_keys
+    let home = env::var("USERPROFILE").unwrap_or_else(|_| env::var("HOME").unwrap_or_default());
+    let humbled_keys_dir = std::path::PathBuf::from(&home)
+        .join(".humbled")
+        .join("keys");
+    let _ = std::fs::create_dir_all(&humbled_keys_dir);
+    let _ = std::fs::create_dir_all(".ai");
+
+    if let Ok(ids) = backend.get_identities() {
+        if let Some((wire_pub, comm)) = ids.first() {
+            let authorized_line = make_authorized_keys_line(wire_pub, comm);
+            let target_file = humbled_keys_dir.join("demo.pub");
+            let _ = std::fs::write(&target_file, &authorized_line);
+            let _ = std::fs::write(".ai/demo.pub", &authorized_line);
+            println!(
+                "[INFO] Exported active public key to {}",
+                target_file.display()
+            );
+            println!("[INFO] Public key: {}", authorized_line);
+        }
+    }
+
+    println!("\n================================================================================");
+    println!("STOCK OPENSSH CLIENT CONFIGURATION (ZERO WRAPPER)");
+    println!("Add the following block to your ~/.ssh/config:");
+    println!("--------------------------------------------------------------------------------");
+    #[cfg(windows)]
+    {
+        println!("Host humbled-target");
+        println!("    HostName <your-server-ip-or-host>");
+        println!("    User <ssh-user>");
+        println!("    IdentityAgent {}", pipe_name);
+    }
+    #[cfg(not(windows))]
+    {
+        println!("Host humbled-target");
+        println!("    HostName <your-server-ip-or-host>");
+        println!("    User <ssh-user>");
+        println!("    IdentityAgent ~/.humbled/agent.sock");
+    }
+    println!("--------------------------------------------------------------------------------");
+    println!("Or connect directly via command line:");
+    #[cfg(windows)]
+    println!(
+        "    ssh.exe -o \"IdentityAgent={}\" <user>@<host>",
+        pipe_name
+    );
+    #[cfg(not(windows))]
+    println!("    ssh -o IdentityAgent=~/.humbled/agent.sock <user>@<host>");
+    println!("================================================================================\n");
+
     #[cfg(windows)]
     {
         win_pipe::start_named_pipe_listener(pipe_name.clone(), Arc::clone(&backend));

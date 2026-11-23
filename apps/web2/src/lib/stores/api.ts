@@ -9,7 +9,12 @@ import type {
 	GenerateKeyResponse,
 	SetActiveKeyResponse,
 	DeleteKeyResponse,
-	DabaoSiliconTelemetry
+	DabaoSiliconTelemetry,
+	GetEventLogResponse,
+	ResetEnclaveResponse,
+	SimulateRollbackResponse,
+	SetupConfigResponse,
+	DiagnosticsResponse
 } from '../types/protocol.js';
 
 const DEFAULT_API_BASE = '';
@@ -460,6 +465,112 @@ export async function triggerTamperSimulation(
 		return {
 			ok: false,
 			error: err instanceof Error ? err.message : 'Network error triggering tamper simulation'
+		};
+	}
+}
+
+export async function fetchEventLog(
+	correlationId = '',
+	limit = 100,
+	apiBase = DEFAULT_API_BASE
+): Promise<ApiResponse<GetEventLogResponse>> {
+	try {
+		const url = new URL(`${apiBase}/api/events`, window.location.origin);
+		if (correlationId) url.searchParams.set('correlation_id', correlationId);
+		if (limit) url.searchParams.set('limit', String(limit));
+		const res = await fetch(url.toString(), {
+			headers: { Accept: 'application/json' }
+		});
+		return await res.json();
+	} catch (err) {
+		return {
+			ok: false,
+			error: err instanceof Error ? err.message : 'Network error fetching event log'
+		};
+	}
+}
+
+export async function resetEnclave(
+	token = '',
+	apiBase = DEFAULT_API_BASE
+): Promise<ApiResponse<ResetEnclaveResponse>> {
+	try {
+		const headers: Record<string, string> = {
+			'Content-Type': 'application/json',
+			Accept: 'application/json'
+		};
+		if (token) {
+			headers['Authorization'] = `Bearer ${token}`;
+		}
+		const res = await fetch(`${apiBase}/api/admin/reset`, {
+			method: 'POST',
+			headers,
+			body: JSON.stringify({ token })
+		});
+		return await res.json();
+	} catch (err) {
+		return {
+			ok: false,
+			error: err instanceof Error ? err.message : 'Network error resetting enclave'
+		};
+	}
+}
+
+export async function simulateRollback(
+	targetCounter: number,
+	token = '',
+	apiBase = DEFAULT_API_BASE
+): Promise<ApiResponse<SimulateRollbackResponse>> {
+	try {
+		const headers: Record<string, string> = {
+			'Content-Type': 'application/json',
+			Accept: 'application/json'
+		};
+		if (token) {
+			headers['Authorization'] = `Bearer ${token}`;
+		}
+		const res = await fetch(`${apiBase}/api/admin/rollback`, {
+			method: 'POST',
+			headers,
+			body: JSON.stringify({ target_counter: targetCounter, token })
+		});
+		return await res.json();
+	} catch (err) {
+		return {
+			ok: false,
+			error: err instanceof Error ? err.message : 'Network error simulating rollback'
+		};
+	}
+}
+
+export async function fetchSetupConfig(
+	apiBase = DEFAULT_API_BASE
+): Promise<ApiResponse<SetupConfigResponse>> {
+	try {
+		const res = await fetch(`${apiBase}/api/setup/config`, {
+			headers: { Accept: 'application/json' }
+		});
+		return await res.json();
+	} catch (err) {
+		return {
+			ok: false,
+			error: err instanceof Error ? err.message : 'Network error fetching setup configuration'
+		};
+	}
+}
+
+export async function fetchDiagnostics(
+	apiBase = DEFAULT_API_BASE
+): Promise<ApiResponse<DiagnosticsResponse>> {
+	try {
+		const res = await fetch(`${apiBase}/api/diagnostics`, {
+			headers: { Accept: 'application/json' }
+		});
+		return await res.json();
+	} catch (err) {
+		return {
+			ok: false,
+			error: err instanceof Error ? err.message : 'Network error fetching diagnostics'
 		};
 	}
 }

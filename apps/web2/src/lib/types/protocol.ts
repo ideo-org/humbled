@@ -131,3 +131,53 @@ export interface DabaoSiliconTelemetry {
 	tamper_event_count: number;
 	active_rram_slots: number;
 }
+
+export interface EventRecord {
+	id: number;
+	timestamp: number;
+	correlation_id: string;
+	provenance: string;
+	category: string;
+	summary: string;
+	details?: string;
+}
+
+export interface GetEventLogResponse {
+	events: EventRecord[];
+	total_count: number;
+}
+
+export interface ResetEnclaveResponse {
+	success: boolean;
+	message: string;
+	active_key_fingerprint: string;
+	owc_counter: number;
+	tampered: boolean;
+}
+
+export interface SimulateRollbackResponse {
+	rejected: boolean;
+	current_counter: number;
+	attempted_counter: number;
+	message: string;
+}
+
+export interface SetupConfigResponse {
+	platform: string;
+	identity_agent: string;
+	config_snippet: string;
+	authorized_keys_line: string;
+	public_key?: Record<string, unknown>;
+}
+
+export interface DiagnosticItem {
+	name: string;
+	status: 'PASS' | 'FAIL' | 'WARN' | 'INFO';
+	details: string;
+}
+
+export interface DiagnosticsResponse {
+	all_healthy: boolean;
+	diagnostics: DiagnosticItem[];
+	telemetry?: DabaoSiliconTelemetry;
+}

@@ -40,6 +40,9 @@ pub enum Opcode {
     DeleteKey = 17,
     GetDabaoTelemetry = 18,
     TriggerTamper = 19,
+    ResetEnclave = 20,
+    GetEventLog = 21,
+    SimulateRollback = 22,
 }
 
 impl TryFrom<u8> for Opcode {
@@ -67,6 +70,9 @@ impl TryFrom<u8> for Opcode {
             17 => Ok(Opcode::DeleteKey),
             18 => Ok(Opcode::GetDabaoTelemetry),
             19 => Ok(Opcode::TriggerTamper),
+            20 => Ok(Opcode::ResetEnclave),
+            21 => Ok(Opcode::GetEventLog),
+            22 => Ok(Opcode::SimulateRollback),
             other => Err(ProtocolError::UnsupportedOpcode(other)),
         }
     }
@@ -458,6 +464,8 @@ pub struct BeginSigningRequestPayload {
     pub timeout_secs: u64,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub key_fingerprint: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub correlation_id: Option<String>,
 }
 
 impl BeginSigningRequestPayload {
@@ -468,11 +476,17 @@ impl BeginSigningRequestPayload {
             key_type: SSH_KEY_TYPE.to_string(),
             timeout_secs,
             key_fingerprint: None,
+            correlation_id: None,
         }
     }
 
     pub fn with_fingerprint(mut self, fingerprint: impl Into<String>) -> Self {
         self.key_fingerprint = Some(fingerprint.into());
+        self
+    }
+
+    pub fn with_correlation_id(mut self, correlation_id: impl Into<String>) -> Self {
+        self.correlation_id = Some(correlation_id.into());
         self
     }
 }
@@ -483,6 +497,8 @@ pub struct BeginSigningResponsePayload {
     pub challenge_id: String,
     pub expires_at: u64,
     pub timeout_secs: u64,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub correlation_id: Option<String>,
 }
 
 #[derive(serde::Serialize, serde::Deserialize, Debug, Clone, PartialEq, Eq)]
@@ -516,6 +532,8 @@ pub struct ChallengeData {
     pub timeout_remaining_secs: u64,
     pub payload_digest: String,
     pub key_fingerprint: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub correlation_id: Option<String>,
 }
 
 #[derive(serde::Serialize, serde::Deserialize, Debug, Clone, Copy, PartialEq, Eq, Default)]
@@ -585,6 +603,10 @@ pub struct SessionStatusResponse {
     pub message: String,
     #[serde(default)]
     pub purpose: SessionPurpose,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub key_fingerprint: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub correlation_id: Option<String>,
 }
 
 #[derive(serde::Serialize, serde::Deserialize, Debug, Clone, PartialEq, Eq)]
@@ -722,6 +744,66 @@ pub struct TriggerTamperPayload {
 pub struct TriggerTamperResponse {
     pub tampered: bool,
     pub message: String,
+}
+
+#[derive(serde::Serialize, serde::Deserialize, Debug, Clone, PartialEq, Eq)]
+pub struct ResetEnclavePayload {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub token: Option<String>,
+}
+
+#[derive(serde::Serialize, serde::Deserialize, Debug, Clone, PartialEq, Eq)]
+pub struct ResetEnclaveResponse {
+    pub success: bool,
+    pub message: String,
+    pub active_key_fingerprint: String,
+    #[serde(default)]
+    pub owc_counter: u64,
+    #[serde(default)]
+    pub tampered: bool,
+}
+
+#[derive(serde::Serialize, serde::Deserialize, Debug, Clone, PartialEq, Eq)]
+pub struct SimulateRollbackPayload {
+    pub target_counter: u64,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub token: Option<String>,
+}
+
+#[derive(serde::Serialize, serde::Deserialize, Debug, Clone, PartialEq, Eq)]
+pub struct SimulateRollbackResponse {
+    pub rejected: bool,
+    pub current_counter: u64,
+    pub attempted_counter: u64,
+    pub message: String,
+}
+
+#[derive(serde::Serialize, serde::Deserialize, Debug, Clone, PartialEq, Eq)]
+pub struct EventRecord {
+    pub id: u64,
+    pub timestamp: u64,
+    pub correlation_id: String,
+    /// Provenance label per PRD 10.2: "application_event" | "simulated_hardware_event" | "derived_visualization"
+    pub provenance: String,
+    /// Category: "agent" | "session" | "signing" | "trng" | "rram" | "owc" | "tamper" | "admin"
+    pub category: String,
+    pub summary: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub details: Option<String>,
+}
+
+#[derive(serde::Serialize, serde::Deserialize, Debug, Clone, PartialEq, Eq, Default)]
+pub struct GetEventLogPayload {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub correlation_id: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub limit: Option<usize>,
+}
+
+#[derive(serde::Serialize, serde::Deserialize, Debug, Clone, PartialEq, Eq)]
+pub struct GetEventLogResponse {
+    pub events: Vec<EventRecord>,
+    pub total_count: usize,
 }
 
 fn default_auth_mode() -> String {
@@ -1094,6 +1176,7 @@ fn generate_multip_challenge_from_pool<R: rand::Rng>(
         timeout_remaining_secs,
         payload_digest: payload_digest.to_string(),
         key_fingerprint: key_fingerprint.to_string(),
+        correlation_id: None,
     };
 
     (data, expected)
@@ -1986,5 +2069,34 @@ Eagp7/dv/A6/Qyk8noDDgO4fO5RNSIRGh0vPbbt3g8BJf+Ub2mqVCiFoDUhbC3YVYqmMqm\n\
             assert_eq!(comment, "dabao@humbled-chip");
             assert_eq!(seed, DABAO_STATIC_SEED);
         }
+    }
+
+    #[test]
+    fn test_v07_protocol_types_and_opcodes() {
+        assert_eq!(Opcode::try_from(20).unwrap(), Opcode::ResetEnclave);
+        assert_eq!(Opcode::try_from(21).unwrap(), Opcode::GetEventLog);
+        assert_eq!(Opcode::try_from(22).unwrap(), Opcode::SimulateRollback);
+
+        let evt = EventRecord {
+            id: 1,
+            timestamp: 1700000000,
+            correlation_id: "corr-12345".to_string(),
+            provenance: "simulated_hardware_event".to_string(),
+            category: "rram".to_string(),
+            summary: "DPA chaff pass executed".to_string(),
+            details: Some("Slot shuffle verified".to_string()),
+        };
+        let ser = serde_json::to_string(&evt).unwrap();
+        let de: EventRecord = serde_json::from_str(&ser).unwrap();
+        assert_eq!(de.correlation_id, "corr-12345");
+        assert_eq!(de.provenance, "simulated_hardware_event");
+
+        let rb = SimulateRollbackPayload {
+            target_counter: 999,
+            token: None,
+        };
+        let ser_rb = serde_json::to_string(&rb).unwrap();
+        let de_rb: SimulateRollbackPayload = serde_json::from_str(&ser_rb).unwrap();
+        assert_eq!(de_rb.target_counter, 999);
     }
 }
