@@ -17,14 +17,14 @@ foreach ($procName in $processNames) {
 }
 
 # Stop any running python web servers or test ssh daemons
-Get-CimInstance Win32_Process -Filter "CommandLine LIKE '%apps/web/server.py%' OR CommandLine LIKE '%test_sshd.py%'" -ErrorAction SilentlyContinue | ForEach-Object {
-    Stop-Process -Id $_.ProcessId -Force -ErrorAction SilentlyContinue
-    Write-Host "[CLEANUP] Stopped python server PID $($_.ProcessId)" -ForegroundColor Green
-}
-
-# Free port 9999 and 44555 if held
-Get-NetTCPConnection -LocalPort 9999, 44555, 44556 -ErrorAction SilentlyContinue | ForEach-Object {
-    Stop-Process -Id $_.OwningProcess -Force -ErrorAction SilentlyContinue
+Get-Process -Name "python" -ErrorAction SilentlyContinue | ForEach-Object {
+    try {
+        $cmd = (Get-CimInstance Win32_Process -Filter "ProcessId = $($_.Id)" -ErrorAction SilentlyContinue).CommandLine
+        if ($cmd -like "*apps/web/server.py*" -or $cmd -like "*test_sshd.py*") {
+            Stop-Process -Id $_.Id -Force -ErrorAction SilentlyContinue
+            Write-Host "[CLEANUP] Stopped python server PID $($_.Id)" -ForegroundColor Green
+        }
+    } catch {}
 }
 
 # Remove running state file
