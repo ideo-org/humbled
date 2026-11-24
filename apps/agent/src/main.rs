@@ -320,13 +320,22 @@ fn main() -> io::Result<()> {
         if let Some((wire_pub, comm)) = ids.first() {
             let authorized_line = make_authorized_keys_line(wire_pub, comm);
             let target_file = humbled_keys_dir.join("demo.pub");
+            let default_file = humbled_keys_dir.join("default.pub");
             let _ = std::fs::write(&target_file, &authorized_line);
+            let _ = std::fs::write(&default_file, &authorized_line);
             let _ = std::fs::write(".ai/demo.pub", &authorized_line);
             println!(
-                "[INFO] Exported active public key to {}",
+                "[INFO] Exported active default public key to {}",
                 target_file.display()
             );
             println!("[INFO] Public key: {}", authorized_line);
+        }
+
+        for (wire_pub, comm) in &ids {
+            let line = make_authorized_keys_line(wire_pub, comm);
+            let safe_name = comm.replace(['/', '\\', ':', '*', '?', '"', '<', '>', '|', '@'], "_");
+            let file = humbled_keys_dir.join(format!("{safe_name}.pub"));
+            let _ = std::fs::write(&file, &line);
         }
     }
 
