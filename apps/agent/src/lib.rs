@@ -169,7 +169,13 @@ impl AgentBackend for HostedBackend {
                 let mut keys = keys_resp.keys;
                 // Option A fallback: Prioritize user's chosen active/default key to index 0
                 // When IdentityFile is not set in ~/.ssh/config, OpenSSH attempts this key first
-                keys.sort_by_key(|k| if k.fingerprint == keys_resp.active_fingerprint { 0 } else { 1 });
+                keys.sort_by_key(|k| {
+                    if k.fingerprint == keys_resp.active_fingerprint {
+                        0
+                    } else {
+                        1
+                    }
+                });
                 return Ok(keys
                     .into_iter()
                     .map(|k| (k.ssh_wire_blob, k.comment))
@@ -249,7 +255,9 @@ impl AgentBackend for HostedBackend {
         if let Err(ref e) = begin_resp {
             let err_str = e.to_string();
             if err_str.contains("busy") || err_str.contains("Busy") {
-                eprintln!("[HUMBLED AUTH] Stale session on signer detected, clearing for new request...");
+                eprintln!(
+                    "[HUMBLED AUTH] Stale session on signer detected, clearing for new request..."
+                );
                 let _ = client.cancel_request("");
                 std::thread::sleep(std::time::Duration::from_millis(150));
                 begin_resp = client.begin_signing_request_with_key_and_correlation(

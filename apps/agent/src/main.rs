@@ -337,6 +337,21 @@ fn main() -> io::Result<()> {
             let file = humbled_keys_dir.join(format!("{safe_name}.pub"));
             let _ = std::fs::write(&file, &line);
         }
+
+        #[cfg(windows)]
+        {
+            if let Ok(username) = env::var("USERNAME") {
+                let humbled_dir = std::path::PathBuf::from(&home).join(".humbled");
+                let _ = std::process::Command::new("icacls")
+                    .args([
+                        humbled_dir.to_string_lossy().as_ref(),
+                        "/inheritance:r",
+                        "/grant:r",
+                        &format!("{}:(OI)(CI)F", username),
+                    ])
+                    .output();
+            }
+        }
     }
 
     println!("\n================================================================================");
