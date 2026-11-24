@@ -166,8 +166,11 @@ impl AgentBackend for HostedBackend {
         let mut client = self.connect()?;
         if let Ok(keys_resp) = client.list_keys() {
             if !keys_resp.keys.is_empty() {
-                return Ok(keys_resp
-                    .keys
+                let mut keys = keys_resp.keys;
+                // Option A fallback: Prioritize user's chosen active/default key to index 0
+                // When IdentityFile is not set in ~/.ssh/config, OpenSSH attempts this key first
+                keys.sort_by_key(|k| if k.fingerprint == keys_resp.active_fingerprint { 0 } else { 1 });
+                return Ok(keys
                     .into_iter()
                     .map(|k| (k.ssh_wire_blob, k.comment))
                     .collect());
