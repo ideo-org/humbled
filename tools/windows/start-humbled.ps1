@@ -2,7 +2,7 @@
 .SYNOPSIS
     Starts the full hosted Humbled v0.2 stack:
     - Signer Service (with visual challenge authorization)
-    - Visual Authorization Local Web Server (loopback http://127.0.0.1:44556)
+    - Visual Authorization Local Web Server (loopback http://127.0.0.1:9999)
     - SSH Agent Adapter (Named Pipe \\.\pipe\humbled-ssh-agent)
 #>
 
@@ -14,7 +14,7 @@ param(
     [string]$Comment = "humbled-hosted@xous",
     [string]$PipeName = "\\.\pipe\humbled-ssh-agent",
     [int]$SignerPort = 44555,
-    [int]$WebPort = 44556,
+    [int]$WebPort = 9999,
     [string]$SecretChar = "1",
     [string]$Client = "web2",
     [switch]$Bypass
@@ -78,6 +78,14 @@ if ($Client -eq "web2" -and -not (Test-Path "N:\hack\humbled\apps\web2\build\ind
 Write-Host "Starting Humbled Visual Authorization Web Server ($Client) on http://127.0.0.1:$WebPort/..." -ForegroundColor Yellow
 $webProc = Start-Process -FilePath "python" -ArgumentList $webScript, "--port", "$WebPort", "--signer", "127.0.0.1:$SignerPort", "--client", $Client -NoNewWindow -PassThru
 Start-Sleep -Milliseconds 800
+
+# Automatically open WebApp in default browser
+try {
+    Start-Process "http://127.0.0.1:$WebPort/"
+    Write-Host "[INFO] Opened Humbled Web UI in default browser: http://127.0.0.1:$WebPort/" -ForegroundColor Green
+} catch {
+    Write-Host "[WARN] Could not automatically launch default browser: $_" -ForegroundColor Yellow
+}
 
 Write-Host "Starting Humbled SSH-Agent Adapter on $PipeName..." -ForegroundColor Yellow
 $agentArgs = @("--signer", "127.0.0.1:$SignerPort", "--pipe", $PipeName, "--web-ui", "http://127.0.0.1:$WebPort")

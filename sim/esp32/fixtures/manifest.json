@@ -2,7 +2,7 @@
   "version": "0.3.0",
   "client": "web2",
   "budget_bytes": 1572864,
-  "total_bytes": 306054,
+  "total_bytes": 306052,
   "utilization_pct": 19.46,
   "file_count": 19,
   "files": [
@@ -105,13 +105,13 @@
     {
       "path": "/_app/version.json",
       "size_bytes": 27,
-      "sha256": "2afa1cf3534b8731a08d59f50be7fa6a04e57447b3e0bbc50a9011616be07065",
+      "sha256": "6557a0de2d1c032d05d87eb5e7f360b8bd264f53b96a0c94d30f78e3222ce155",
       "mime_type": "application/json"
     },
     {
       "path": "/index.html",
-      "size_bytes": 1437,
-      "sha256": "66653594da48eae922c790114e9d3c2c85bad4d3c2530506041d9cf1326cf3c3",
+      "size_bytes": 1435,
+      "sha256": "8b4a162c8f3b3cf5848a625f234a916d6e84d2c7c8b84b5b5e530e6e793bfb8a",
       "mime_type": "text/html; charset=utf-8"
     },
     {
