@@ -6,7 +6,6 @@
 //! - Mock In-Memory Signer (when `--mock` is enabled)
 
 use std::io::{self, Cursor, Read, Write};
-use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
 use thiserror::Error;
 
@@ -134,16 +133,16 @@ pub struct HostedBackend {
     signer_addr: String,
     web_ui_url: String,
     require_challenge: bool,
-    active_signing: Arc<AtomicBool>,
+    signing_lock: Arc<std::sync::Mutex<()>>,
 }
 
 impl HostedBackend {
     pub fn new(signer_addr: &str) -> Self {
         Self {
             signer_addr: signer_addr.to_string(),
-            web_ui_url: "http://127.0.0.1:44556".to_string(),
+            web_ui_url: "http://127.0.0.1:9999".to_string(),
             require_challenge: true,
-            active_signing: Arc::new(AtomicBool::new(false)),
+            signing_lock: Arc::new(std::sync::Mutex::new(())),
         }
     }
 
@@ -152,20 +151,13 @@ impl HostedBackend {
             signer_addr: signer_addr.to_string(),
             web_ui_url: web_ui_url.to_string(),
             require_challenge,
-            active_signing: Arc::new(AtomicBool::new(false)),
+            signing_lock: Arc::new(std::sync::Mutex::new(())),
         }
     }
 
     fn connect(&self) -> Result<HumbledClient, AgentError> {
         HumbledClient::connect(&self.signer_addr)
             .map_err(|e| AgentError::BackendUnavailable(format!("{}: {}", self.signer_addr, e)))
-    }
-}
-
-struct SigningGuard(Arc<AtomicBool>);
-impl Drop for SigningGuard {
-    fn drop(&mut self) {
-        self.0.store(false, Ordering::SeqCst);
     }
 }
 
@@ -222,17 +214,11 @@ impl AgentBackend for HostedBackend {
             return Ok(sign_resp.ssh_signature_blob);
         }
 
-        // AG-04: Enforce single active interactive signing request
-        if self
-            .active_signing
-            .compare_exchange(false, true, Ordering::SeqCst, Ordering::SeqCst)
-            .is_err()
-        {
-            return Err(AgentError::SigningFailed(
-                "Agent busy: another interactive signing request is currently active".to_string(),
-            ));
-        }
-        let _guard = SigningGuard(Arc::clone(&self.active_signing));
+        // AG-04: Serialize interactive signing requests with Mutex queue so parallel calls queue gracefully
+        let _guard = self
+            .signing_lock
+            .lock()
+            .map_err(|e| AgentError::SigningFailed(format!("Lock error: {e}")))?;
 
         // v0.2 / v0.7 Challenge-Gated Signing Flow
         use sha2::{Digest, Sha256};
@@ -248,14 +234,32 @@ impl AgentBackend for HostedBackend {
         println!("[HUMBLED AUTH] Key Comment:      {}", matching_key.comment);
         println!("[HUMBLED AUTH] Payload Digest:   {}", payload_digest);
 
-        let begin_resp = client
-            .begin_signing_request_with_key_and_correlation(
-                &payload_digest,
-                data.len(),
-                60,
-                Some(&key_fingerprint),
-                Some(&correlation_id),
-            )
+        let mut begin_resp = client.begin_signing_request_with_key_and_correlation(
+            &payload_digest,
+            data.len(),
+            30, // Strict 30s challenge timeout
+            Some(&key_fingerprint),
+            Some(&correlation_id),
+        );
+
+        // Auto-heal: If signer is busy from a stale/abandoned session, cancel it and retry immediately
+        if let Err(ref e) = begin_resp {
+            let err_str = e.to_string();
+            if err_str.contains("busy") || err_str.contains("Busy") {
+                eprintln!("[HUMBLED AUTH] Stale session on signer detected, clearing for new request...");
+                let _ = client.cancel_request("");
+                std::thread::sleep(std::time::Duration::from_millis(150));
+                begin_resp = client.begin_signing_request_with_key_and_correlation(
+                    &payload_digest,
+                    data.len(),
+                    30,
+                    Some(&key_fingerprint),
+                    Some(&correlation_id),
+                );
+            }
+        }
+
+        let begin_resp = begin_resp
             .map_err(|e| AgentError::SigningFailed(format!("Failed to initiate challenge: {e}")))?;
 
         let session_id = begin_resp.session_id;
@@ -281,20 +285,33 @@ impl AgentBackend for HostedBackend {
 
         #[cfg(target_os = "windows")]
         {
-            let _ = std::process::Command::new("cmd")
-                .args(["/c", "start", &auth_url])
+            // Direct ShellExecute via explorer.exe (immune to CMD syntax and quoting issues)
+            let launched = std::process::Command::new("explorer.exe")
+                .arg(&auth_url)
+                .spawn();
+            if launched.is_err() {
+                // Fallback: cmd /c start "" <url>
+                let _ = std::process::Command::new("cmd")
+                    .args(["/c", "start", "", &auth_url])
+                    .spawn();
+            }
+        }
+        #[cfg(not(target_os = "windows"))]
+        {
+            let _ = std::process::Command::new("xdg-open")
+                .arg(&auth_url)
                 .spawn();
         }
 
         let start_time = std::time::Instant::now();
-        let timeout = std::time::Duration::from_secs(60);
+        let timeout = std::time::Duration::from_secs(30);
 
         let signing_result = (|| -> Result<Vec<u8>, AgentError> {
             loop {
                 if start_time.elapsed() > timeout {
-                    println!("[HUMBLED AUTH] Timed out waiting for browser challenge completion.");
+                    println!("[HUMBLED AUTH] Visual challenge authorization timed out (strict 30s limit). Session cancelled.");
                     return Err(AgentError::SigningFailed(
-                        "Visual challenge authorization timed out".into(),
+                        "Visual challenge authorization timed out (strict 30s limit)".into(),
                     ));
                 }
 

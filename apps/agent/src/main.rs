@@ -125,7 +125,7 @@ fn main() -> io::Result<()> {
     let mut pipe_name = r"\\.\pipe\humbled-ssh-agent".to_string();
     let mut tcp_addr: Option<String> = None;
     let mut comment = "humbled-agent@xous".to_string();
-    let mut web_ui_url = "http://127.0.0.1:44556".to_string();
+    let mut web_ui_url = "http://127.0.0.1:9999".to_string();
     let mut unprotected_bypass = false;
 
     let mut i = 1;
@@ -197,7 +197,7 @@ fn main() -> io::Result<()> {
                     "  --signer, -s <ADDR>        Address of hosted signer (default: 127.0.0.1:44555)"
                 );
                 println!(
-                    "  --web-ui, -w <URL>         URL of visual challenge UI (default: http://127.0.0.1:44556)"
+                    "  --web-ui, -w <URL>         URL of visual challenge UI (default: http://127.0.0.1:9999)"
                 );
                 println!("  --unprotected-v01-bypass   Bypass visual challenge authorization (legacy v0.1 mode)");
                 println!("  --pipe, -p <NAME>          Named pipe name (default: \\\\.\\pipe\\humbled-ssh-agent)");

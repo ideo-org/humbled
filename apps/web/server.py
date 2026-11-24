@@ -681,7 +681,7 @@ class HumbledWebHandler(BaseHTTPRequestHandler):
         sys.stdout.flush()
 
 
-def run_server(port: int = 44556, signer_addr: str = "127.0.0.1:44555", client: str = "web2", static_dir: str = None, config_path: str = None, disable_totp: bool = False):
+def run_server(port: int = 9999, signer_addr: str = "127.0.0.1:44555", client: str = "web2", static_dir: str = None, config_path: str = None, disable_totp: bool = False):
     base_dir = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
     if static_dir:
         resolved_static = os.path.abspath(static_dir)
@@ -727,7 +727,7 @@ def run_server(port: int = 44556, signer_addr: str = "127.0.0.1:44555", client: 
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description="Humbled Visual Authorization Web UI Server")
-    parser.add_argument("--port", "-p", type=int, default=44556, help="Port to listen on (default: 44556)")
+    parser.add_argument("--port", "-p", type=int, default=9999, help="Port to listen on (default: 9999)")
     parser.add_argument("--signer", "-s", type=str, default="127.0.0.1:44555", help="Address of Humbled signer (default: 127.0.0.1:44555)")
     parser.add_argument("--client", "-c", type=str, choices=["web", "web2"], default="web2", help="Client UI to serve: web2 (default v0.3 SvelteKit) or web (v0.2 legacy)")
     parser.add_argument("--static-dir", type=str, default=None, help="Explicit static directory to serve (overrides --client)")

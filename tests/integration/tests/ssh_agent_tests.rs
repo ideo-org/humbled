@@ -37,7 +37,7 @@ fn test_agent_with_hosted_signer_backend() {
     let _signer = spawn_test_signer(signer_addr);
     thread::sleep(std::time::Duration::from_millis(100));
 
-    let backend = HostedBackend::with_options(signer_addr, "http://127.0.0.1:44556", false);
+    let backend = HostedBackend::with_options(signer_addr, "http://127.0.0.1:9999", false);
 
     // 1. Request Identities
     let req_identities = vec![SSH_AGENTC_REQUEST_IDENTITIES];

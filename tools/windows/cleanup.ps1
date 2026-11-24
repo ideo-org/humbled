@@ -22,6 +22,11 @@ Get-CimInstance Win32_Process -Filter "CommandLine LIKE '%apps/web/server.py%' O
     Write-Host "[CLEANUP] Stopped python server PID $($_.ProcessId)" -ForegroundColor Green
 }
 
+# Free port 9999 and 44555 if held
+Get-NetTCPConnection -LocalPort 9999, 44555, 44556 -ErrorAction SilentlyContinue | ForEach-Object {
+    Stop-Process -Id $_.OwningProcess -Force -ErrorAction SilentlyContinue
+}
+
 # Remove running state file
 $stateFile = "N:\hack\humbled\.ai\humbled_running_state.json"
 if (Test-Path $stateFile) {
