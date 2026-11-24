@@ -237,7 +237,7 @@ impl AgentBackend for HostedBackend {
         let mut begin_resp = client.begin_signing_request_with_key_and_correlation(
             &payload_digest,
             data.len(),
-            30, // Strict 30s challenge timeout
+            60, // 60s base timeout (microkernel scales by number of rounds)
             Some(&key_fingerprint),
             Some(&correlation_id),
         );
@@ -252,7 +252,7 @@ impl AgentBackend for HostedBackend {
                 begin_resp = client.begin_signing_request_with_key_and_correlation(
                     &payload_digest,
                     data.len(),
-                    30,
+                    60,
                     Some(&key_fingerprint),
                     Some(&correlation_id),
                 );
@@ -263,6 +263,7 @@ impl AgentBackend for HostedBackend {
             .map_err(|e| AgentError::SigningFailed(format!("Failed to initiate challenge: {e}")))?;
 
         let session_id = begin_resp.session_id;
+        let session_timeout_secs = begin_resp.timeout_secs.max(60);
         let auth_url = format!("{}/?session={}", self.web_ui_url, session_id);
 
         let active_info = serde_json::json!({
@@ -304,15 +305,19 @@ impl AgentBackend for HostedBackend {
         }
 
         let start_time = std::time::Instant::now();
-        let timeout = std::time::Duration::from_secs(30);
+        let timeout = std::time::Duration::from_secs(session_timeout_secs);
 
         let signing_result = (|| -> Result<Vec<u8>, AgentError> {
             loop {
                 if start_time.elapsed() > timeout {
-                    println!("[HUMBLED AUTH] Visual challenge authorization timed out (strict 30s limit). Session cancelled.");
-                    return Err(AgentError::SigningFailed(
-                        "Visual challenge authorization timed out (strict 30s limit)".into(),
-                    ));
+                    println!(
+                        "[HUMBLED AUTH] Visual challenge authorization timed out ({}s limit). Session cancelled.",
+                        session_timeout_secs
+                    );
+                    return Err(AgentError::SigningFailed(format!(
+                        "Visual challenge authorization timed out ({}s limit)",
+                        session_timeout_secs
+                    )));
                 }
 
                 std::thread::sleep(std::time::Duration::from_millis(500));

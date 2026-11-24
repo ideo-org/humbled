@@ -635,11 +635,22 @@ impl SignerService {
         let session_id = format!("sess-{session_num:08x}");
         let challenge_id = format!("chal-{challenge_num:08x}");
 
-        let timeout = if req.timeout_secs == 0 {
+        let password = lock.password.clone();
+        let total_rounds = if lock.min_rounds == lock.max_rounds {
+            lock.min_rounds
+        } else {
+            let diff = lock.max_rounds - lock.min_rounds + 1;
+            lock.min_rounds + (lock.enclave.trng.next_u32_hardware() % diff)
+        };
+        let legend = lock.direction_legend.clone();
+
+        // 60 seconds baseline per round (scales with number of rounds)
+        let base_timeout = if req.timeout_secs == 0 {
             60
         } else {
             req.timeout_secs
         };
+        let timeout = (total_rounds as u64 * 60).max(base_timeout);
         let expires_at = now + timeout;
 
         let fingerprint = if let Some(ref fp) = req.key_fingerprint {
@@ -654,15 +665,6 @@ impl SignerService {
                 .map(|k| k.pubkey_info.fingerprint.clone())
                 .unwrap_or_default()
         };
-
-        let password = lock.password.clone();
-        let total_rounds = if lock.min_rounds == lock.max_rounds {
-            lock.min_rounds
-        } else {
-            let diff = lock.max_rounds - lock.min_rounds + 1;
-            lock.min_rounds + (lock.enclave.trng.next_u32_hardware() % diff)
-        };
-        let legend = lock.direction_legend.clone();
 
         let target_char = get_cyclic_target_char(&password, 1);
         let (mut challenge_data, expected_answer) = generate_multip_challenge(
