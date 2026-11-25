@@ -3,7 +3,8 @@ version: '3'
 
 vars:
   SIGNER_PORT: 44555
-  PIPE_NAME: '\\.\pipe\humbled-ssh-agent'
+  WEB_PORT: 44556
+  PIPE_NAME: '{{if eq OS "windows"}}\\.\pipe\humbled-ssh-agent{{else}}/tmp/humbled-ssh-agent.sock{{end}}'
   STATE_FILE: '.ai/humbled_running_state.json'
 
 tasks:
@@ -23,9 +24,9 @@ tasks:
       - 'Cargo.toml'
       - '**/Cargo.toml'
     generates:
-      - 'target/debug/humbled-agent.exe'
-      - 'target/debug/humbled-signer.exe'
-      - 'target/debug/humbled-xous-bridge.exe'
+      - 'target/debug/humbled-agent{{if eq OS "windows"}}.exe{{end}}'
+      - 'target/debug/humbled-signer{{if eq OS "windows"}}.exe{{end}}'
+      - 'target/debug/humbled-xous-bridge{{if eq OS "windows"}}.exe{{end}}'
     cmds:
       - cargo build --workspace
 
@@ -46,35 +47,92 @@ tasks:
     generates:
       - 'apps/web2/build/index.html'
     cmds:
-      - bun run --cwd apps/web2 build
+      - bun run --cwd apps/web2 build || npm run --prefix apps/web2 build
 
   check:web:
     desc: Run SvelteKit frontend diagnostics (svelte-check)
     cmds:
-      - bun run --cwd apps/web2 check
+      - bun run --cwd apps/web2 check || npm run --prefix apps/web2 check
 
   # =========================================================================
-  # Background Stack Management (Long-running Services & Daemon Topology)
+  # Background Stack Management (Cross-Platform & Windows/Mac Variants)
   # =========================================================================
 
   up:
-    desc: Start full Humbled stack in background with web2 UI (Signer + SSH Agent named pipe)
+    desc: Start full Humbled stack in background with web2 UI (Cross-platform)
     aliases: [start, "stack:up"]
+    deps: [build, build:web]
+    cmds:
+      - cmd: powershell.exe -ExecutionPolicy Bypass -File ./tools/windows/start-humbled.ps1
+        platforms: [windows]
+      - cmd: bash ./tools/linux/start-humbled.sh
+        platforms: [darwin, linux]
+
+  up:windows:
+    desc: Start full Humbled stack on Windows PowerShell (Signer + Web UI + SSH Agent)
     deps: [build, build:web]
     cmds:
       - powershell.exe -ExecutionPolicy Bypass -File ./tools/windows/start-humbled.ps1
 
+  up:mac:
+    desc: Start full Humbled stack on macOS (Darwin)
+    aliases: ["up:unix"]
+    deps: [build, build:web]
+    cmds:
+      - bash ./tools/linux/start-humbled.sh
+
   down:
-    desc: Stop all running background Humbled services & clean up state
+    desc: Stop all running background Humbled services & clean up state (Cross-platform)
     aliases: [stop, "stack:down"]
+    cmds:
+      - cmd: powershell.exe -ExecutionPolicy Bypass -File ./tools/windows/cleanup.ps1
+        platforms: [windows]
+      - cmd: bash ./tools/linux/cleanup.sh
+        platforms: [darwin, linux]
+
+  down:windows:
+    desc: Stop running Humbled services on Windows
     cmds:
       - powershell.exe -ExecutionPolicy Bypass -File ./tools/windows/cleanup.ps1
 
+  down:mac:
+    desc: Stop running Humbled services on macOS / Linux
+    aliases: ["down:unix"]
+    cmds:
+      - bash ./tools/linux/cleanup.sh
+
   status:
-    desc: Inspect status of background Humbled stack & active keys
+    desc: Inspect status of background Humbled stack & active keys (Cross-platform)
     aliases: ["stack:status"]
     cmds:
+      - cmd: powershell.exe -ExecutionPolicy Bypass -File ./tools/windows/status.ps1
+        platforms: [windows]
+      - cmd: pgrep -fl "humbled-" || echo "Humbled services stopped."
+        platforms: [darwin, linux]
+
+  status:windows:
+    desc: Inspect status of background Humbled stack on Windows
+    cmds:
       - powershell.exe -ExecutionPolicy Bypass -File ./tools/windows/status.ps1
+
+  doctor:
+    desc: Run environment health check (Cross-platform)
+    cmds:
+      - cmd: powershell.exe -ExecutionPolicy Bypass -File ./tools/windows/doctor.ps1
+        platforms: [windows]
+      - cmd: bash ./tools/linux/doctor.sh
+        platforms: [darwin, linux]
+
+  doctor:windows:
+    desc: Run 16-point environment doctor on Windows
+    cmds:
+      - powershell.exe -ExecutionPolicy Bypass -File ./tools/windows/doctor.ps1
+
+  doctor:mac:
+    desc: Run environment doctor on macOS / Linux
+    aliases: ["doctor:unix"]
+    cmds:
+      - bash ./tools/linux/doctor.sh
 
   # =========================================================================
   # Long-Running Foreground Development Servers
@@ -84,24 +142,24 @@ tasks:
     desc: Run Signer Service in foreground with live stream output
     deps: [build]
     cmds:
-      - ./target/debug/humbled-signer.exe --listen 127.0.0.1:{{.SIGNER_PORT}}
+      - ./target/debug/humbled-signer{{if eq OS "windows"}}.exe{{end}} --listen 127.0.0.1:{{.SIGNER_PORT}}
 
   dev:agent:
     desc: Run SSH-Agent Adapter in foreground connected to hosted Signer
     deps: [build]
     cmds:
-      - ./target/debug/humbled-agent.exe --signer 127.0.0.1:{{.SIGNER_PORT}} --pipe {{.PIPE_NAME}}
+      - ./target/debug/humbled-agent{{if eq OS "windows"}}.exe{{end}} --signer 127.0.0.1:{{.SIGNER_PORT}} --pipe {{.PIPE_NAME}}
 
   dev:mock:
     desc: Run SSH-Agent Adapter in foreground standalone mock mode
     deps: [build]
     cmds:
-      - ./target/debug/humbled-agent.exe --mock --pipe {{.PIPE_NAME}}
+      - ./target/debug/humbled-agent{{if eq OS "windows"}}.exe{{end}} --mock --pipe {{.PIPE_NAME}}
 
   dev:web:
     desc: Run SvelteKit web client development server (Vite dev)
     cmds:
-      - bun run --cwd apps/web2 dev
+      - bun run --cwd apps/web2 dev || npm run --prefix apps/web2 dev
 
   # =========================================================================
   # Watchers & Continuous Feedback (Background Watch Processes)
@@ -124,22 +182,58 @@ tasks:
       - cargo check --workspace --all-targets
 
   # =========================================================================
-  # Complex End-to-End Verification Lifecycles
+  # End-to-End Test Suites (Windows & Mac/Linux)
   # =========================================================================
 
-  e2e:ssh:
-    desc: Run full end-to-end SSH authentication test suite with Windows OpenSSH
+  test:v02:windows:
+    desc: Run full v0.2 acceptance test suite (18 Rust + 4 OpenSSH) on Windows
+    cmds:
+      - powershell.exe -ExecutionPolicy Bypass -File ./tools/windows/test-v02.ps1
+
+  test:v03:windows:
+    desc: Run full v0.3 acceptance test suite (Rust + web2 + live OpenSSH) on Windows
+    cmds:
+      - powershell.exe -ExecutionPolicy Bypass -File ./tools/windows/test-v03.ps1
+
+  test:ssh:windows:
+    desc: Run OpenSSH client authentication test suite on Windows
     deps: [build]
     cmds:
       - powershell.exe -ExecutionPolicy Bypass -File ./tools/windows/test-ssh.ps1
 
+  test:bio:windows:
+    desc: Run Baochip BIO simulation on Windows
+    cmds:
+      - powershell.exe -ExecutionPolicy Bypass -File ./tools/windows/test-bio.ps1
+
+  test:xous:windows:
+    desc: Verify hosted Xous signer service on Windows
+    deps: [build]
+    cmds:
+      - powershell.exe -ExecutionPolicy Bypass -File ./tools/windows/test-xous.ps1
+
+  e2e:ssh:
+    desc: Run full end-to-end SSH authentication test suite
+    deps: [build]
+    cmds:
+      - cmd: powershell.exe -ExecutionPolicy Bypass -File ./tools/windows/test-ssh.ps1
+        platforms: [windows]
+      - cmd: bash ./tools/linux/test-ssh.sh
+        platforms: [darwin, linux]
+
   e2e:bio:
     desc: Run Baochip BIO simulation (APB self-test + GPIO 21 blink firmware)
     cmds:
-      - powershell.exe -ExecutionPolicy Bypass -File ./tools/windows/test-bio.ps1
+      - cmd: powershell.exe -ExecutionPolicy Bypass -File ./tools/windows/test-bio.ps1
+        platforms: [windows]
+      - cmd: bash ./tools/linux/test-bio.sh
+        platforms: [darwin, linux]
 
   e2e:xous:
     desc: Verify hosted Xous signer service and host bridge
     deps: [build]
     cmds:
-      - powershell.exe -ExecutionPolicy Bypass -File ./tools/windows/test-xous.ps1
+      - cmd: powershell.exe -ExecutionPolicy Bypass -File ./tools/windows/test-xous.ps1
+        platforms: [windows]
+      - cmd: bash ./tools/linux/test-xous.sh
+        platforms: [darwin, linux]

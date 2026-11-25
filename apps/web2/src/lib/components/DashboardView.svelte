@@ -6,6 +6,7 @@
 	import CorrelatedEventTimeline from './CorrelatedEventTimeline.svelte';
 	import SetupWizard from './SetupWizard.svelte';
 	import AttackConsole from './AttackConsole.svelte';
+	import logo from '../assets/logo.png';
 
 	interface Props {
 		signerInfo: SignerInfo | null;
@@ -103,24 +104,29 @@
 		<!-- Hero / Microkernel Status Card -->
 		<div class="rounded-3xl border border-white/[0.08] bg-gradient-to-b from-[#0e1017]/90 to-[#08090d]/95 p-6 sm:p-7 backdrop-blur-2xl shadow-2xl space-y-4">
 			<div class="flex flex-col sm:flex-row sm:items-center justify-between gap-3 border-b border-white/[0.06] pb-5">
-				<div class="space-y-1.5">
-					<div class="flex items-center gap-2">
-						<span class="text-[10px] font-mono uppercase tracking-[0.2em] text-zinc-400">
-							Hardware Enclave Status
-						</span>
-						<span class="text-zinc-700">•</span>
-						<div class="flex items-center gap-1.5">
-							<span
-								class="h-2 w-2 rounded-full {isSignerOnline ? 'bg-emerald-400 shadow-sm shadow-emerald-400 animate-pulse' : 'bg-red-500'}"
-							></span>
-							<span class="text-xs font-mono {isSignerOnline ? 'text-emerald-400' : 'text-red-400'}">
-								{isSignerOnline ? 'Connected (Online)' : 'Relay Disconnected'}
-							</span>
-						</div>
+				<div class="flex items-center gap-3.5">
+					<div class="h-11 w-11 rounded-2xl bg-white/[0.03] border border-white/10 p-1 shadow-xl flex items-center justify-center shrink-0">
+						<img src={logo} alt="Humbled Emblem" class="h-full w-full object-contain filter brightness-110 drop-shadow-[0_0_8px_rgba(255,255,255,0.2)]" />
 					</div>
-					<h2 class="text-lg sm:text-xl font-bold tracking-tight text-white">
-						Humbled Hardware-Enforced SSH Signer
-					</h2>
+					<div class="space-y-1">
+						<div class="flex items-center gap-2">
+							<span class="text-[10px] font-mono uppercase tracking-[0.2em] text-zinc-400">
+								Hardware Enclave Status
+							</span>
+							<span class="text-zinc-700">•</span>
+							<div class="flex items-center gap-1.5">
+								<span
+									class="h-2 w-2 rounded-full {isSignerOnline ? 'bg-emerald-400 shadow-sm shadow-emerald-400 animate-pulse' : 'bg-red-500'}"
+								></span>
+								<span class="text-xs font-mono {isSignerOnline ? 'text-emerald-400' : 'text-red-400'}">
+									{isSignerOnline ? 'Connected (Online)' : 'Relay Disconnected'}
+								</span>
+							</div>
+						</div>
+						<h2 class="text-lg sm:text-xl font-bold tracking-tight text-white">
+							Humbled Hardware-Enforced SSH Signer
+						</h2>
+					</div>
 				</div>
 
 				<div class="flex items-center gap-2 self-start sm:self-auto font-mono text-xs">

@@ -1,3 +1,7 @@
+<p align="center">
+  <img src="docs/humbled-logo-nobg.png" alt="Humbled Logo" width="160" />
+</p>
+
 # Humbled — Hardware-Enforced SSH Authentication
 
 > *"Your laptop can ask. The chip decides."*

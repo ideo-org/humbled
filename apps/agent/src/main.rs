@@ -123,6 +123,11 @@ fn main() -> io::Result<()> {
     let mut custom_key_file: Option<std::path::PathBuf> = None;
     let mut signer_target = "127.0.0.1:44555".to_string();
     let mut pipe_name = r"\\.\pipe\humbled-ssh-agent".to_string();
+    let mut socket_path: Option<String> = if cfg!(unix) {
+        Some("/tmp/humbled-ssh-agent.sock".to_string())
+    } else {
+        None
+    };
     let mut tcp_addr: Option<String> = None;
     let mut comment = "humbled-agent@xous".to_string();
     let mut web_ui_url = "http://127.0.0.1:9999".to_string();
@@ -165,6 +170,12 @@ fn main() -> io::Result<()> {
             "--pipe" | "-p" => {
                 if i + 1 < args.len() {
                     pipe_name = args[i + 1].clone();
+                    i += 1;
+                }
+            }
+            "--socket" | "-S" => {
+                if i + 1 < args.len() {
+                    socket_path = Some(args[i + 1].clone());
                     i += 1;
                 }
             }
@@ -383,9 +394,51 @@ fn main() -> io::Result<()> {
     println!("    ssh -o IdentityAgent=~/.humbled/agent.sock <user>@<host>");
     println!("================================================================================\n");
 
+    let _ = socket_path.as_ref();
+
     #[cfg(windows)]
     {
         win_pipe::start_named_pipe_listener(pipe_name.clone(), Arc::clone(&backend));
+    }
+
+    #[cfg(unix)]
+    let mut _unix_active = false;
+    #[cfg(unix)]
+    if let Some(ref sock) = socket_path {
+        let sock_path = if sock.starts_with("~/") {
+            if let Ok(home) = std::env::var("HOME") {
+                format!("{}{}", home, &sock[1..])
+            } else {
+                sock.clone()
+            }
+        } else {
+            sock.clone()
+        };
+        let _ = std::fs::remove_file(&sock_path);
+        if let Some(parent) = std::path::Path::new(&sock_path).parent() {
+            let _ = std::fs::create_dir_all(parent);
+        }
+        let u_listener = std::os::unix::net::UnixListener::bind(&sock_path)?;
+        println!("[INFO] Unix domain socket listener active on {}", sock_path);
+        println!("[HINT] Point OpenSSH to this agent using:");
+        println!("       export SSH_AUTH_SOCK=\"{}\"", sock_path);
+        println!("       ssh-add -l");
+        _unix_active = true;
+
+        let b = Arc::clone(&backend);
+        thread::spawn(move || {
+            for stream in u_listener.incoming() {
+                match stream {
+                    Ok(stream) => {
+                        let b_clone = Arc::clone(&b);
+                        thread::spawn(move || {
+                            let _ = handle_agent_stream(b_clone.as_ref(), stream);
+                        });
+                    }
+                    Err(e) => eprintln!("[WARN] Unix socket accept error: {e}"),
+                }
+            }
+        });
     }
 
     // If TCP listening is specified (or as fallback)
