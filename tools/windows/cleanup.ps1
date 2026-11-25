@@ -6,6 +6,22 @@
 
 Write-Host "[CLEANUP] Stopping Humbled processes..." -ForegroundColor Yellow
 
+# 1. Kill tracked PIDs from running state file
+$stateFile = "N:\hack\humbled\.ai\humbled_running_state.json"
+if (Test-Path $stateFile) {
+    try {
+        $state = Get-Content $stateFile -Raw | ConvertFrom-Json
+        foreach ($pidProp in @($state.SignerPid, $state.WebPid, $state.AgentPid)) {
+            if ($pidProp) {
+                Stop-Process -Id $pidProp -Force -ErrorAction SilentlyContinue
+            }
+        }
+    } catch {}
+    Remove-Item -Force $stateFile -ErrorAction SilentlyContinue
+    Write-Host "[CLEANUP] Stopped tracked PIDs and removed state file." -ForegroundColor Green
+}
+
+# 2. Stop any remaining Humbled process binaries by name
 $processNames = @("humbled-signer", "humbled-agent", "xous-kernel", "xous-names", "xous-log")
 foreach ($procName in $processNames) {
     $procs = Get-Process -Name $procName -ErrorAction SilentlyContinue
@@ -16,22 +32,11 @@ foreach ($procName in $processNames) {
     }
 }
 
-# Stop any running python web servers or test ssh daemons
-Get-Process -Name "python" -ErrorAction SilentlyContinue | ForEach-Object {
-    try {
-        $cmd = (Get-CimInstance Win32_Process -Filter "ProcessId = $($_.Id)" -ErrorAction SilentlyContinue).CommandLine
-        if ($cmd -like "*apps/web/server.py*" -or $cmd -like "*test_sshd.py*") {
-            Stop-Process -Id $_.Id -Force -ErrorAction SilentlyContinue
-            Write-Host "[CLEANUP] Stopped python server PID $($_.Id)" -ForegroundColor Green
-        }
-    } catch {}
-}
-
-# Remove running state file
-$stateFile = "N:\hack\humbled\.ai\humbled_running_state.json"
-if (Test-Path $stateFile) {
-    Remove-Item -Force $stateFile -ErrorAction SilentlyContinue
-    Write-Host "[CLEANUP] Removed running state file" -ForegroundColor Green
-}
+# 3. Kill any process listening on ports 44555 or 44556 (signer & web server)
+try {
+    Get-NetTCPConnection -LocalPort 44555, 44556 -ErrorAction SilentlyContinue | ForEach-Object {
+        Stop-Process -Id $_.OwningProcess -Force -ErrorAction SilentlyContinue
+    }
+} catch {}
 
 Write-Host "[CLEANUP] Environment is clean." -ForegroundColor Green
