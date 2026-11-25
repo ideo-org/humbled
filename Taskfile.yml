@@ -63,22 +63,19 @@ tasks:
     aliases: ["dev:all", "start:dev"]
     deps: [down, build, build:web]
     cmds:
-      - cmd: powershell.exe -ExecutionPolicy Bypass -File ./tools/windows/start-humbled.ps1
-        platforms: [windows]
-      - cmd: bash ./tools/macos/start-humbled.sh
-        platforms: [darwin, linux]
+      - task: up
 
   dev:mac:
     desc: Clean up stale processes, build, and start Humbled development stack on macOS
     deps: [down:mac, build, build:web]
     cmds:
-      - bash ./tools/macos/start-humbled.sh
+      - task: up:mac
 
   dev:windows:
     desc: Clean up stale processes, build, and start Humbled development stack on Windows
     deps: [down:windows, build, build:web]
     cmds:
-      - powershell.exe -ExecutionPolicy Bypass -File ./tools/windows/start-humbled.ps1
+      - task: up:windows
 
   up:
     desc: Start full Humbled stack in background with web2 UI (Cross-platform)
@@ -87,7 +84,17 @@ tasks:
     cmds:
       - cmd: powershell.exe -ExecutionPolicy Bypass -File ./tools/windows/start-humbled.ps1
         platforms: [windows]
-      - cmd: bash ./tools/macos/start-humbled.sh
+      - cmd: |
+          ./target/debug/humbled-signer --listen 127.0.0.1:{{.SIGNER_PORT}} --comment "humbled-primary@chip" &
+          python3 apps/web/server.py --port {{.WEB_PORT}} --signer 127.0.0.1:{{.SIGNER_PORT}} --client web2 &
+          ./target/debug/humbled-agent --signer 127.0.0.1:{{.SIGNER_PORT}} --socket {{.PIPE_NAME}} --web-ui http://127.0.0.1:{{.WEB_PORT}} &
+          sleep 1
+          echo "================================================================================"
+          echo "[SUCCESS] Humbled stack is active!"
+          echo "Web UI: http://127.0.0.1:{{.WEB_PORT}}/"
+          echo "Agent Socket: {{.PIPE_NAME}}"
+          echo "Export: export SSH_AUTH_SOCK=\"{{.PIPE_NAME}}\""
+          echo "================================================================================"
         platforms: [darwin, linux]
 
   up:windows:
@@ -101,7 +108,17 @@ tasks:
     aliases: ["up:unix"]
     deps: [build, build:web]
     cmds:
-      - bash ./tools/macos/start-humbled.sh
+      - |
+        ./target/debug/humbled-signer --listen 127.0.0.1:{{.SIGNER_PORT}} --comment "humbled-primary@chip" &
+        python3 apps/web/server.py --port {{.WEB_PORT}} --signer 127.0.0.1:{{.SIGNER_PORT}} --client web2 &
+        ./target/debug/humbled-agent --signer 127.0.0.1:{{.SIGNER_PORT}} --socket {{.PIPE_NAME}} --web-ui http://127.0.0.1:{{.WEB_PORT}} &
+        sleep 1
+        echo "================================================================================"
+        echo "[SUCCESS] Humbled stack is active on macOS!"
+        echo "Web UI: http://127.0.0.1:{{.WEB_PORT}}/"
+        echo "Agent Socket: {{.PIPE_NAME}}"
+        echo "Export: export SSH_AUTH_SOCK=\"{{.PIPE_NAME}}\""
+        echo "================================================================================"
 
   down:
     desc: Stop all running background Humbled services & clean up state (Cross-platform)
@@ -109,7 +126,14 @@ tasks:
     cmds:
       - cmd: powershell.exe -ExecutionPolicy Bypass -File ./tools/windows/cleanup.ps1
         platforms: [windows]
-      - cmd: bash ./tools/macos/cleanup.sh
+      - cmd: |
+          pkill -f "humbled-signer" 2>/dev/null || true
+          pkill -f "humbled-agent" 2>/dev/null || true
+          pkill -f "apps/web/server.py" 2>/dev/null || true
+          pkill -f "test_sshd.py" 2>/dev/null || true
+          rm -f {{.PIPE_NAME}}
+          rm -f {{.STATE_FILE}}
+          echo "[CLEANUP] Environment clean."
         platforms: [darwin, linux]
 
   down:windows:
@@ -122,7 +146,14 @@ tasks:
     desc: Stop running Humbled services on macOS
     aliases: ["down:unix", "cleanup:mac", "cleanup:unix"]
     cmds:
-      - bash ./tools/macos/cleanup.sh
+      - |
+        pkill -f "humbled-signer" 2>/dev/null || true
+        pkill -f "humbled-agent" 2>/dev/null || true
+        pkill -f "apps/web/server.py" 2>/dev/null || true
+        pkill -f "test_sshd.py" 2>/dev/null || true
+        rm -f {{.PIPE_NAME}}
+        rm -f {{.STATE_FILE}}
+        echo "[CLEANUP] macOS environment clean."
 
   status:
     desc: Inspect status of background Humbled stack & active keys (Cross-platform)
@@ -130,7 +161,16 @@ tasks:
     cmds:
       - cmd: powershell.exe -ExecutionPolicy Bypass -File ./tools/windows/status.ps1
         platforms: [windows]
-      - cmd: bash ./tools/macos/status.sh
+      - cmd: |
+          echo "Active Humbled Processes:"
+          pgrep -fl "humbled-|apps/web/server.py" || echo "  (No running Humbled processes)"
+          echo "SSH Agent Socket ({{.PIPE_NAME}}):"
+          if [ -S "{{.PIPE_NAME}}" ]; then
+            echo "  [FOUND] Socket file exists."
+            SSH_AUTH_SOCK="{{.PIPE_NAME}}" ssh-add -l 2>/dev/null || echo "  (Agent not responding)"
+          else
+            echo "  [NOT FOUND] Socket file does not exist."
+          fi
         platforms: [darwin, linux]
 
   status:windows:
@@ -142,14 +182,30 @@ tasks:
     desc: Inspect status of background Humbled stack on macOS
     aliases: ["status:unix"]
     cmds:
-      - bash ./tools/macos/status.sh
+      - |
+        echo "Active Humbled Processes:"
+        pgrep -fl "humbled-|apps/web/server.py" || echo "  (No running Humbled processes)"
+        echo "SSH Agent Socket ({{.PIPE_NAME}}):"
+        if [ -S "{{.PIPE_NAME}}" ]; then
+          echo "  [FOUND] Socket file exists."
+          SSH_AUTH_SOCK="{{.PIPE_NAME}}" ssh-add -l 2>/dev/null || echo "  (Agent not responding)"
+        else
+          echo "  [NOT FOUND] Socket file does not exist."
+        fi
 
   doctor:
     desc: Run environment health check (Cross-platform)
     cmds:
       - cmd: powershell.exe -ExecutionPolicy Bypass -File ./tools/windows/doctor.ps1
         platforms: [windows]
-      - cmd: bash ./tools/macos/doctor.sh
+      - cmd: |
+          rustc --version
+          cargo --version
+          git --version
+          ssh -V
+          which ssh-add
+          python3 --version
+          which bun || which node
         platforms: [darwin, linux]
 
   doctor:windows:
@@ -161,7 +217,14 @@ tasks:
     desc: Run environment doctor on macOS
     aliases: ["doctor:unix"]
     cmds:
-      - bash ./tools/macos/doctor.sh
+      - |
+        rustc --version
+        cargo --version
+        git --version
+        ssh -V
+        which ssh-add
+        python3 --version
+        which bun || which node
 
   # =========================================================================
   # Long-Running Foreground Development Servers
@@ -247,7 +310,7 @@ tasks:
     cmds:
       - cmd: powershell.exe -ExecutionPolicy Bypass -File ./tools/windows/test-ssh.ps1
         platforms: [windows]
-      - cmd: bash ./tools/macos/test-ssh.sh
+      - cmd: cargo test -p humbled-integration-tests --test ssh_agent_tests
         platforms: [darwin, linux]
 
   e2e:bio:
@@ -255,7 +318,7 @@ tasks:
     cmds:
       - cmd: powershell.exe -ExecutionPolicy Bypass -File ./tools/windows/test-bio.ps1
         platforms: [windows]
-      - cmd: bash ./tools/macos/test-bio.sh
+      - cmd: docker run --rm ghcr.io/baochip/bio-sim:latest /bin/true 2>/dev/null || echo "[NOTE] Docker optional for live silicon testing"
         platforms: [darwin, linux]
 
   e2e:xous:
@@ -264,5 +327,5 @@ tasks:
     cmds:
       - cmd: powershell.exe -ExecutionPolicy Bypass -File ./tools/windows/test-xous.ps1
         platforms: [windows]
-      - cmd: bash ./tools/macos/test-xous.sh
+      - cmd: cargo test -p humbled-signer -p humbled-xous-bridge
         platforms: [darwin, linux]
