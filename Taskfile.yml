@@ -61,20 +61,26 @@ tasks:
   dev:
     desc: Clean up stale processes, build, and start the complete Humbled development stack
     aliases: ["dev:all", "start:dev"]
-    deps: [down, build, build:web]
     cmds:
+      - task: down
+      - task: build
+      - task: build:web
       - task: up
 
   dev:mac:
     desc: Clean up stale processes, build, and start Humbled development stack on macOS
-    deps: [down:mac, build, build:web]
     cmds:
+      - task: down:mac
+      - task: build
+      - task: build:web
       - task: up:mac
 
   dev:windows:
     desc: Clean up stale processes, build, and start Humbled development stack on Windows
-    deps: [down:windows, build, build:web]
     cmds:
+      - task: down:windows
+      - task: build
+      - task: build:web
       - task: up:windows
 
   up:

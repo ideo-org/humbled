@@ -59,8 +59,11 @@ Get-Process -Name "humbled-signer", "humbled-agent" -ErrorAction SilentlyContinu
 # TEST 1: Real SSH Authentication Success
 # -----------------------------------------------------------------------------
 Write-Host "`n[PHASE 5 - TEST 1] Starting Hosted Signer + SSH Agent Adapter..." -ForegroundColor Yellow
-$signerProc1 = Start-Process -FilePath $signerBin -ArgumentList "--listen", "127.0.0.1:$signerPort", "--comment", "e2e-user@humbled" -PassThru
-Start-Sleep -Milliseconds 800
+$signerProc1 = Start-Process -FilePath $signerBin -ArgumentList "--listen", "127.0.0.1:$signerPort", "--comment", "e2e-user@humbled", "--unprotected-v01-bypass" -PassThru
+if (-not (Wait-PortListening $signerPort 10)) {
+    Write-Host "[FAIL] Timed out waiting for signer to bind to port $signerPort" -ForegroundColor Red
+    exit 1
+}
 
 # Retrieve active public key authorized_keys entry
 $infoOut = & $bridgeBin --info --target 127.0.0.1:$signerPort 2>&1
@@ -71,20 +74,20 @@ Write-Host "[PHASE 5 - TEST 1] Generated Ephemeral Public Key:"
 Write-Host "                   $authLine"
 
 # Start agent
-$agentProc = Start-Process -FilePath $agentBin -ArgumentList "--signer", "127.0.0.1:$signerPort", "--pipe", $pipeName -PassThru
-Start-Sleep -Milliseconds 800
+$agentProc = Start-Process -FilePath $agentBin -ArgumentList "--signer", "127.0.0.1:$signerPort", "--pipe", $pipeName, "--unprotected-v01-bypass" -PassThru
+Start-Sleep -Milliseconds 1000
 
 # Start test SSH server with matching authorized_keys
 Write-Host "[PHASE 5 - TEST 1] Launching test SSH server on port $sshPort..." -ForegroundColor Yellow
 $sshdProc = Start-Process -FilePath $uvBin -ArgumentList "run", "--with", "asyncssh", "--with", "cryptography", "python", $sshdScript, "--port", "$sshPort", "--authorized-keys", "$expDir\authorized_keys" -PassThru
-if (-not (Wait-PortListening $sshPort)) {
+if (-not (Wait-PortListening $sshPort 15)) {
     Write-Host "[WARN] Timed out waiting for test SSH server to bind to port $sshPort" -ForegroundColor Yellow
 }
 
 $env:SSH_AUTH_SOCK = $pipeName
 
 Write-Host "[PHASE 5 - TEST 1] Executing OpenSSH client authentication..." -ForegroundColor Yellow
-$sshSuccessOut = & "C:\Windows\System32\OpenSSH\ssh.exe" -p $sshPort -o StrictHostKeyChecking=no -o UserKnownHostsFile=NUL -o PasswordAuthentication=no -o PubkeyAuthentication=yes -o BatchMode=yes testuser@127.0.0.1 test 2>&1
+$sshSuccessOut = & "C:\Windows\System32\OpenSSH\ssh.exe" -p $sshPort -o ConnectTimeout=5 -o StrictHostKeyChecking=no -o UserKnownHostsFile=NUL -o PasswordAuthentication=no -o PubkeyAuthentication=yes -o BatchMode=yes testuser@127.0.0.1 test 2>&1
 Write-Host "$sshSuccessOut"
 
 $test1Passed = ($sshSuccessOut -match "HUMBLED_SSH_AUTH_SUCCESS")
@@ -116,8 +119,8 @@ if ($test2Passed) {
 # TEST 3: Wrong Key Failure Test
 # -----------------------------------------------------------------------------
 Write-Host "`n[PHASE 5 - TEST 3] Restarting signer and configuring DIFFERENT valid key in authorized_keys (Negative Test)..." -ForegroundColor Yellow
-$signerProc2 = Start-Process -FilePath $signerBin -ArgumentList "--listen", "127.0.0.1:$signerPort", "--comment", "e2e-user@humbled" -PassThru
-Start-Sleep -Milliseconds 700
+$signerProc2 = Start-Process -FilePath $signerBin -ArgumentList "--listen", "127.0.0.1:$signerPort", "--comment", "e2e-user@humbled", "--unprotected-v01-bypass" -PassThru
+Wait-PortListening $signerPort 10 | Out-Null
 
 # Generate a legitimate but different Ed25519 key to test wrong-key rejection
 $otherKeyPath = "$expDir\unauthorized_id_ed25519"

@@ -2,15 +2,21 @@
   "version": "0.3.0",
   "client": "web2",
   "budget_bytes": 1572864,
-  "total_bytes": 306052,
-  "utilization_pct": 19.46,
-  "file_count": 19,
+  "total_bytes": 434886,
+  "utilization_pct": 27.65,
+  "file_count": 23,
   "files": [
     {
-      "path": "/_app/immutable/assets/0.BTExH7Hz.css",
-      "size_bytes": 76790,
-      "sha256": "4d580ecc4bf5271fd599ec454c45f1ba0c062ccdb2f3c41adee2947979eacc39",
+      "path": "/_app/immutable/assets/0.73_2wOhQ.css",
+      "size_bytes": 77937,
+      "sha256": "e4c6d5e3b972ab5ccc254e5c90863cd4b3618c299ddba8729f4694c30190dc91",
       "mime_type": "text/css"
+    },
+    {
+      "path": "/_app/immutable/assets/logo.Cskwe7F7.png",
+      "size_bytes": 43023,
+      "sha256": "e34f680696d19ad4ec55b82aa9a2c4206e98ac98e3ccd14a00fb89e793875031",
+      "mime_type": "image/png"
     },
     {
       "path": "/_app/immutable/chunks/Beqi9dRN.js",
@@ -19,9 +25,21 @@
       "mime_type": "application/javascript"
     },
     {
+      "path": "/_app/immutable/chunks/BofCmjVi.js",
+      "size_bytes": 81,
+      "sha256": "8c74285cd859c32bf155fe13cd0893331b4e9de6c88755ffb95220211246a056",
+      "mime_type": "application/javascript"
+    },
+    {
       "path": "/_app/immutable/chunks/Bz_y3xBs.js",
       "size_bytes": 40851,
       "sha256": "3bd55646f9f009e69e5404eda991ce429b72b7c10643c8cc5f6f8918b95511c1",
+      "mime_type": "application/javascript"
+    },
+    {
+      "path": "/_app/immutable/chunks/CDwwxT-s.js",
+      "size_bytes": 48317,
+      "sha256": "e679bc9fe4803975b5c02adb73c07a3f3463c16e6c33cf38b64c771c54544c94",
       "mime_type": "application/javascript"
     },
     {
@@ -43,12 +61,6 @@
       "mime_type": "application/javascript"
     },
     {
-      "path": "/_app/immutable/chunks/Ciqfi-GE.js",
-      "size_bytes": 48249,
-      "sha256": "2fac1c7be1299e083f3db8e1f4efe52b3a814e2c124f62738a808a19741e35a8",
-      "mime_type": "application/javascript"
-    },
-    {
       "path": "/_app/immutable/chunks/D0PudOXX.js",
       "size_bytes": 4565,
       "sha256": "a8d9865dfc4a5eba9a80bd586f5c7c13d129adfa528e472d3db37d36e71c8d6c",
@@ -61,9 +73,9 @@
       "mime_type": "application/javascript"
     },
     {
-      "path": "/_app/immutable/entry/app.DaEZj0mq.js",
-      "size_bytes": 1302,
-      "sha256": "ec48396cfeedc5f5ba45c6675a6576eb39d102ec24d3c6cf091ef7a0d000c796",
+      "path": "/_app/immutable/entry/app.8814Kju0.js",
+      "size_bytes": 1334,
+      "sha256": "c1b4e695c268c52089c797f9a208ad9ae8489548998e6a3efa270e51dc203c6b",
       "mime_type": "application/javascript"
     },
     {
@@ -79,9 +91,9 @@
       "mime_type": "application/javascript"
     },
     {
-      "path": "/_app/immutable/nodes/0.Cs-vX7A1.js",
-      "size_bytes": 5742,
-      "sha256": "01d6d425161570ec1a72d3f8004b9d29698a7f2b11a72940aa25dfddde3d2cd6",
+      "path": "/_app/immutable/nodes/0.BAwERJPR.js",
+      "size_bytes": 3703,
+      "sha256": "9a52870ea90b27e1296b892e0803a0b735a58ebe8664808c08c498dc2274a618",
       "mime_type": "application/javascript"
     },
     {
@@ -91,28 +103,40 @@
       "mime_type": "application/javascript"
     },
     {
-      "path": "/_app/immutable/nodes/2.BMlllnJ4.js",
-      "size_bytes": 61251,
-      "sha256": "0ea8978510a4d79be0d7540592a8ff3f1fb10b4319e34bd097032232bb89c8f6",
+      "path": "/_app/immutable/nodes/2.C4orxQ7L.js",
+      "size_bytes": 61656,
+      "sha256": "9b4a0b84d43053e86f9ffdeb404279050ae3f80fc91d0bb5386d43e77df7a6b9",
       "mime_type": "application/javascript"
     },
     {
-      "path": "/_app/immutable/nodes/3.CwdmkPiu.js",
+      "path": "/_app/immutable/nodes/3.BqkIRDxx.js",
       "size_bytes": 6264,
-      "sha256": "150de9711a65e03a0d9be225a01548130cf4dfb0f8c6aa0e3c5109e4825519c9",
+      "sha256": "6900c09250e9cf037138c0e50e01179de71284910c514a9e6f964bb0556618e9",
       "mime_type": "application/javascript"
     },
     {
       "path": "/_app/version.json",
       "size_bytes": 27,
-      "sha256": "6557a0de2d1c032d05d87eb5e7f360b8bd264f53b96a0c94d30f78e3222ce155",
+      "sha256": "2b0a958ffad2170fc60cc3ada079b21fdd4b1a2000e0413a2a5ccd4e5f36744a",
       "mime_type": "application/json"
     },
     {
+      "path": "/humbled-logo-nobg.png",
+      "size_bytes": 43023,
+      "sha256": "e34f680696d19ad4ec55b82aa9a2c4206e98ac98e3ccd14a00fb89e793875031",
+      "mime_type": "image/png"
+    },
+    {
       "path": "/index.html",
-      "size_bytes": 1435,
-      "sha256": "8b4a162c8f3b3cf5848a625f234a916d6e84d2c7c8b84b5b5e530e6e793bfb8a",
+      "size_bytes": 1506,
+      "sha256": "9da991152949282e5c9acf956176ad0e1d5ec8d8e4649708b3a785cea6082244",
       "mime_type": "text/html; charset=utf-8"
+    },
+    {
+      "path": "/logo.png",
+      "size_bytes": 43023,
+      "sha256": "e34f680696d19ad4ec55b82aa9a2c4206e98ac98e3ccd14a00fb89e793875031",
+      "mime_type": "image/png"
     },
     {
       "path": "/robots.txt",
