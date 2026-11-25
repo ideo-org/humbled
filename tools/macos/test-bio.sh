@@ -2,7 +2,7 @@
 set -euo pipefail
 
 echo "================================================================================"
-echo "               Humbled Phase 1 - BIO Simulator Verification (Linux/WSL)       "
+echo "               Humbled Phase 1 - BIO Simulator Verification (macOS)             "
 echo "================================================================================"
 
 mkdir -p tools/simulator

@@ -2,7 +2,7 @@
 set -euo pipefail
 
 echo "================================================================================"
-echo "               Humbled Proof of Concept - Bootstrap (Linux/WSL)               "
+echo "               Humbled Proof of Concept - Bootstrap (macOS)                     "
 echo "================================================================================"
 
 mkdir -p .ai/references
@@ -19,11 +19,8 @@ if [ ! -d ".ai/references/xous-core/.git" ]; then
     git -C .ai/references/xous-core checkout 31fbe2306db5bc2df737b12369e350f1a1eec58b
 fi
 
-echo "[BOOTSTRAP] Pulling simulator container..."
-docker pull ghcr.io/baochip/bio-sim:latest
-
 echo "[BOOTSTRAP] Building Humbled workspace..."
 cargo build --workspace
 cargo test --workspace
 
-echo "BOOTSTRAP COMPLETED SUCCESSFULLY!"
+echo "BOOTSTRAP COMPLETED SUCCESSFULLY ON MACOS!"

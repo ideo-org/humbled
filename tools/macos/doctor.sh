@@ -2,7 +2,7 @@
 set -euo pipefail
 
 echo "================================================================================"
-echo "               Humbled Proof of Concept - Environment Doctor (Linux/WSL)       "
+echo "               Humbled Proof of Concept - Environment Doctor (macOS)            "
 echo "================================================================================"
 
 pass=0
@@ -26,11 +26,8 @@ check "Git" git --version
 check "OpenSSH Client (ssh)" ssh -V
 check "OpenSSH Agent (ssh-add)" which ssh-add
 check "Python 3" python3 --version
-check "Docker" docker version
-check "Upstream bio-sim clone" test -d ".ai/references/bio-sim/.git"
-check "Upstream xous-core clone" test -d ".ai/references/xous-core/.git"
-check "Waveform: smoke-trace.fst" test -f "tools/simulator/smoke-trace.fst"
-check "Waveform: blink-trace.fst" test -f "tools/simulator/blink-trace.fst"
+check "Task Runner (task)" which task
+check "Node.js / Bun" which bun || which node
 
 echo "================================================================================"
 echo "DOCTOR SUMMARY: $pass PASSED, $fail FAILED"

@@ -58,6 +58,28 @@ tasks:
   # Background Stack Management (Cross-Platform & Windows/Mac Variants)
   # =========================================================================
 
+  dev:
+    desc: Clean up stale processes, build, and start the complete Humbled development stack
+    aliases: ["dev:all", "start:dev"]
+    deps: [down, build, build:web]
+    cmds:
+      - cmd: powershell.exe -ExecutionPolicy Bypass -File ./tools/windows/start-humbled.ps1
+        platforms: [windows]
+      - cmd: bash ./tools/macos/start-humbled.sh
+        platforms: [darwin, linux]
+
+  dev:mac:
+    desc: Clean up stale processes, build, and start Humbled development stack on macOS
+    deps: [down:mac, build, build:web]
+    cmds:
+      - bash ./tools/macos/start-humbled.sh
+
+  dev:windows:
+    desc: Clean up stale processes, build, and start Humbled development stack on Windows
+    deps: [down:windows, build, build:web]
+    cmds:
+      - powershell.exe -ExecutionPolicy Bypass -File ./tools/windows/start-humbled.ps1
+
   up:
     desc: Start full Humbled stack in background with web2 UI (Cross-platform)
     aliases: [start, "stack:up"]
@@ -65,7 +87,7 @@ tasks:
     cmds:
       - cmd: powershell.exe -ExecutionPolicy Bypass -File ./tools/windows/start-humbled.ps1
         platforms: [windows]
-      - cmd: bash ./tools/linux/start-humbled.sh
+      - cmd: bash ./tools/macos/start-humbled.sh
         platforms: [darwin, linux]
 
   up:windows:
@@ -79,27 +101,28 @@ tasks:
     aliases: ["up:unix"]
     deps: [build, build:web]
     cmds:
-      - bash ./tools/linux/start-humbled.sh
+      - bash ./tools/macos/start-humbled.sh
 
   down:
     desc: Stop all running background Humbled services & clean up state (Cross-platform)
-    aliases: [stop, "stack:down"]
+    aliases: [stop, "stack:down", cleanup]
     cmds:
       - cmd: powershell.exe -ExecutionPolicy Bypass -File ./tools/windows/cleanup.ps1
         platforms: [windows]
-      - cmd: bash ./tools/linux/cleanup.sh
+      - cmd: bash ./tools/macos/cleanup.sh
         platforms: [darwin, linux]
 
   down:windows:
     desc: Stop running Humbled services on Windows
+    aliases: ["cleanup:windows"]
     cmds:
       - powershell.exe -ExecutionPolicy Bypass -File ./tools/windows/cleanup.ps1
 
   down:mac:
-    desc: Stop running Humbled services on macOS / Linux
-    aliases: ["down:unix"]
+    desc: Stop running Humbled services on macOS
+    aliases: ["down:unix", "cleanup:mac", "cleanup:unix"]
     cmds:
-      - bash ./tools/linux/cleanup.sh
+      - bash ./tools/macos/cleanup.sh
 
   status:
     desc: Inspect status of background Humbled stack & active keys (Cross-platform)
@@ -107,7 +130,7 @@ tasks:
     cmds:
       - cmd: powershell.exe -ExecutionPolicy Bypass -File ./tools/windows/status.ps1
         platforms: [windows]
-      - cmd: pgrep -fl "humbled-" || echo "Humbled services stopped."
+      - cmd: bash ./tools/macos/status.sh
         platforms: [darwin, linux]
 
   status:windows:
@@ -115,12 +138,18 @@ tasks:
     cmds:
       - powershell.exe -ExecutionPolicy Bypass -File ./tools/windows/status.ps1
 
+  status:mac:
+    desc: Inspect status of background Humbled stack on macOS
+    aliases: ["status:unix"]
+    cmds:
+      - bash ./tools/macos/status.sh
+
   doctor:
     desc: Run environment health check (Cross-platform)
     cmds:
       - cmd: powershell.exe -ExecutionPolicy Bypass -File ./tools/windows/doctor.ps1
         platforms: [windows]
-      - cmd: bash ./tools/linux/doctor.sh
+      - cmd: bash ./tools/macos/doctor.sh
         platforms: [darwin, linux]
 
   doctor:windows:
@@ -129,10 +158,10 @@ tasks:
       - powershell.exe -ExecutionPolicy Bypass -File ./tools/windows/doctor.ps1
 
   doctor:mac:
-    desc: Run environment doctor on macOS / Linux
+    desc: Run environment doctor on macOS
     aliases: ["doctor:unix"]
     cmds:
-      - bash ./tools/linux/doctor.sh
+      - bash ./tools/macos/doctor.sh
 
   # =========================================================================
   # Long-Running Foreground Development Servers
@@ -218,7 +247,7 @@ tasks:
     cmds:
       - cmd: powershell.exe -ExecutionPolicy Bypass -File ./tools/windows/test-ssh.ps1
         platforms: [windows]
-      - cmd: bash ./tools/linux/test-ssh.sh
+      - cmd: bash ./tools/macos/test-ssh.sh
         platforms: [darwin, linux]
 
   e2e:bio:
@@ -226,7 +255,7 @@ tasks:
     cmds:
       - cmd: powershell.exe -ExecutionPolicy Bypass -File ./tools/windows/test-bio.ps1
         platforms: [windows]
-      - cmd: bash ./tools/linux/test-bio.sh
+      - cmd: bash ./tools/macos/test-bio.sh
         platforms: [darwin, linux]
 
   e2e:xous:
@@ -235,5 +264,5 @@ tasks:
     cmds:
       - cmd: powershell.exe -ExecutionPolicy Bypass -File ./tools/windows/test-xous.ps1
         platforms: [windows]
-      - cmd: bash ./tools/linux/test-xous.sh
+      - cmd: bash ./tools/macos/test-xous.sh
         platforms: [darwin, linux]
