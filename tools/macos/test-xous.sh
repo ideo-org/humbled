@@ -2,13 +2,13 @@
 set -euo pipefail
 
 echo "================================================================================"
-echo "               Humbled Phase 2 & 3 - Xous Hosted Verification (Linux/WSL)     "
+echo "               Humbled Phase 2 & 3 - Xous Hosted Verification (macOS)           "
 echo "================================================================================"
 
 cargo build --bin humbled-signer --bin humbled-xous-bridge
 
 port=44555
-target/debug/humbled-signer --listen "127.0.0.1:$port" --comment "linux-test@humbled" &
+target/debug/humbled-signer --listen "127.0.0.1:$port" --comment "macos-test@humbled" &
 signer_pid=$!
 trap 'kill -9 "$signer_pid" >/dev/null 2>&1 || true' EXIT
 sleep 1
