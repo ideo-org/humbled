@@ -1,5 +1,6 @@
 <script lang="ts">
 	import type { ColorBuckets, Direction } from '../types/protocol.js';
+	import logo from '#lib/assets/logo.png';
 
 	interface Props {
 		buckets: ColorBuckets;
@@ -344,12 +345,8 @@
 					<span class="absolute bottom-4 right-6 text-[10px] font-mono font-bold tracking-wider text-emerald-400">DOWN (D)</span>
 
 					<!-- Center Luxury Security Emblem -->
-					<div class="relative z-20 h-16 w-16 rounded-full border border-white/20 bg-gradient-to-b from-zinc-800 to-zinc-950 flex flex-col items-center justify-center shadow-xl">
-						<svg class="w-6 h-6 text-zinc-300" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
-							<rect x="3" y="11" width="18" height="11" rx="2" ry="2" />
-							<path d="M7 11V7a5 5 0 0 1 10 0v4" />
-						</svg>
-						<span class="text-[8px] font-mono tracking-widest text-zinc-400 mt-0.5">CHIP</span>
+					<div class="relative z-20 h-16 w-16 rounded-full border border-white/20 bg-gradient-to-b from-zinc-900 to-black p-2.5 flex items-center justify-center shadow-2xl overflow-hidden group">
+						<img src={logo} alt="Humbled Chip" class="h-full w-full object-contain filter brightness-125 drop-shadow-[0_0_8px_rgba(255,255,255,0.25)] transition-transform group-hover:scale-110" />
 					</div>
 
 					<!-- Characters Placed in Radial Sectors -->
@@ -417,8 +414,8 @@
 					<div class="absolute w-[390px] h-[390px] rounded-full border border-amber-500/20"></div>
 
 					<!-- Center Core -->
-					<div class="h-12 w-12 rounded-full bg-white/[0.04] border border-white/20 flex items-center justify-center text-[10px] font-mono text-zinc-400">
-						CORE
+					<div class="h-12 w-12 rounded-full bg-black/60 border border-white/20 p-2 flex items-center justify-center shadow-lg overflow-hidden">
+						<img src={logo} alt="Humbled Core" class="h-full w-full object-contain filter brightness-125" />
 					</div>
 
 					<svg viewBox="0 0 440 440" class="absolute inset-0 w-full h-full pointer-events-auto">

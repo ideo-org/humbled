@@ -1,6 +1,6 @@
 <script lang="ts">
 	import './layout.css';
-	import favicon from '#lib/assets/favicon.svg';
+	import logo from '#lib/assets/logo.png';
 	import type { LayoutProps } from './$types.js';
 
 	let { children }: LayoutProps = $props();
@@ -9,7 +9,7 @@
 <svelte:head>
 	<title>Humbled — Visual SSH Authorization</title>
 	<meta name="description" content="Hardware-enforced SSH signing challenge and authorization interface" />
-	<link rel="icon" href={favicon} />
+	<link rel="icon" type="image/png" href={logo} />
 </svelte:head>
 
 <div class="min-h-screen bg-[#06070a] text-zinc-100 flex flex-col items-center justify-between selection:bg-white/20 selection:text-white font-sans antialiased">
@@ -23,11 +23,8 @@
 	<header class="w-full max-w-3xl px-4 pt-7 pb-2 relative z-10">
 		<div class="flex items-center justify-between border-b border-white/[0.08] pb-5">
 			<a href="/" class="flex items-center gap-3.5 group text-left">
-				<div class="h-10 w-10 rounded-2xl bg-white/[0.04] border border-white/10 p-0.5 shadow-2xl group-hover:border-white/30 transition-all flex items-center justify-center">
-					<svg class="h-5 w-5 text-zinc-200 group-hover:text-white transition-colors" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8">
-						<rect x="3" y="11" width="18" height="11" rx="2" ry="2" />
-						<path d="M7 11V7a5 5 0 0 1 10 0v4" />
-					</svg>
+				<div class="h-10 w-10 rounded-2xl bg-white/[0.03] border border-white/10 p-1 shadow-2xl group-hover:border-white/30 transition-all flex items-center justify-center overflow-hidden">
+					<img src={logo} alt="Humbled Logo" class="h-full w-full object-contain filter brightness-110 drop-shadow-[0_0_8px_rgba(255,255,255,0.2)] group-hover:scale-105 transition-transform" />
 				</div>
 				<div>
 					<div class="flex items-center gap-2">
@@ -35,7 +32,7 @@
 							HUMBLED
 						</h1>
 						<span class="text-[9px] font-mono px-1.5 py-0.5 rounded bg-white/[0.06] border border-white/[0.1] text-zinc-400 font-semibold tracking-wider">
-							v0.2 ENCLAVE
+							v0.3 ENCLAVE
 						</span>
 					</div>
 					<p class="text-xs text-zinc-400 tracking-wide font-mono mt-0.5">
