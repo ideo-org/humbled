@@ -13,6 +13,7 @@ import re
 import shutil
 import subprocess
 import sys
+import urllib.parse
 from pathlib import Path
 
 WORKSPACE_ROOT = Path(__file__).resolve().parent.parent.parent
@@ -137,7 +138,7 @@ def check_markdown_links():
             t = target.strip().split(" ", 1)[0]
             if not t or t.startswith(("#", "http://", "https://", "mailto:", "file://")):
                 continue
-            path_part = t.split("#", 1)[0]
+            path_part = urllib.parse.unquote(t.split("#", 1)[0])
             if not path_part:
                 continue
             resolved = (md.parent / path_part).resolve()

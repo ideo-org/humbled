@@ -1,56 +1,35 @@
-# SSH Integration & Test Setup (Phase 4 & 5)
+# SSH Integration & Test Setup (v0.7)
 
 ## 1. Overview
-Humbled integrates directly with the native Windows OpenSSH client (`C:\Windows\System32\OpenSSH\ssh.exe` and `ssh-add.exe`).
-The integration is mediated by `humbled-agent.exe`, an SSH-agent adapter listening on a Windows Named Pipe.
+Humbled integrates directly with stock, unmodified OpenSSH clients (`ssh.exe` / `ssh-add.exe` on Windows; OpenSSH `ssh` / `ssh-add` on macOS and Linux) via `humbled-agent`:
+- **Windows:** Named Pipe `\\.\pipe\humbled-ssh-agent`
+- **macOS / Linux:** Unix domain socket `/tmp/humbled-ssh-agent.sock` (override via `--socket`)
 
-## 2. SSH-Agent Protocol Mapping
+## 2. SSH-Agent Protocol Mapping & Hardening
 The agent adapter speaks the standard OpenSSH agent wire protocol:
 - **`SSH_AGENTC_REQUEST_IDENTITIES` (11):**
-  - Queried by `ssh-add.exe -l` or during the initiation of an SSH login.
-  - Returns `SSH_AGENT_IDENTITIES_ANSWER` (12) containing the wire-encoded public key blob and identity comment.
+  - Queried by `ssh-add -l` or during the initiation of an SSH login.
+  - Returns `SSH_AGENT_IDENTITIES_ANSWER` (12) with the active enclave key prioritized at index `0` as fallback when `IdentityFile` is omitted.
 - **`SSH_AGENTC_SIGN_REQUEST` (13):**
-  - Sent by `ssh.exe` when authenticating against an SSH server.
-  - Contains the public key, the challenge payload sent by the SSH server, and signing flags.
-  - The adapter forwards the challenge to the Humbled signer service over the bridge.
-  - Returns `SSH_AGENT_SIGN_RESPONSE` (14) with the OpenSSH signature blob.
-- **Error Handling:** Any unsupported opcode or signer error returns `SSH_AGENT_FAILURE` (5).
+  - Serializes requests through `signing_lock`, forwards challenge digests to `humbled-signer` (`127.0.0.1:44555`), auto-opens `http://127.0.0.1:9999/?session=...`, and awaits interactive authorization before returning `SSH_AGENT_SIGN_RESPONSE` (14).
+- **Hardened Rejection Policy:** Unsupported key-mutation/lock opcodes (`17`–`27`), unsupported flags, packets `> 256 KB`, or refused challenges fail closed with `SSH_AGENT_FAILURE` (`5`).
 
-## 3. End-to-End Test Suite Execution
-To verify the complete End-to-End authentication flow against a live SSH server:
-
+## 3. Automated End-to-End Suites
 ```powershell
+# Cross-platform full-stack live E2E (OpenSSH + TOTP + Headless Playwright + Dabao Telemetry)
+python tests/e2e/test_ci_fullstack_e2e.py
+
+# Windows Phase 5 SSH adapter regression tests
 .\tools\windows\test-ssh.ps1
 ```
 
-The script executes 3 mandatory acceptance tests:
-1. **Success Test:**
-   - Starts hosted signer, generates ephemeral Ed25519 identity.
-   - Starts agent adapter on `\\.\pipe\humbled-ssh-e2e-suite`.
-   - Starts test SSH server configured with the hosted signer's public key in `authorized_keys`.
-   - Runs `ssh.exe` with `SSH_AUTH_SOCK` set to the pipe.
-   - Asserts successful authentication and output of `HUMBLED_SSH_AUTH_SUCCESS`.
-2. **Failure Test 1 (Signer Down):**
-   - Kills the hosted signer process while the agent and SSH server remain active.
-   - Runs `ssh.exe` again.
-   - Asserts authentication fails with `Permission denied (publickey)` and NO password prompt appears.
-3. **Failure Test 2 (Wrong Key):**
-   - Restarts signer with a fresh identity, but leaves a different key in `authorized_keys`.
-   - Runs `ssh.exe` again.
-   - Asserts authentication fails with `Permission denied (publickey)` and NO password prompt appears.
-
-## 4. Manual Interactive Session
-To use Humbled with your shell:
-1. Run `.\tools\windows\start-humbled.ps1`.
-2. In PowerShell, set:
-   ```powershell
-   $env:SSH_AUTH_SOCK = "\\.\pipe\humbled-ssh-agent"
-   ```
-3. List available keys:
-   ```powershell
-   ssh-add.exe -l
-   ```
-4. Authenticate to any SSH server containing the printed `authorized_keys` line:
-   ```powershell
-   ssh.exe user@hostname
-   ```
+## 4. Client Config (Option A + Fallback)
+```ssh-config
+Host humbled-target
+    HostName <host-or-ip>
+    User <ssh-user>
+    IdentityAgent //./pipe/humbled-ssh-agent
+    IdentityFile ~/.humbled/keys/demo.pub
+    IdentitiesOnly yes
+```
+On Windows, `humbled-agent` enforces owner-only NTFS ACLs (`icacls`) on `~/.humbled/keys/` so OpenSSH never rejects `IdentityFile` with `UNPROTECTED PRIVATE KEY FILE`.

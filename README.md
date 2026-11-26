@@ -10,7 +10,20 @@
 [![CI - Frontend & Contract](https://github.com/ideo-org/humbled/actions/workflows/web-ci.yml/badge.svg)](https://github.com/ideo-org/humbled/actions/workflows/web-ci.yml)
 [![CI - Full-Stack E2E & Sim](https://github.com/ideo-org/humbled/actions/workflows/e2e-fullstack.yml/badge.svg)](https://github.com/ideo-org/humbled/actions/workflows/e2e-fullstack.yml)
 
-Humbled is a hardware-enforced SSH authentication system for stock, unmodified OpenSSH clients (`ssh`, `ssh.exe`, `ssh-add`, `git`). Your workstation never possesses, touches, or exports SSH private keys; it forwards challenge digests over OS IPC (`\\.\pipe\humbled-ssh-agent` on Windows, Unix domain socket on macOS/Linux) to an enclave signer (`humbled-signer`) that only releases single-use Ed25519 signatures after human visual 1P + TOTP authorization.
+**Ordinary OpenSSH in the terminal. Verifiable hardware-enforced human consent in the enclave.**
+
+Humbled protects developer SSH credentials so compromised host processes, background scripts, or malware **never see private keys and never obtain silent signatures**. Stock OpenSSH (`ssh`, `ssh.exe`, `ssh-add`, `git`) talks natively over OS IPC (`\\.\pipe\humbled-ssh-agent` on Windows, Unix domain socket on macOS/Linux) to an isolated enclave signer (`humbled-signer`) that only releases single-use Ed25519 signatures after explicit visual-plus-TOTP human authorization.
+
+---
+
+## Why Humbled?
+
+| Legacy Hardware Tokens / Software Agents | Humbled v0.7 |
+|---|---|
+| Custom CLI wrappers, PKCS#11 shims, or unlocked keys sitting in host RAM | **Zero wrapper binaries:** unmodified `ssh` / `ssh-add` / `git` via native `IdentityAgent` |
+| Silent auto-signing or tap-any-key phishing ambiguity | **Zero-knowledge Visual 1P + Multi-P + Auto-TOTP:** payload digest bound to randomized quadrant challenges |
+| Blind black-box signing hardware | **Visible Silicon Security Console:** live NIST SP 800-90B TRNG health, DPA chaff masking, monotonic OWC anti-rollback & active-mesh tamper zeroization |
+| Desktop-only web apps | **Embedded-first static UI:** `apps/web2` builds to `434 KB` (`27.65%` of a `1.5 MB` ESP32 SPIFFS flash partition) |
 
 ---
 
@@ -32,38 +45,55 @@ Humbled is a hardware-enforced SSH authentication system for stock, unmodified O
 |  +--------------------+       +--------------------------------------+  |
 +-------------------------------------------|-----------------------------+
                                             | Loopback TCP (127.0.0.1:44555)
-                                            | HMBL v1 Binary Wire Protocol
+                                            | HMBL v1 Binary Framing (0x00–0x16)
 +-------------------------------------------v-----------------------------+
 |                   XOUS ENCLAVE / DABAO SIGNER MICROKERNEL               |
 |                                                                         |
 |  +----------------------+   +------------------+   +-----------------+  |
 |  | Visual + TOTP Engine |   | Dabao Silicon    |   | Retained Keys   |  |
-|  | (64-char UTF-8 grid) |   | TRNG / OWC / Mesh|   | (Never Exported)|  |
+|  | (UTF-8 64-char grid) |   | TRNG / OWC / Mesh|   | (Never Exported)|  |
 |  +----------------------+   +------------------+   +-----------------+  |
 +-------------------------------------------------------------------------+
 ```
 
 ---
 
-## Quickstart & Interactive Usage
+## Key Capabilities Delivered
 
-### Using `task` / `just` / PowerShell
+1. **Zero-Wrapper Native OpenSSH Integration (`apps/agent`):**
+   - Full OpenSSH agent protocol over Windows Named Pipes and POSIX Unix domain sockets.
+   - **Option A Key Pinning + Active Fallback:** Exports `demo.pub`, `default.pub`, and named `.pub` keys into `~/.humbled/keys/` (with automatic Windows `icacls` owner-only ACL lockdown); if `IdentityFile` is omitted in `~/.ssh/config`, the active enclave key is prioritized at index `0`.
+   - **Serialized & Self-Healing Queue:** `signing_lock` serializes parallel SSH requests cleanly, cancels stale abandoned sessions, and enforces proportional timeouts (`rounds * 60s`).
+   - **Hardened Failure Semantics:** Rejects key-mutation/lock opcodes (`ADD_IDENTITY`, `REMOVE_IDENTITY`, `LOCK`, `UNLOCK`, etc.) and packets `> 256 KB` with `SSH_AGENT_FAILURE`.
+2. **Zero-Knowledge Visual 1P / Multi-P + Auto-TOTP (`crates/protocol`, `services/signer`):**
+   - Scrambled 64-character quadrant grid (**Yellow=`U`, Green=`D`, Blue=`R`, Red=`L`**, full ASCII/Emoji/CJK Unicode support) where neither secret characters nor password lengths ever cross the wire.
+   - Automatic coordinator RFC 6238 TOTP injection from `~/.humbled/config.toml`, constant-time dual-factor evaluation (`subtle::ConstantTimeEq`), 2s brute-force throttling, and disk-backed replay protection (`replay_state.json`).
+3. **Adversarial Dabao Silicon Enclave Simulation (`services/signer/src/dabao_enclave.rs`):**
+   - `DabaoTrng`: Ring-oscillator entropy source with continuous NIST SP 800-90B RCT & APT health checks.
+   - `DabaoRram`: DPA power-analysis masking via 16 chaff key slots and 8 nuisance slots.
+   - `DabaoOwc`: Strictly non-decreasing monotonic counter rejecting flash-rollback attacks (`ROLLBACK_REJECTED`).
+   - `DabaoTamper`: Active shield / glitch breach immediately zeroes all key slots (`0` remaining) and locks signing fail-closed until `ResetEnclave`.
+4. **Embedded ESP32 SPIFFS Target (`apps/web2`, `firmware/esp32-web-bridge`, `sim/esp32`):**
+   - Pre-rendered SvelteKit 5 + Tailwind v4 UI fits in **`434,888` bytes (`27.65%`)** of a `1.5 MB` SPIFFS flash partition with strict FR-08 `404` and `64 KB` bounds enforcement.
+
+---
+
+## Quickstart & 4-Act Hackathon Demo
+
+### 1. Start the Full Stack
+On Windows (PowerShell):
 ```powershell
-# Verify all 17 toolchain & environment checks
 powershell -ExecutionPolicy Bypass -File .\tools\windows\doctor.ps1
-
-# Build & start full background stack (Signer :44555 + Web2 :9999 + Agent Pipe + Browser)
-powershell -ExecutionPolicy Bypass -File .\tools\windows\start-humbled.ps1 -Primary
+powershell -ExecutionPolicy Bypass -File .\tools\windows\start-humbled.ps1 -Primary -SecretChar 1
 ```
-On macOS / Linux or cross-platform via [`Taskfile.yml`](Taskfile.yml):
+Cross-platform via [`Taskfile.yml`](Taskfile.yml):
 ```bash
 task dev        # Clean, build Rust + web2, and start stack on port 9999
-task status     # Inspect running services and agent keys
-task down       # Stop all background services cleanly
+task status     # Inspect running processes & agent identities
+task down       # Stop all services and clean state
 ```
 
-### Stock OpenSSH Configuration (`~/.ssh/config`)
-Option A explicitly pins the active enclave public key exported to `~/.humbled/keys/demo.pub` (`humbled-agent` enforces owner-only ACLs automatically on Windows). If `IdentityFile` is omitted, `humbled-agent` places your active default key at index `0` as automatic fallback:
+### 2. Configure Stock OpenSSH (`~/.ssh/config`)
 ```ssh-config
 Host humbled-target
     HostName <your-server-ip-or-host>
@@ -74,42 +104,59 @@ Host humbled-target
     IdentitiesOnly yes
 ```
 
+### 3. Live 4-Act Hackathon Demo Flow
+Follow [docs/HACKATHON_DEMO_SCRIPT_v0.7.md](docs/HACKATHON_DEMO_SCRIPT_v0.7.md) (plus UI at `http://127.0.0.1:9999/`):
+- **Act 1 (Familiar CLI):** `ssh-add -l` enumerates the hardware key; `ssh humbled-target whoami` initiates signing with zero wrapper binaries.
+- **Act 2 (Visible Challenge + Auto-TOTP):** Browser opens `http://127.0.0.1:9999/?session=...`; locate `'1'`, submit the matching directional button (`Yellow=Up`, `Green=Down`, `Blue=Right`, `Red=Left`), and observe live correlated telemetry + login success.
+- **Act 3 (Replay & Rollback Defense):** Wrong directions or stale tokens fail closed (`Permission denied`); OWC counter rollback attempts return `ROLLBACK_REJECTED`.
+- **Act 4 (Tamper Zeroization & Enclave Recovery):** Triggering tamper lockdown zeroes active key slots and blocks SSH signing immediately until explicit enclave reprovisioning.
+
 ---
 
 ## Automated Verification & GitHub Actions CI/CD
 
-Every push and PR is continuously gated across Linux, Windows, and macOS by four GitHub Actions workflows:
+Every commit and PR is continuously validated across **Ubuntu Linux, Windows, and macOS**:
 
-- **[`.github/workflows/ci.yml`](.github/workflows/ci.yml) (Rust Backend & Security):**
-  - `cargo fmt --all -- --check`, `cargo clippy --workspace --all-targets -- -D warnings`, and `RUSTDOCFLAGS="-D warnings" cargo doc --workspace --no-deps`
-  - Full `cargo test --workspace` matrix (**120 tests**) across `ubuntu-latest`, `windows-latest`, and `macos-latest`
-  - Multi-OS release builds & `cargo audit` CVE scan
-- **[`.github/workflows/web-ci.yml`](.github/workflows/web-ci.yml) (Frontend & Shared Contract):**
-  - `@humbled/client` TypeScript build (`tsc --noEmit`) + `node --test` contract unit suite (**6 tests**)
-  - `svelte-check`, `vite build`, ESP32 1.5 MB SPIFFS flash partition gate, and Playwright UI specs (**10 tests**)
-- **[`.github/workflows/e2e-fullstack.yml`](.github/workflows/e2e-fullstack.yml) (Live OpenSSH, Playwright & Hardware Sim):**
-  - Cross-platform full-stack live E2E (`tests/e2e/test_ci_fullstack_e2e.py`) on Ubuntu & Windows: TOTP enrollment, stock `ssh-add -l`, stock `ssh` authentication solved by headless Playwright Chromium on `:9999`, negative wrong-direction fail-closed rejection, and Dabao telemetry/rollback/tamper/reset
-  - `tests/client-contract/test_contract.py` (HMBL binary + HTTP REST contracts)
-  - `tests/e2e/test_ci_esp32_bridge.py` (ESP32 simulator + FR-08 strict 404 + fail-closed HTTP 502)
-  - `tests/e2e/test_ci_repo_hygiene.py` (Python compile, YAML validation, secret leak scan, and Markdown link integrity)
-- **[`.github/workflows/release.yml`](.github/workflows/release.yml):** Tagged `v*` multi-platform release binaries (`Linux x86_64`, `Windows x86_64`, `macOS ARM64`), static `web2` assets, and SHA-256 checksums.
+| Suite / Workflow | Coverage | Verified Result |
+|---|---|---|
+| **[`.github/workflows/ci.yml`](.github/workflows/ci.yml)** | `cargo fmt`, `clippy -D warnings`, `RUSTDOCFLAGS="-D warnings" cargo doc`, `cargo audit`, release builds & full Rust test matrix on **Linux + Windows + macOS** | **120 / 120 Rust tests PASS** |
+| **[`.github/workflows/web-ci.yml`](.github/workflows/web-ci.yml)** | `@humbled/client` TypeScript build & unit tests (`node --test`), `svelte-check`, static `vite build`, 1.5 MB SPIFFS budget gate, Playwright UI specs | **10 UI + 6 TS tests PASS** |
+| **[`.github/workflows/e2e-fullstack.yml`](.github/workflows/e2e-fullstack.yml)** | Repo hygiene & secret scan, `test_contract.py` (HMBL/REST), TOTP `enroll/rotate`, ESP32 bridge simulator (`FR-08` 404 & `502`), and **Headless Playwright + Live Stock OpenSSH + Dabao Attack E2E** on **Ubuntu & Windows** | **100% PASS** (Screenshots uploaded as CI artifacts) |
+| **[`.github/workflows/release.yml`](.github/workflows/release.yml)** | Multi-target tagged `v*` release archives (`Linux x86_64`, `Windows x86_64`, `macOS ARM64`) with static `web2` assets & SHA-256 checksums | Ready on `v*` tags |
 
-### Running Suites Locally
+### Run Local E2E Suites
 ```bash
-just ci                                  # Rust fmt, clippy, cargo test + web2 check & build
-task e2e:contract                        # HMBL v1 wire & REST API contract tests
-task e2e:esp32                           # ESP32 SPIFFS flash budget & bridge simulator tests
-task e2e:fullstack                       # Self-contained OpenSSH + TOTP + Headless Playwright E2E
+just ci                # Rust fmt, clippy, cargo test + web2 check & build
+task e2e:contract      # HMBL wire protocol & REST client contract suite
+task e2e:esp32         # ESP32 SPIFFS packaging (<= 1.5 MB) & simulator bridge tests
+task e2e:fullstack     # Self-contained OpenSSH + TOTP + Headless Playwright + Dabao E2E
 ```
-Windows master acceptance scripts are also available under `tools/windows/`: `test-v07.ps1`, `test-v05.ps1`, `test-v03.ps1`, `test-v02.ps1`, `test-ssh.ps1`, `test-xous.ps1`, `test-bio.ps1`.
 
 ---
 
-## Pre-Hardware Readiness
+## Documentation Hub
 
-All host-side, microkernel emulation, browser UI, OpenSSH IPC, and CI/CD items are complete and verified. Only physical-board flashing/deployment remains when connecting hardware:
-- **ESP32-WROOM-32 Display Bridge:** [`firmware/esp32-web-bridge/`](firmware/esp32-web-bridge/README.md) (`idf.py build && idf.py flash`, 1.5 MB SPIFFS partition validated at ~27.65% capacity).
-- **Baochip-1x / Dabao Silicon Target:** [`services/signer/`](services/signer/src/dabao_enclave.rs) HAL telemetry, RRAM key-slot masking, OWC anti-rollback, and active mesh zeroization ready for Xous hardware target deployment.
+| Document | Purpose |
+|---|---|
+| **[CHANGELOG.md](CHANGELOG.md)** | Version progression from `v0.1` to `v0.7` |
+| **[docs/status.md](docs/status.md)** | Acceptance checklist & verified test evidence across all pre-hardware gates |
+| **[docs/architecture.md](docs/architecture.md)** | System topology, state machine, Key Option A/Fallback & `HMBL` opcode table (`0x00`–`0x16`) |
+| **[docs/threat-model.md](docs/threat-model.md)** | Threat matrix, constant-time dual-factor proofs & hosted scope boundaries |
+| **[docs/protocol.md](docs/protocol.md)** & **[docs/client-contract.md](docs/client-contract.md)** | Binary framing, JSON schemas, Multi-P cyclic indexing & REST contracts |
+| **[docs/authentication-v0.5.md](docs/authentication-v0.5.md)** & **[docs/development-seed-setup.md](docs/development-seed-setup.md)** | RFC 6238 TOTP augmentation, replay state & seed provisioning/rotation |
+| **[docs/HACKATHON_DEMO_SCRIPT_v0.7.md](docs/HACKATHON_DEMO_SCRIPT_v0.7.md)** & **[docs/demo.md](docs/demo.md)** | Narrated 4-act demo script & step-by-step reproduction runbook |
+| **[docs/release-v0.7.md](docs/release-v0.7.md)** & **[docs/deployment-matrix.md](docs/deployment-matrix.md)** | v0.7 release summary & cross-platform / embedded target matrix |
+| **[docs/esp32-simulation.md](docs/esp32-simulation.md)** & **[firmware/esp32-web-bridge/](firmware/esp32-web-bridge/README.md)** | ESP32 SPIFFS flash layout, simulator & physical board flashing path |
+| **[docs/environment.md](docs/environment.md)**, **[docs/simulator-bringup.md](docs/simulator-bringup.md)** & **[docs/hosted-development.md](docs/hosted-development.md)** | Upstream Baochip BIO simulation (`smoke-trace.fst`, `blink-trace.fst`) & Xous hosted IPC |
+| **[docs/Humbled v0.7 — Native SSH Agent and Live Hardware.pdf](docs/Humbled%20v0.7%20—%20Native%20SSH%20Agent%20and%20Live%20Hardware.pdf)** | Full v0.7 specification document |
+
+---
+
+## Pre-Hardware Status & Physical Target Handoff
+
+All host software, enclave simulation, OpenSSH IPC, Playwright E2E, documentation, and multi-OS CI gates are closed and passing. Connecting physical hardware requires only:
+1. Flashing [`firmware/esp32-web-bridge/`](firmware/esp32-web-bridge/README.md) (`idf.py build && idf.py -p <PORT> flash`) to an ESP32-WROOM-32 board.
+2. Deploying the Xous signer service (`services/signer`) onto physical **Baochip-1x / Dabao** silicon.
 
 ---
 
@@ -118,41 +165,31 @@ All host-side, microkernel emulation, browser UI, OpenSSH IPC, and CI/CD items a
 ```text
 .
 ├── apps/
-│   ├── agent/                   # Native OpenSSH agent (Windows Named Pipe & Unix socket)
-│   ├── web/                     # Loopback coordinator HTTP/HMBL server (:9999 -> :44555)
-│   └── web2/                    # Live Hardware Console & Visual Challenge UI (SvelteKit 5)
+│   ├── agent/                   # Native OpenSSH agent (Named Pipe & Unix domain socket)
+│   ├── web/                     # Coordinator HTTP/HMBL bridge (:9999 -> :44555)
+│   └── web2/                    # SvelteKit 5 Live Hardware Console & Visual Challenge UI
 ├── crates/
-│   ├── protocol/                # HMBL v1 wire framing (0x00–0x16), UTF-8 1P, RFC 6238 TOTP
-│   └── test-support/            # Independent Ed25519 & OpenSSH signature verifiers
-├── firmware/
-│   └── esp32-web-bridge/        # ESP-IDF C firmware serving web2 from 1.5 MB SPIFFS flash
+│   ├── protocol/                # HMBL v1 framing (0x00–0x16), UTF-8 1P/Multi-P, RFC 6238 TOTP
+│   └── test-support/            # Independent Ed25519 & OpenSSH wire verification helpers
+├── firmware/esp32-web-bridge/   # ESP-IDF C firmware serving web2 from 1.5 MB SPIFFS flash
 ├── integration/xous/            # Host-to-Xous client bridge & CLI
 ├── packages/client/             # Shared TypeScript contract package (@humbled/client)
-├── services/signer/             # Enclave signer, Multi-P + TOTP engine & Dabao simulation
-├── sim/esp32/                   # Desktop ESP32 SPIFFS bridge simulator & asset manifest
+├── services/signer/             # Signer enclave, Multi-P + TOTP engine & Dabao silicon model
+├── sim/esp32/                   # Desktop ESP32 SPIFFS bridge simulator & Wokwi config
 ├── tests/
-│   ├── client-contract/         # Wire framing & HTTP schema validation suite
-│   ├── e2e/                     # Playwright E2E (CI full-stack, ESP32 bridge, live GCP) & hygiene
+│   ├── client-contract/         # Wire & REST contract acceptance suite
+│   ├── e2e/                     # CI Playwright + OpenSSH + ESP32 + Repo hygiene & Live GCP E2E
 │   └── integration/             # 120-test Rust unit, protocol, multi-key & v0.2/v0.5/v0.7 suites
 ├── tools/
-│   ├── development-enrollment/  # Development TOTP seed enroll/rotate helpers
-│   ├── package-esp32-assets/    # Static asset SPIFFS packer & 1.5 MB budget verifier
-│   ├── simulator/               # Baochip BIO simulation waveform traces (.fst)
+│   ├── development-enrollment/  # TOTP seed enrollment & rotation tooling
+│   ├── package-esp32-assets/    # Static asset SPIFFS packer & 1.5 MB flash budget verifier
+│   ├── simulator/               # Baochip BIO simulation traces (.fst)
 │   ├── ssh/                     # Non-privileged asyncssh OpenSSH test server
 │   └── windows/                 # Portable PowerShell quickstart, doctor & acceptance scripts
-├── CHANGELOG.md                 # Full version history (v0.1 -> v0.7)
-├── Taskfile.yml                 # Cross-platform service & E2E automation pipelines
-├── justfile                     # Fast developer tasks (`just ci`, `just check`, `just test`)
-└── docs/                        # Architecture, Threat Model, Status, Protocol & Demo scripts
+├── CHANGELOG.md                 # Full version changelog (v0.1 -> v0.7)
+├── Taskfile.yml                 # Cross-platform background service & E2E pipelines
+└── justfile                     # Fast developer tasks (`just ci`, `just check`, `just test`)
 ```
-
----
-
-## Security & Non-Claims
-
-1. **Zero Key Export:** `humbled-signer` keeps Ed25519 signing keys in enclave memory and rejects export requests (`SignerError::NotPermitted`).
-2. **Hosted Simulation Scope:** Prior to connecting physical Baochip Dabao / ESP32 boards, microkernel boundaries and tamper/TRNG/OWC primitives execute in host Rust simulation. Physical fault/glitch resistance is a property of target silicon hardware.
-3. **Constant-Time Crypto:** Signatures use `ed25519-dalek` (RFC 8032), and dual-factor authentication accumulates matches via `subtle::ConstantTimeEq`.
 
 ---
 
