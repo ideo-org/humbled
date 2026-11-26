@@ -23,6 +23,9 @@ jobs:
           - os: windows-latest
             target: x86_64-pc-windows-msvc
             archive_suffix: zip
+          - os: macos-latest
+            target: aarch64-apple-darwin
+            archive_suffix: tar.gz
 
     steps:
       - name: Checkout repository
@@ -33,6 +36,15 @@ jobs:
         with:
           targets: ${{ matrix.target }}
 
+      - name: Setup Bun
+        uses: oven-sh/setup-bun@v2
+
+      - name: Build SvelteKit Web UI (apps/web2)
+        working-directory: apps/web2
+        run: |
+          bun install --frozen-lockfile
+          bun run build
+
       - name: Build release binaries
         run: cargo build --workspace --release --target ${{ matrix.target }}
 
@@ -42,17 +54,32 @@ jobs:
         run: |
           $ver = "${{ github.ref_name }}"
           if (-not $ver) { $ver = "snapshot" }
-          $archive = "humbled-$ver-${{ matrix.target }}.zip"
-          Compress-Archive -Path target/${{ matrix.target }}/release/humbled-agent.exe, target/${{ matrix.target }}/release/humbled-signer.exe, target/${{ matrix.target }}/release/humbled-xous-bridge.exe -DestinationPath $archive
+          $stage = "humbled-$ver-${{ matrix.target }}"
+          New-Item -ItemType Directory -Force -Path "$stage/apps/web", "$stage/apps/web2" | Out-Null
+          Copy-Item target/${{ matrix.target }}/release/humbled-agent.exe, target/${{ matrix.target }}/release/humbled-signer.exe, target/${{ matrix.target }}/release/humbled-xous-bridge.exe "$stage/"
+          Copy-Item apps/web/server.py "$stage/apps/web/"
+          Copy-Item -Recurse apps/web2/build "$stage/apps/web2/build"
+          Copy-Item .env.example, README.md "$stage/"
+          $archive = "$stage.zip"
+          Compress-Archive -Path "$stage/*" -DestinationPath $archive
           echo "ARCHIVE_PATH=$archive" >> $env:GITHUB_ENV
 
-      - name: Package Linux artifacts
-        if: matrix.os == 'ubuntu-latest'
+      - name: Package Unix artifacts (Linux / macOS)
+        if: matrix.os != 'windows-latest'
         run: |
           ver="${{ github.ref_name }}"
           [ -z "$ver" ] && ver="snapshot"
-          archive="humbled-$ver-${{ matrix.target }}.tar.gz"
-          tar -czvf "$archive" -C target/${{ matrix.target }}/release humbled-agent humbled-signer humbled-xous-bridge
+          stage="humbled-$ver-${{ matrix.target }}"
+          mkdir -p "$stage/apps/web" "$stage/apps/web2"
+          cp "target/${{ matrix.target }}/release/humbled-agent" \
+             "target/${{ matrix.target }}/release/humbled-signer" \
+             "target/${{ matrix.target }}/release/humbled-xous-bridge" \
+             "$stage/"
+          cp apps/web/server.py "$stage/apps/web/"
+          cp -r apps/web2/build "$stage/apps/web2/build"
+          cp .env.example README.md "$stage/"
+          archive="${stage}.tar.gz"
+          tar -czvf "$archive" "$stage"
           echo "ARCHIVE_PATH=$archive" >> $GITHUB_ENV
 
       - name: Upload Release Asset
