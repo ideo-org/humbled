@@ -19,7 +19,7 @@ Humbled enforces a strict single-authority model:
 
 ## 2. Wire Protocol Framing (`HMBL`)
 
-Communication between host adapters/bridges and the signer uses the framed binary `HMBL` protocol over TCP or named pipes.
+Communication between host adapters/bridges and the signer uses the framed binary `HMBL` protocol over TCP, named pipes, or Unix domain sockets.
 
 ### 2.1 Header Format (14 Bytes Big-Endian)
 
@@ -27,7 +27,7 @@ Communication between host adapters/bridges and the signer uses the framed binar
 |---|---|---|---|
 | 0..3 | `[u8; 4]` | `magic` | Fixed ASCII `HMBL` (`0x48 0x4D 0x42 0x4C`) |
 | 4 | `u8` | `version` | Protocol version (`1`) |
-| 5 | `u8` | `opcode_or_status` | Request opcode (`0..10`) / Response status (`0`=OK, `1`=Error) |
+| 5 | `u8` | `opcode_or_status` | Request opcode (`0..22`) / Response status (`0`=OK, `1`=Error) |
 | 6..9 | `u32` | `req_id` | Monotonic request correlation identifier |
 | 10..13 | `u32` | `payload_len` | Byte length of payload body ($\le 65536$ bytes) |
 
@@ -115,7 +115,7 @@ Submits directional input for verification.
   "response": "U"
 }
 ```
-*Valid `response` values:* `"U"` (Up/Red), `"D"` (Down/Green), `"L"` (Blue/Left), `"R"` (Yellow/Right), `"S"` (Skip/Red).
+*Valid `response` values:* `"U"` (Up/Yellow), `"D"` (Down/Green), `"R"` (Right/Blue), `"L"` (Left/Red), `"S"` (Skip). (Full v0.5–v0.7 opcode extensions `11..22` for TOTP admin, multi-key management, and Dabao telemetry are documented in [protocol.md](protocol.md) and [architecture.md](architecture.md).)
 
 - **Multi-P Intermediate Success (Advancing to Next Round):**
 When `round < total_rounds` and the submitted response is correct, the microkernel advances to the next round, regenerates the scrambled character distribution, and returns status `"Challenging"`:
@@ -231,7 +231,7 @@ Polls the session lifecycle state.
 |---|---|---|---|
 | **Technology Stack** | Vanilla HTML5 / ES6 / CSS3 | SvelteKit 5 + `@sveltejs/adapter-static` | C / ESP-IDF + SPIFFS |
 | **Server Runtime Dependency** | None (Static files) | None (Static files) | None (Microcontroller flash) |
-| **Flash Budget ($\le 1.5$ MB)** | Yes ($\sim 30$ KB) | Yes ($\sim 250$ KB) | Yes (1.5 MB SPIFFS partition) |
+| **Flash Budget ($\le 1.5$ MB)** | Yes ($\sim 30$ KB) | Yes ($\sim 435$ KB / `27.65%`) | Yes (1.5 MB SPIFFS partition) |
 | **Strict 404 (FR-08)** | Enforced | Enforced | Enforced |
 | **Directional Visual Pad** | Yes (U, D, L, R, S) | Yes (Responsive buttons + Keyboard) | Served to client |
 | **Live Challenge Polling** | 1.0s interval | 0.5s reactive polling | N/A (Relayed via bridge) |

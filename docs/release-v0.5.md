@@ -3,8 +3,7 @@
 
 - **Release Date:** November 22, 2026
 - **Git Tag:** `v0.5-poc`
-- **Specification:** [PRD-v0.5.md](file:///n:/hack/humbled/docs/PRD-v0.5.md)
-- **Architecture:** [authentication-v0.5.md](file:///n:/hack/humbled/docs/authentication-v0.5.md)
+- **Architecture:** [authentication-v0.5.md](authentication-v0.5.md)
 
 ---
 

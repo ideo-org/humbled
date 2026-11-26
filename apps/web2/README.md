@@ -1,54 +1,24 @@
-# sv
+# Humbled Web2 Live Hardware Console (`apps/web2`)
 
-Everything you need to build a Svelte project, powered by [`sv`](https://github.com/sveltejs/cli).
+SvelteKit 5 + Tailwind CSS v4 static web application (`@sveltejs/adapter-static`) for Humbled visual challenge authorization, hardware diagnostics, and enclave key management.
 
-## Creating a project
+## Features
+- **Zero-Knowledge Visual 1P / Multi-P Grid:** Honeycomb & Matrix views supporting Yellow (`U`), Green (`D`), Blue (`R`), and Red (`L`) quadrant buckets with live pinpoint search and keyboard shortcuts (`WASD`, Arrow keys, `Enter`, `Esc`).
+- **Setup & 6-Point Diagnostics Wizard:** Interactive setup snippet generator and live enclave health verification (`/api/setup/config`, `/api/diagnostics`).
+- **Dabao Silicon Telemetry & Attack Console:** Real-time TRNG RCT/APT status, DPA chaff pass counts, monotonic OWC step inspection, rollback simulation, active-mesh tamper lockdown, and enclave reset controls.
+- **Correlated Event Timeline & Key Manager:** Provenance-tagged event inspection (`req-...`) and enclave SSH key slot controls.
+- **Offline Simulation Sandbox (`/sandbox`):** Synthetic challenge generator used by CI Playwright UI tests.
+- **Embedded Ready:** Compiles to ~435 KB static HTML/JS/CSS (`27.65%` of the 1.5 MB ESP32 SPIFFS flash budget).
 
-If you're seeing this, you've probably already done this step. Congrats!
-
-```sh
-# create a new project
-npx sv create my-app
+## Commands
+```bash
+bun install --frozen-lockfile
+bun run check          # svelte-check + TypeScript diagnostics
+bun run build          # Production static bundle in build/
+bun run test:e2e:ci    # 10 Playwright UI tests against preview server
 ```
 
-To recreate this project with the same configuration:
-
-```sh
-# recreate this project
-bun x sv@1.7.0 create --template minimal --types ts --add devtools="plugins:rolldown,vite" enhanced-img tailwindcss="plugins:typography,forms" playwright="demo:yes" sveltekit-adapter="adapter:static" mdsvex="plugins:anchors,code-blocks,external-links,figures,page-data,toc,callouts,citations,diagram,elements,embeds,emoji,link-check,numbering,references,steps,tabs" ai-tools="ide:gemini,vscode+tools:mcp,svelte-code-writer,svelte-core-bestpractices,svelte-file-editor+mcpSetup:remote+agentsMd:yes+optInSkills:none" experimental="features:async,remoteFunctions,forkPreloads" --install bun web2
+To run connected to the live Humbled stack (strict port `9999`):
+```powershell
+python ../../apps/web/server.py --port 9999 --signer 127.0.0.1:44555 --client web2
 ```
-
-## Adding features
-
-Add features to your project with `sv add`:
-
-```sh
-npx sv add
-```
-
-For example, to add Tailwind CSS:
-
-```sh
-npx sv add tailwindcss
-```
-
-## Developing
-
-Once you've created a project and installed dependencies with `npm install` (or `pnpm install` or `yarn`), start a development server:
-
-```sh
-npm run dev
-
-# or start the server and open the app in a new browser tab
-npm run dev -- --open
-```
-
-## Building
-
-To create a production version of your app:
-
-```sh
-npm run build
-```
-
-You can preview the production build with `npm run preview`.

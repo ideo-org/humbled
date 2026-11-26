@@ -34,12 +34,10 @@ storage,  data, spiffs,  0x190000,0x180000,
 ```
 
 ### Static Build Sizing & Utilization
-| Asset Type | Uncompressed Size | Gzip Size | SPIFFS Utilization |
-|---|---|---|---|
-| CSS Stylesheet (`0.D_dPsYuO.css`) | 66.9 KB | 10.2 KB | 4.25% |
-| JavaScript Chunks (`_app/immutable/*`) | 160.1 KB | 48.3 KB | 10.18% |
-| HTML & Manifests (`index.html`, etc.) | 2.5 KB | 1.1 KB | 0.16% |
-| **Total Web2 Bundle** | **229.5 KB** | **59.6 KB** | **14.59% (Budget: 1.5 MB)** |
+| Metric | Measured Value | Budget / Limit |
+|---|---|---|
+| Packaged Files (`spiffs_root/`) | **23 assets** (`.html`, `_app/immutable/*`, logos, manifest) | 1.5 MB (`1,572,864` bytes) |
+| **Total Web2 Bundle (Uncompressed)** | **`434,888` bytes (`424.7 KB`)** | **`27.65%` SPIFFS utilization** |
 
 Static asset packaging is automated via:
 ```powershell

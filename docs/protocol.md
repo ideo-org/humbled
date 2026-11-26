@@ -1,6 +1,6 @@
-# Humbled Wire Framing Protocol Specification (v0.2)
+# Humbled Wire Framing Protocol Specification (v0.7)
 
-The Humbled Wire Framing Protocol (`HMBL`) defines the strongly-typed binary transport layer between the host operating system (SSH agent adapter, CLI tools, web server) and the isolated microkernel signing environment (hosted Xous or physical Dabao enclave).
+The Humbled Wire Framing Protocol (`HMBL`) defines the strongly-typed binary transport layer between the host operating system (SSH agent adapter, CLI tools, coordinator web server, ESP32 bridge) and the isolated microkernel signing environment (hosted Xous/Dabao simulation or physical Dabao silicon).
 
 ---
 
@@ -32,13 +32,13 @@ All multi-byte integer fields are encoded in **Big-Endian (Network Byte Order)**
 |---|---|---|---|
 | `Magic` | 4 bytes | ASCII | Fixed signature `HMBL` (`0x48 0x4D 0x42 0x4C`). Packets with invalid magic are dropped immediately. |
 | `Version` | 1 byte | uint8 | Protocol version. Current version is `0x01`. |
-| `Opcode` (Req) / `Status` (Resp) | 1 byte | uint8 | In requests: Opcode (0–10). In responses: Status (`0x00` = Ok, `0x01` = Error). |
+| `Opcode` (Req) / `Status` (Resp) | 1 byte | uint8 | In requests: Opcode (`0`–`22`). In responses: Status (`0x00` = Ok, `0x01` = Error). |
 | `Request ID` | 4 bytes | uint32 | Monotonically incrementing correlation identifier echoed back in the response. |
 | `Payload Length` | 4 bytes | uint32 | Length in bytes of the following payload (`0` to `65536`). Payloads exceeding `65536` are rejected with `PayloadTooLarge`. |
 
 ---
 
-## 2. Complete Opcode Reference (v0.2)
+## 2. Complete Opcode Reference (`0x00`–`0x16`)
 
 | Opcode | Hex | Name | Payload (Request) | Payload (Response) | Description |
 |---|---|---|---|---|---|
@@ -47,12 +47,24 @@ All multi-byte integer fields are encoded in **Big-Endian (Network Byte Order)**
 | 2 | `0x02` | `GetCapabilities` | Empty | JSON `CapabilitiesInfo` | Supported algorithms and payload limits |
 | 3 | `0x03` | `GenerateEphemeralIdentity`| JSON `comment` | JSON `PublicKeyInfo` | Creates fresh in-memory Ed25519 identity |
 | 4 | `0x04` | `GetPublicKey` | Empty | JSON `PublicKeyInfo` | Returns public key, authorized_keys line, and fingerprint |
-| 5 | `0x05` | `Sign` | Raw challenge / JSON | JSON `SignResponse` | Signs data (requires prior challenge authorization in v0.2) |
-| 6 | `0x06` | `BeginSigningRequest` | JSON `BeginSigningRequestPayload` | JSON `BeginSigningResponsePayload` | Initiates visual challenge session for a signing request |
-| 7 | `0x07` | `GetChallenge` | JSON `GetChallengePayload` | JSON `ChallengeData` | Retrieves visual 1P challenge data for a session |
-| 8 | `0x08` | `SubmitResponse` | JSON `SubmitResponsePayload` | JSON `SubmitResponseResult` | Verifies user's submitted direction response |
+| 5 | `0x05` | `Sign` | Raw challenge / JSON | JSON `SignResponse` | Signs data (requires prior challenge authorization) |
+| 6 | `0x06` | `BeginSigningRequest` | JSON `BeginSigningRequestPayload` | JSON `BeginSigningResponsePayload` | Initiates visual challenge session (`timeout = rounds * 60s`) |
+| 7 | `0x07` | `GetChallenge` | JSON `GetChallengePayload` | JSON `ChallengeData` | Retrieves visual 1P/Multi-P challenge data for a session |
+| 8 | `0x08` | `SubmitResponse` | JSON `SubmitResponsePayload` | JSON `SubmitResponseResult` | Verifies user's direction response + optional coordinator TOTP |
 | 9 | `0x09` | `GetSessionStatus` | JSON `SessionStatusPayload` | JSON `SessionStatusResponse` | Polls current status of signing session |
 | 10 | `0x0A` | `CancelRequest` | JSON `CancelRequestPayload` | JSON `SessionStatusResponse` | Explicitly aborts an active signing session |
+| 11 | `0x0B` | `BeginAdminSession` | JSON `BeginAdminSessionPayload` | JSON `BeginAdminSessionResponse` | Initiates bounded admin authentication session |
+| 12 | `0x0C` | `ValidateAdminSession` | JSON `AdminTokenPayload` | JSON `AdminStatusResponse` | Validates active admin session token |
+| 13 | `0x0D` | `AdminLogout` | JSON `AdminTokenPayload` | JSON `AdminStatusResponse` | Revokes active admin session |
+| 14 | `0x0E` | `ListKeys` | Optional `AdminTokenPayload` | JSON `ListKeysResponse` | Lists enclave Ed25519 key slots & active fingerprint |
+| 15 | `0x0F` | `GenerateKey` | JSON `GenerateKeyPayload` | JSON `KeyEntry` | Generates additional hardware key slot inside enclave |
+| 16 | `0x10` | `SetActiveKey` | JSON `FingerprintPayload` | JSON `SetActiveKeyResponse` | Switches active default SSH identity |
+| 17 | `0x11` | `DeleteKey` | JSON `FingerprintPayload` | JSON `DeleteKeyResponse` | Deletes non-hardcoded enclave key slot |
+| 18 | `0x12` | `GetDabaoTelemetry` | Empty JSON | JSON `DabaoSiliconTelemetry` | Live TRNG health, DPA chaff passes, OWC counter & mesh state |
+| 19 | `0x13` | `TriggerTamper` | JSON `TriggerTamperPayload` | JSON `TriggerTamperResponse` | Fault-injection simulation; zeroes key slots & locks enclave |
+| 20 | `0x14` | `ResetEnclave` | Optional `ResetEnclavePayload` | JSON `ResetEnclaveResponse` | Clears tamper latch & reprovisions factory root identity |
+| 21 | `0x15` | `GetEventLog` | JSON `GetEventLogPayload` | JSON `GetEventLogResponse` | Correlated timeline records with provenance tags |
+| 22 | `0x16` | `SimulateRollback` | JSON `SimulateRollbackPayload` | JSON `SimulateRollbackResponse` | Verifies monotonic OWC rejection of lower counter targets |
 
 ---
 
