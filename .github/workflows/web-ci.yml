@@ -127,11 +127,8 @@ jobs:
       - name: Install Playwright Chromium with system dependencies
         run: bun x playwright install --with-deps chromium
 
-      - name: Download Static Web Build Artifact
-        uses: actions/download-artifact@v4
-        with:
-          name: web2-static-build
-          path: apps/web2/build
+      - name: Build static site for preview server
+        run: bun run build
 
       - name: Run Playwright UI test suite
         run: bun run test:e2e:ci
