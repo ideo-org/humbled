@@ -6,9 +6,21 @@
 
 > *"Your laptop can ask. The chip decides."*
 
-Humbled is a hardware-enforced SSH authentication system. The host laptop never possesses, sees, or exports the SSH private key; it only transmits an authentication challenge and receives a cryptographic signature produced by an on-chip signing service running inside a secure microkernel.
+Humbled is a cross-platform, hardware-enforced SSH authentication system. The host laptop never possesses, sees, or exports the SSH private key; it only transmits an authentication challenge and receives a cryptographic signature produced by an on-chip signing service running inside a secure microkernel, gated by an interactive visual challenge (and optional TOTP dual-factor verification).
 
-This repository contains the software-only, reproducible Proof of Concept (PoC) developed and verified on Windows Server 2022.
+This repository contains the reproducible Proof of Concept (PoC) verified across **Windows** (OpenSSH Named Pipes) and **macOS / Linux** (OpenSSH Unix Domain Sockets), alongside Baochip BIO simulation and hosted Xous IPC integration.
+
+---
+
+## Key Capabilities
+
+- **Zero Private Key Exposure:** Private keys are retained strictly inside `humbled-signer` memory and are never exported over IPC, SSH-agent, or disk.
+- **Visual Challenge-Gated Signing:** Every `ssh` login triggers a single-use, serialized visual challenge grid (`apps/web2`, SvelteKit + Svelte 5) that auto-opens in your default browser with proportional round-scaling timeouts.
+- **Cross-Platform OpenSSH Integration:**
+  - **Windows:** Named Pipe SSH-agent adapter (`\\.\pipe\humbled-ssh-agent`) + on-demand `Match exec` auto-start via `tools/windows/ensure-agent.ps1`.
+  - **macOS / Linux:** Unix Domain Socket SSH-agent adapter (`/tmp/humbled-ssh-agent.sock`).
+- **Dual-Factor TOTP Augmentation (v0.5):** Combines visual challenge confirmation with automated RFC 6238 TOTP verification and durable replay protection (`replay_state.json`).
+- **Safe Secret Management:** Local primary Ed25519 identity can be configured via an uncommitted `.env` file (`.env.example` provided), keeping real keys out of git while falling back cleanly for CI.
 
 ---
 
@@ -19,15 +31,16 @@ This repository contains the software-only, reproducible Proof of Concept (PoC) 
 |                              HOST SYSTEM                                |
 |                                                                         |
 |  +--------------------+        OpenSSH Agent Protocol                   |
-|  | Windows OpenSSH    | <----------------------------------+            |
-|  | (ssh.exe / ssh-add)|   (\\.\pipe\humbled-ssh-agent)      |            |
-|  +--------------------+                                     |            |
+|  | OpenSSH Client     | <----------------------------------+            |
+|  | (ssh / ssh-add)    |  Windows: \\.\pipe\humbled-ssh-agent|            |
+|  +--------------------+  macOS/Linux: /tmp/humbled-ssh-agent.sock       |
 |                                                             v            |
 |                                                  +--------------------+  |
 |                                                  |   humbled-agent    |  |
-|                                                  |   (SSH Adapter)    |  |
-|                                                  +--------------------+  |
-|                                                             |            |
+|  +--------------------+   Auto-open on sign      |   (SSH Adapter)    |  |
+|  | Visual Challenge UI| <----------------------- |   & Mutex Gate     |  |
+|  | (apps/web2, :9999) |                          +--------------------+  |
+|  +--------------------+                                     |            |
 +-------------------------------------------------------------|-----------+
                                                               | Loopback TCP (127.0.0.1:44555)
                                                               | HMBL v1 Wire Framing
@@ -48,112 +61,110 @@ This repository contains the software-only, reproducible Proof of Concept (PoC) 
 
 ---
 
-## Developer Tooling & Automation
+## Installation & Quickstart
 
-Humbled separates responsibilities cleanly between [`just`](https://just.systems) and [`task`](https://taskfile.dev):
+### Option 1: Prebuilt Binaries (GitHub Releases)
 
-- **`just`** is used for **fast scripting, ad-hoc automation, and one-off actions** (`just <action>`), accepting parameters effortlessly.
-- **`task`** is used for **long-running background processes, service topologies, watchers, and dependency DAGs** (`task up`, `task down`, `task watch:*`, `deps: [build]`).
+Download the archive for your platform from the [**GitHub Releases**](../../releases) page:
+- **Windows (`x86_64-pc-windows-msvc`):** `humbled-<version>-x86_64-pc-windows-msvc.zip`
+- **macOS Apple Silicon (`aarch64-apple-darwin`):** `humbled-<version>-aarch64-apple-darwin.tar.gz`
+- **Linux (`x86_64-unknown-linux-gnu`):** `humbled-<version>-x86_64-unknown-linux-gnu.tar.gz`
 
-### ⚡ Using `just` (Fast Scripts & One-Offs)
+Each release archive bundles `humbled-signer`, `humbled-agent`, `humbled-xous-bridge`, and the prebuilt `apps/web2` Visual Challenge UI.
+
+### Option 2: Run from Source (`task dev`)
+
+Prerequisites: Rust (`cargo`), [`task`](https://taskfile.dev), [`just`](https://just.systems), Python 3, and [`bun`](https://bun.sh) (or `npm`).
+
 ```bash
-just                  # List all available recipes
-just check            # Fast syntax & type check across workspace
-just test             # Run all tests
-just test signing     # Run specific test suite or filter by pattern
-just fmt              # Format Rust code
-just clippy           # Run clippy with -D warnings
-just doctor           # Run 16-point environment health verification
-just info             # One-off query to dump active public key & SHA256 fingerprint
-just sign "test-msg"  # Send a one-off challenge string to the signer
-just ci               # Quick local CI check (fmt, clippy, test)
+# 1. Optional: configure your own private Ed25519 seed in .env
+cp .env.example .env
+
+# 2. Clean stale processes, build Rust + SvelteKit UI, and start the stack
+task dev            # Auto-detects Windows or macOS/Linux
+# Or target a specific OS:
+task dev:windows
+task dev:mac
 ```
 
-### 🏗️ Using `task` (Long-Running Daemons, Services & Pipelines)
-```bash
-task                  # List service topology and integration tasks
-task up               # Build & start full background stack (Signer + Agent pipe)
-task status           # Check status of running background daemons & active keys
-task down             # Stop all background daemons and remove state files
-task dev:signer       # Run hosted Signer Service in foreground with live stream
-task dev:agent        # Run SSH-Agent Adapter in foreground connected to Signer
-task dev:mock         # Run SSH-Agent Adapter in foreground standalone mock mode
-task watch:test       # Continuously watch files and re-test on save
-task watch:check      # Continuously watch files and re-check on save
-task e2e:ssh          # Run full end-to-end OpenSSH login test lifecycle
-task e2e:bio          # Run Baochip BIO simulation suite
-task e2e:xous         # Run hosted Xous signer verification suite
-```
-
-### Git Hooks (`lefthook`)
-Git hooks are managed automatically via Lefthook:
-- **`pre-commit`**: Runs in parallel on staged files:
-  - **Rust**: `cargo fmt --check` and `cargo clippy` with `-D warnings`
-  - **Web (`apps/web2`)**: `svelte-check` diagnostics and `bun run build` static production build verification
-- **`post-commit`**: Automatically pushes committed changes to remote origin (`git push origin HEAD`).
-- **`pre-push`**: Runs full test suite `cargo test --workspace` before any push goes through.
-
-Install or run manually:
-```bash
-lefthook install
-lefthook run pre-commit
-```
-
-### CI / CD Workflows
-- **Rust Backend CI**: `.github/workflows/ci.yml` runs automated multi-platform builds (Linux + Windows), formatting checks, clippy lints, test suites, and security advisory audits.
-- **SvelteKit Frontend CI**: `.github/workflows/web-ci.yml` runs independent frontend diagnostics (`svelte-check`), static production build, artifact packaging, and Playwright Chromium E2E tests.
-- **Releases**: `.github/workflows/release.yml` automatically packages and publishes release binaries upon pushing `v*` tags.
-
----
-
-## Quickstart (Windows PowerShell)
-
-All commands can be executed from the repository root:
+Point OpenSSH to the Humbled agent:
 
 ```powershell
-# 1. Verify environment health and dependencies (all 16 checks)
-.\tools\windows\doctor.ps1
-
-# 2. Run Baochip BIO simulation (APB self-test + GPIO 21 blink firmware)
-.\tools\windows\test-bio.ps1
-
-# 3. Verify hosted Xous signer service and host bridge
-.\tools\windows\test-xous.ps1
-
-# 4. Run real end-to-end SSH authentication test suite with Windows OpenSSH
-.\tools\windows\test-ssh.ps1
-
-# 5. Start Humbled stack for interactive shell sessions
-.\tools\windows\start-humbled.ps1
-
-# 6. Run master PRD v0.5 Dual-Factor Acceptance Test Suite (19 test cases)
-.\tools\windows\test-v05.ps1
-
-# 7. Provision / rotate local development TOTP seed
-.\tools\development-enrollment\enroll.ps1
-.\tools\development-enrollment\rotate.ps1
-```
-
-To configure your shell to use the running Humbled stack:
-```powershell
+# Windows PowerShell
 $env:SSH_AUTH_SOCK = "\\.\pipe\humbled-ssh-agent"
 ssh-add.exe -l
 ```
 
-When finished, stop background services:
-```powershell
-.\tools\windows\cleanup.ps1
+```bash
+# macOS / Linux
+export SSH_AUTH_SOCK="/tmp/humbled-ssh-agent.sock"
+ssh-add -l
 ```
+
+When finished, stop all background services:
+```bash
+task down
+```
+
+---
+
+## Developer Tooling & Automation
+
+Humbled separates responsibilities cleanly between [`just`](https://just.systems) and [`task`](https://taskfile.dev):
+
+- **`just`** handles **fast scripting, ad-hoc automation, and CI checks** (`just <action>`).
+- **`task`** handles **service topologies, background daemons, watchers, and E2E pipelines** (`task <action>`).
+
+### Using `just` (Fast Scripts & Checks)
+```bash
+just                  # List all available recipes
+just check            # Fast syntax & type check across workspace
+just test             # Run all Rust unit & integration tests
+just test signing     # Run specific test suite or filter by pattern
+just fmt              # Format all Rust code
+just clippy           # Run clippy with -D warnings
+just doctor           # Run 16-point Windows environment health verification
+just info             # Query active public key & SHA256 fingerprint
+just sign "test-msg"  # Send a one-off challenge string to the signer
+just start-primary    # Start Windows stack using uncommitted .env primary key
+just verify-remote    # Run live remote SSH auth test against point-llm VM
+just ci               # Full local CI check (fmt, clippy, test, web-check, web-build)
+```
+
+### Using `task` (Daemons, Watchers & E2E Pipelines)
+```bash
+task                  # List all service tasks
+task dev              # Clean, build Rust + web2, and start full background stack
+task status           # Check running daemons & active keys
+task down             # Stop all background daemons and remove state files
+task dev:signer       # Run Signer Service in foreground
+task dev:agent        # Run SSH-Agent Adapter in foreground
+task dev:mock         # Run SSH-Agent Adapter in standalone mock mode
+task dev:web          # Run SvelteKit Vite dev server
+task watch:test       # Continuously re-run tests on file changes
+task e2e:ssh          # Run end-to-end OpenSSH authentication suite
+task e2e:bio          # Run Baochip BIO simulation suite
+task e2e:xous         # Run hosted Xous signer verification suite
+```
+
+---
+
+## CI / CD & Automated Releases
+
+- **Rust Backend CI (`.github/workflows/ci.yml`):** Multi-platform (`ubuntu-latest` + `windows-latest`) formatting, clippy lints (`-D warnings`), workspace test suites, and release builds.
+- **SvelteKit Frontend & Playwright E2E CI (`.github/workflows/web-ci.yml`):** `svelte-check` diagnostics, static production build, and automated Playwright Chromium E2E visual challenge tests.
+- **Multi-Platform Releases (`.github/workflows/release.yml`):** Pushing a `v*` tag builds and publishes self-contained release archives for **Windows (`x86_64`)**, **macOS (`aarch64`)**, and **Linux (`x86_64`)** to GitHub Releases.
+- **Local Git Hooks (`lefthook`):** Automatically runs `cargo fmt --check`, `cargo clippy`, `svelte-check`, and `bun run build` on `pre-commit`, and `cargo test --workspace` on `pre-push`.
 
 ---
 
 ## PRD v0.5: Automated TOTP Augmentation
 
 Humbled v0.5 augments visual 1P challenges with automated RFC 6238 TOTP authentication:
-1. **Dual-Factor Security:** Verification authoritatively requires both visual confirmation and a valid 6-digit TOTP code.
-2. **Zero Developer Friction:** The local coordinator (`humbled-agent` / web server bridge) automatically generates and injects the TOTP from `~/.humbled/config.toml`. Developers never type OTPs.
-3. **Unified Mechanism, Isolated Purpose:** Single owner authentication protects both SSH signing (1 signature) and Admin sessions (bounded 900s TTL). Admin sessions cannot sign SSH; SSH signing sessions cannot grant admin access.
-4. **Replay Prevention & Throttling:** Microkernel enforces a minimum 2-second rate-limiting throttle and commits consumed steps to `replay_state.json` to prevent replay across restarts.
+1. **Dual-Factor Security:** Verification requires both visual confirmation and a valid 6-digit TOTP code.
+2. **Zero Developer Friction:** The local coordinator (`humbled-agent` / web server bridge) automatically generates and injects the TOTP from `~/.humbled/config.toml`.
+3. **Unified Mechanism, Isolated Purpose:** Protects both SSH signing (1 signature) and Admin sessions (bounded 900s TTL) without cross-privilege escalation.
+4. **Replay Prevention & Throttling:** Microkernel enforces a minimum 2-second rate-limiting throttle and persists consumed steps to `replay_state.json`.
 5. **Strict Boundary Isolation:** Browser clients never receive, generate, or store OTP secrets.
 
 ---
@@ -163,44 +174,38 @@ Humbled v0.5 augments visual 1P challenges with automated RFC 6238 TOTP authenti
 ```
 .
 ├── apps/
-│   ├── agent/             # SSH-agent adapter (Named Pipe & TCP listener)
-│   └── web2/              # Visual authorization Web UI (SvelteKit + Svelte 5 static client)
+│   ├── agent/             # Cross-platform SSH-agent adapter (Named Pipe & Unix Socket)
+│   ├── web/               # Visual authorization relay server (server.py)
+│   └── web2/              # Visual authorization Web UI (SvelteKit + Svelte 5 + Playwright E2E)
 ├── crates/
-│   ├── protocol/          # HMBL v1 binary wire framing, opcodes, OpenSSH wire encoding
+│   ├── protocol/          # HMBL v1 binary wire framing, opcodes, OpenSSH wire encoding, .env seed resolver
 │   └── test-support/      # Independent Ed25519 and OpenSSH wire verification helpers
 ├── services/
-│   └── signer/            # Humbled Signer Service (key generation, retention, signing)
+│   └── signer/            # Humbled Signer Service (key retention, visual challenge & TOTP verification)
 ├── integration/
 │   └── xous/              # Host-to-Xous bridge (HumbledClient & CLI)
 ├── tests/
-│   └── integration/       # Protocol, signing lifecycle, and agent integration test suite
+│   └── integration/       # Protocol, signing lifecycle, key manager, v0.2/v0.5 acceptance tests
 ├── tools/
-│   ├── simulator/         # Waveform traces (smoke-trace.fst, blink-trace.fst)
+│   ├── development-enrollment/ # Local TOTP seed provisioning & rotation scripts
+│   ├── simulator/         # Baochip BIO waveform traces (.fst)
 │   ├── ssh/               # Test SSH server (test_sshd.py)
-│   ├── windows/           # PowerShell developer entry points
-│   ├── linux/             # Bash developer entry points
+│   ├── windows/           # Windows PowerShell helpers (doctor, ensure-agent, E2E verifiers)
 │   └── upstreams.lock     # Pinned upstream repositories and commits
-└── docs/
-    ├── PRD.md             # Full transcription of PRD v0.1
-    ├── architecture.md    # System architecture and communication contracts
-    ├── environment.md     # Discovery report (OS, compilers, container runtime)
-    ├── simulator-bringup.md # Phase 1 BIO simulation bring-up & waveform analysis
-    ├── hosted-development.md # Phase 2 & 3 Xous hosted development & IPC
-    ├── ssh-test-setup.md  # OpenSSH client/server setup and test procedures
-    ├── threat-model.md    # Threat model, non-claims, and logging rules
-    ├── demo.md            # Step-by-step reproduction runbook
-    ├── status.md          # Acceptance checklist status matrix
-    └── decisions/         # Architecture Decision Records (ADRs)
+├── docs/                  # Architecture, PRD, threat model, runbooks, and ADRs
+├── Taskfile.yml           # Cross-platform service orchestration & E2E pipelines
+├── justfile               # Fast developer scripts & CI recipes
+└── .env.example           # Template for local uncommitted primary Ed25519 seed
 ```
 
 ---
 
 ## Security Model & Non-Claims
 
-> **DEVELOPMENT MODE — AUTOMATIC SIGNING — EPHEMERAL TEST IDENTITY**
+> **DEVELOPMENT MODE — HOSTED SIMULATION**
 
-1. **Private Key Retention:** The private key is generated within the signing service memory space and is never exported. There is no opcode or interface to extract private key bytes.
-2. **Hosted Execution Boundary:** In this software-only PoC, the microkernel and signing service execute as processes on the Windows Server 2022 host. Physical tamper resistance is a property of physical hardware silicon (Baochip Dabao/Betrusted), not hosted software simulation.
+1. **Private Key Retention:** The private key is generated or loaded within the signing service memory space and is never exported. There is no opcode or interface to extract private key bytes.
+2. **Hosted Execution Boundary:** In this software PoC, the microkernel and signing service execute as host processes. Physical tamper resistance is a property of physical hardware silicon (Baochip Dabao/Betrusted), not hosted software simulation.
 3. **Constant-Time Crypto:** Signing is performed using `ed25519-dalek` with constant-time scalar arithmetic and deterministic nonces (RFC 8032).
 
 ---
