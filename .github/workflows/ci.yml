@@ -6,11 +6,13 @@ on:
     paths-ignore:
       - 'apps/web2/**'
       - 'docs/**'
+      - '*.md'
   pull_request:
     branches: [main]
     paths-ignore:
       - 'apps/web2/**'
       - 'docs/**'
+      - '*.md'
     types: [opened, synchronize, reopened]
   workflow_dispatch:
 
@@ -24,7 +26,7 @@ env:
 
 jobs:
   lint:
-    name: Code Quality & Lint
+    name: Code Quality, Clippy & Rustdoc
     runs-on: ubuntu-latest
     steps:
       - name: Checkout repository
@@ -44,13 +46,18 @@ jobs:
       - name: Run clippy
         run: cargo clippy --workspace --all-targets -- -D warnings
 
+      - name: Verify Rustdoc builds cleanly
+        env:
+          RUSTDOCFLAGS: -D warnings
+        run: cargo doc --workspace --no-deps
+
   test:
     name: Test (${{ matrix.os }})
     needs: [lint]
     strategy:
       fail-fast: false
       matrix:
-        os: [ubuntu-latest, windows-latest]
+        os: [ubuntu-latest, windows-latest, macos-latest]
     runs-on: ${{ matrix.os }}
     steps:
       - name: Checkout repository
@@ -71,7 +78,13 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [ubuntu-latest, windows-latest]
+        include:
+          - os: ubuntu-latest
+            artifact_name: humbled-linux-x86_64
+          - os: windows-latest
+            artifact_name: humbled-windows-x86_64
+          - os: macos-latest
+            artifact_name: humbled-macos-arm64
     runs-on: ${{ matrix.os }}
     steps:
       - name: Checkout repository
@@ -90,18 +103,18 @@ jobs:
         if: matrix.os == 'windows-latest'
         uses: actions/upload-artifact@v4
         with:
-          name: humbled-windows-x86_64
+          name: ${{ matrix.artifact_name }}
           path: |
             target/release/humbled-agent.exe
             target/release/humbled-signer.exe
             target/release/humbled-xous-bridge.exe
           if-no-files-found: error
 
-      - name: Upload Linux build artifacts
-        if: matrix.os == 'ubuntu-latest'
+      - name: Upload Unix build artifacts
+        if: matrix.os != 'windows-latest'
         uses: actions/upload-artifact@v4
         with:
-          name: humbled-linux-x86_64
+          name: ${{ matrix.artifact_name }}
           path: |
             target/release/humbled-agent
             target/release/humbled-signer
@@ -115,10 +128,14 @@ jobs:
       - name: Checkout repository
         uses: actions/checkout@v4
 
-      - name: Install cargo-audit
-        run: cargo install cargo-audit --locked
-        continue-on-error: true
+      - name: Install Rust toolchain
+        uses: dtolnay/rust-toolchain@stable
 
-      - name: Run security audit
+      - name: Install cargo-audit
+        uses: taiki-e/install-action@cargo-audit
+
+      - name: Generate lockfile for advisory scan
+        run: cargo generate-lockfile
+
+      - name: Run cargo audit
         run: cargo audit
-        continue-on-error: true

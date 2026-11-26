@@ -8,14 +8,14 @@
 # 5. Correlated Event Timeline & Provenance Verification
 
 $ErrorActionPreference = "Continue"
-$env:PATH = "C:\Users\hiro\scoop\shims;C:\Users\hiro\.cargo\bin;" + $env:PATH
+$env:PATH = "$env:USERPROFILE\.cargo\bin;$env:USERPROFILE\scoop\shims;N:\Apps\scoop\shims;" + $env:PATH
 
 $ScriptDir = Split-Path -Parent $MyInvocation.MyCommand.Path
 $BaseDir = Split-Path -Parent (Split-Path -Parent $ScriptDir)
 Set-Location $BaseDir
 
 # Clean up any potential NUL device file pollution
-cmd.exe /c "if exist \\?\N:\hack\humbled\NUL del \\?\N:\hack\humbled\NUL" 2>$null
+cmd.exe /c "if exist \\?\$BaseDir\NUL del \\?\$BaseDir\NUL" 2>$null
 
 Write-Host "================================================================================" -ForegroundColor Cyan
 Write-Host "   HUMBLED v0.7 MASTER ACCEPTANCE TEST SUITE" -ForegroundColor Cyan
@@ -123,7 +123,7 @@ try {
 }
 
 # Clean up any potential NUL device file pollution
-cmd.exe /c "if exist \\?\N:\hack\humbled\NUL del \\?\N:\hack\humbled\NUL" 2>$null
+cmd.exe /c "if exist \\?\$BaseDir\NUL del \\?\$BaseDir\NUL" 2>$null
 
 Write-Host "`n================================================================================" -ForegroundColor Cyan
 if ($FailedSuites.Count -eq 0) {

@@ -1,50 +1,51 @@
-# Humbled Threat Model & Security Policy (v0.2)
+# Humbled Threat Model & Security Architecture (v0.7)
 
-## 1. Security Goals & Guarantees
+## 1. Security Goals & Invariants
 
-- **Private Key Non-Exportability:** The private key material is generated within the isolated signing service and retained strictly in its internal memory. No API, protocol opcode, or debug command exists to export or dump the private key.
-- **Out-of-Band User Authorization (v0.2):** Signatures cannot be triggered autonomously by host software, background scripts, or rogue SSH requests. Each signing operation must be preceded by a single-use visual challenge verified by human user interaction.
-- **Minimal Attack Surface:** The signing service exposes only 11 strongly-typed binary wire opcodes, each strictly validated against bounds and state invariants.
-- **Replay Resistance:** Authorized sessions are burned synchronously and atomically inside the signature generation lock. Reusing a session ID fails with `SignerError::AuthorizationConsumed`.
-- **Payload Integrity Binding:** The visual challenge explicitly binds the SHA256 digest of the SSH authentication payload. If the host attempts to substitute a different payload after obtaining authorization, the signer rejects the request with `SignerError::PayloadMismatch`.
-- **Zero Knowledge in Transit:** The visual challenge data delivered over HTTP contains only the randomized 64-character grid, color groups, digest, and key fingerprint. Neither the user's secret character nor the expected answer is ever revealed over the wire.
-- **Constant-Time Execution:** Ed25519 signing operations are implemented using `ed25519-dalek` with constant-time field arithmetic and deterministic nonces (RFC 8032), mitigating timing side-channels.
-- **Fail-Closed Design:** In any failure condition (wrong challenge response, expired session, cancellation, backend down, corrupted packet), the adapter returns `SSH_AGENT_FAILURE` and the SSH client denies access. Password fallback is explicitly disabled.
+1. **Private Key Non-Exportability:** Private key material (`ed25519-dalek::SigningKey`) is generated and retained exclusively inside the signing service enclave (`SignerService` / Dabao silicon). Zero protocol opcodes, agent extensions, or debug commands can export raw private key bytes (`SignerError::NotPermitted`).
+2. **Hardware-Enforced User Presence (Visual 1P + TOTP Dual-Factor):** Host processes or background malware connecting to `humbled-agent` cannot autonomously obtain signatures. Every `SSH_AGENTC_SIGN_REQUEST` triggers a randomized 64-character color-quadrant visual challenge tied deterministically to a physical secret character/password, augmented automatically on the coordinator by RFC 6238 TOTP (`[T - 1, T]` step window).
+3. **Payload Integrity Binding:** Visual challenge authorization binds the exact `Sha256(data)` digest of the OpenSSH authentication payload. Any post-authorization payload substitution fails with `SignerError::PayloadMismatch`.
+4. **Atomic Single-Use Consumption & Replay Prevention:**
+   - Authorized challenge sessions are consumed atomically inside the `SignerInner` mutex lock upon producing one signature (`SignerError::AuthorizationConsumed` on reuse).
+   - Accepted TOTP time steps are persisted durably to `replay_state.json` (24-hour rolling prune window) to defeat cross-restart OTP replays.
+   - Constant-time comparison (`subtle::ConstantTimeEq`) evaluates combined visual + TOTP checks without early exit or timing side-channels.
+5. **Anti-Rollback Protection (`DabaoOwc`):** Monotonic one-way counters increment on enclave operations and strictly reject attempts to roll counters backwards (`ROLLBACK_REJECTED`).
+6. **Active Tamper Zeroization & Fail-Closed Lockdown (`DabaoTamper`):** Fault injection, voltage glitches, or active shield mesh breaches latch the hardware tamper register, immediately zeroize active in-memory/RRAM keys (`0` slots remaining), and refuse all signing and key-generation requests (`SignerError::HardwareTamperDetected`) until explicit enclave reprovisioning (`Opcode::ResetEnclave`).
+7. **Side-Channel Mitigation (`DabaoTrng` & `DabaoRram`):** Nonce/challenge generation uses a ring-oscillator TRNG model with continuous NIST SP 800-90B Repetition Count (`RCT_CUTOFF = 8`) and Adaptive Proportion (`APT_CUTOFF = 32`) health tests, plus RRAM Differential Power Analysis (DPA) masking with 16 chaff key slots and 8 nuisance slots.
+8. **Hardened OpenSSH Agent Boundary (`humbled-agent`):**
+   - Rejects key-mutation and lock opcodes (`SSH_AGENTC_ADD_IDENTITY`, `REMOVE_IDENTITY`, `LOCK`, `UNLOCK`, `EXTENSION`, etc.) with `SSH_AGENT_FAILURE`.
+   - Enforces a 256 KB packet ceiling and rejects unsupported signature flags (`(flags & 0xFFFFFFF8) != 0`).
+   - Serializes concurrent interactive sign requests with a mutex queue, cancels stale sessions on client disconnect or abandonment, and enforces proportional challenge timeouts (`rounds * 60s`).
+   - Automatically applies strict owner-only NTFS ACL permissions (`icacls`) to exported `.pub` files in `~/.humbled/keys/` so Windows OpenSSH (`IdentityFile`) never aborts with `UNPROTECTED PRIVATE KEY FILE`.
 
 ---
 
-## 2. Threat Analysis & Mitigations (v0.2)
+## 2. Threat Matrix & Mitigations
 
-| Threat | Attacker Capability | Mitigation in Humbled v0.2 |
+| Threat / Adversary | Attack Vector | Defense in Humbled v0.7 |
 |---|---|---|
-| **Host Malware Requesting Signatures** | Malicious script or background process connects to `\\.\pipe\humbled-ssh-agent` | Request is blocked in `Challenging` state. Signer will not release signature until the human user visually locates their secret character in the browser and inputs the correct direction. |
-| **Challenge Sniffing on Loopback** | Malware inspects HTTP traffic on `127.0.0.1:44556` | Challenge payload contains 64 unique characters partitioned into 4 color buckets. Attacker cannot determine which direction corresponds to the user's secret character without knowing the secret. |
-| **Payload Substitution Attack** | Attacker initiates challenge with benign payload $P_1$, tricks user into approving, then submits malicious payload $P_2$ for signing | Signer checks `Sha256(data) == session.payload_digest`. Signing fails with `SignerError::PayloadMismatch`. |
-| **Session Replay Attack** | Attacker intercepts valid `session_id` and attempts to produce a second signature | Signer atomically marks session `Completed` during first signature issuance. Second attempt fails with `SignerError::AuthorizationConsumed`. |
-| **Brute-Force Direction Guessing** | Attacker randomly submits direction codes | Random guess probability is $\frac{1}{4}$ (25%) or $\frac{1}{5}$ (20% with skip). Any wrong submission immediately transitions session to `Failed`, terminating the request and preventing subsequent guesses. |
-| **Session Squatting / Exhaustion** | Attacker creates pending sessions to block legitimate signing | Signer enforces strict single-session concurrency (`SignerError::Busy`) with a 60-second expiry timeout. |
+| **Host Malware Requesting Unauthorized Signatures** | Rogue script connects to `\\.\pipe\humbled-ssh-agent` or `/tmp/humbled-ssh-agent.sock` | Signer blocks in `Challenging` state until the user manually resolves the visual quadrant challenge in browser (`http://127.0.0.1:9999`) AND valid coordinator TOTP is present. |
+| **Loopback HTTP / DOM Sniffing** | Malware inspects HTTP `/api/challenge` JSON on `127.0.0.1:9999` or ESP32 bridge | Zero-knowledge challenge wire format omits the secret character, password length, and expected direction. |
+| **TOTP Seed Theft via Compromised Browser XSS** | Malicious JS attempts to extract OTP seed or forge TOTP in browser | Browser client (`apps/web2`) never receives, handles, or stores the TOTP seed; coordinator (`apps/web/server.py`) computes and injects TOTP server-side. |
+| **Payload Substitution / MITM** | Adversary obtains user authorization for payload $P_1$, then sends payload $P_2$ to `Opcode::Sign` | Microkernel checks `Sha256(data) == session.payload_digest` and rejects mismatch. |
+| **Challenge / TOTP Replay Attack** | Adversary replays an authorized `session_id` or previously valid 6-digit OTP code | Sessions are single-use atomic; consumed TOTP time steps are durably recorded in `replay_state.json`. Brute-force guessing fails immediately after 1 wrong response (minimum 2.0s rate-limit throttle). |
+| **Flash State Rollback Attack** | Adversary restores an older snapshot to reuse old counter state | `DabaoOwc` enforces strictly non-decreasing monotonic counters across operations. |
+| **Physical Glitching / Microprobing** | Fault injection or mesh breach on enclave hardware | `DabaoTamper` zeroes all key slots immediately (`list_keys` returns 0) and places the service into fail-closed lockdown. |
+| **Wrong SSH Key Offered from Multi-Key Agent** | OpenSSH offers unrelated SSH agent keys first and fails auth | Option A (`IdentityFile ~/.humbled/keys/demo.pub` + `IdentitiesOnly yes`) pins exact key; without it, `HostedBackend::get_identities()` sorts the active key to index 0 as automatic fallback. |
 
 ---
 
-## 3. Scope Boundaries & Hosted Mode Limitations
+## 3. Scope Boundaries & Simulation Disclaimer
 
-> **IMPORTANT:** This repository implements a Proof of Concept executing in software on a Windows Server 2022 virtual machine.
->
-> 1. **No Hardware Tamper Resistance in Hosted Mode:** In hosted execution, the microkernel and signing service run as user-mode processes on the host OS. A host with root/administrator access or kernel-level malware could inspect process memory. **Physical hardware isolation, physical secure display, and physical tamper resistance are properties of physical silicon (Baochip Dabao/Betrusted), NOT this hosted software simulation.**
-> 2. **Development Secret Char Configuration:** In this software PoC, the secret character is passed to the signer via `--secret-char <CHAR>` (default `'K'`) to allow reproducible automated and manual testing without physical hardware buttons.
-> 3. **Unprotected Bypass Flag:** For backwards compatibility with v0.1 test suites, `--unprotected-v01-bypass` disables challenge gating. In v0.2 production configurations, this flag is disabled.
+> **IMPORTANT:** Until physical Baochip-1x / Dabao silicon and ESP32 boards are connected and flashed:
+> 1. **Hosted Microkernel Execution:** `humbled-signer` executes as a host OS process emulating Xous enclave boundaries (`DabaoEnclave` in Rust). True physical tamper resistance, ring-oscillator entropy physics, and RRAM memory non-extractability require target silicon hardware.
+> 2. **Development Credentials:** In software PoC runs, secret characters (`--secret-char`), passwords (`--password`), and development TOTP seeds (`~/.humbled/config.toml`) are software-configured for reproducible verification.
+> 3. **Legacy Bypass Isolation:** `--unprotected-v01-bypass` exists strictly for isolated v0.1 regression tests and is disabled in standard `start-humbled.ps1`, `Taskfile.yml`, and production flows.
 
 ---
 
-## 4. Logging & Audit Policy
+## 4. Logging & Secret Hygiene Policy
 
-- **Strictly Prohibited:**
-  - Logging of raw private key bytes or seed material.
-  - Logging of the user's secret character or expected challenge answers.
-  - Logging of CSPRNG internal state.
-  - Process memory dumps or heap traces.
-- **Permitted Logs:**
-  - Session IDs, challenge IDs, and operation sequence numbers.
-  - State machine transition events (`Pending` $\rightarrow$ `Challenging` $\rightarrow$ `Authorized` $\rightarrow$ `Completed`).
-  - Public-key SHA256 fingerprints and payload digests.
-  - Connection lifecycle events (connect, disconnect, duration).
+- **Strictly Prohibited from Logs & Git:** Private keys, `.env` `HUMBLED_PRIMARY_KEY_SEED` values, TOTP Base32 seeds, secret visual characters, CSPRNG state, or heap dumps.
+- **Automated Enforcement:** `tests/e2e/test_ci_repo_hygiene.py` scans tracked repository files in GitHub Actions on every push to confirm zero accidental private key or `.env` leaks.
+- **Permitted Audit Telemetry:** Correlated event IDs (`req-...`), provenance tags (`[APPLICATION EVENT]`, `[SIMULATED HARDWARE EVENT]`, `[DERIVED VISUALIZATION]`), SHA-256 key fingerprints, payload digests, and monotonic counter steps.

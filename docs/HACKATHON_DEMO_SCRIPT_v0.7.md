@@ -18,16 +18,16 @@ Run the master acceptance verification suite to confirm all 5 milestones pass 10
 *Expected Output:* `ALL HUMBLED v0.7 ACCEPTANCE SUITES PASSED (100% GREEN)!`
 
 ### 2. Service Launch
-In PowerShell Terminal 1, start the complete Humbled v0.7 stack:
+In PowerShell Terminal 1, start the complete Humbled v0.7 stack (it opens the browser automatically):
 ```powershell
-.\tools\windows\start-humbled.ps1 -Mode Dabao -Port 44555 -SecretChar K
+.\tools\windows\start-humbled.ps1 -Primary -SecretChar 1
 ```
 This initializes:
 - **Dabao Enclave / Signer Microkernel:** `127.0.0.1:44555`
-- **Web UI & Diagnostics Relay:** `http://127.0.0.1:44556`
+- **Web UI & Diagnostics Relay:** `http://127.0.0.1:9999`
 - **Native OpenSSH Agent Pipe:** `\\.\pipe\humbled-ssh-agent`
 
-Open `http://127.0.0.1:44556` in your browser to view the **Live Hardware Console**.
+Open `http://127.0.0.1:9999` in your browser to view the **Live Hardware Console**.
 
 ---
 
@@ -36,13 +36,15 @@ Open `http://127.0.0.1:44556` in your browser to view the **Live Hardware Consol
 **Goal:** Prove that stock OpenSSH works with zero wrapper binaries or shell alias tricks.
 
 ### Step 1: OpenSSH Configuration
-Show the OpenSSH configuration in `~/.ssh/config`:
+Show the OpenSSH configuration in `~/.ssh/config` (Option A pinned key, or omit `IdentityFile` to use automatic active-key index-0 fallback):
 ```ssh-config
 Host humbled-demo
     HostName 127.0.0.1
     Port 22235
     User testuser
-    IdentityAgent \\.\pipe\humbled-ssh-agent
+    IdentityAgent //./pipe/humbled-ssh-agent
+    IdentityFile ~/.humbled/keys/demo.pub
+    IdentitiesOnly yes
     StrictHostKeyChecking no
 ```
 > **Speaker Note:** *"Notice there are no wrapper binaries. No special CLI tool, no alias, no intercepted system calls. It is standard OpenSSH configured with a standard `IdentityAgent` named pipe."*
@@ -72,7 +74,7 @@ ssh -o "IdentityAgent=\\.\pipe\humbled-ssh-agent" -p 22235 testuser@127.0.0.1
 The terminal pauses, waiting for hardware authorization.
 
 ### Step 2: Live Hardware Console Observation
-Switch to the browser at `http://127.0.0.1:44556`:
+Switch to the browser tab auto-launched at `http://127.0.0.1:9999`:
 1. The **Active Challenge Modal** appears immediately, displaying the correlation ID (e.g. `req-a7b923cd`).
 2. Point out the **Correlated Event Timeline**:
    - `[APPLICATION EVENT]`: OpenSSH request received over pipe, challenge generated.
@@ -80,8 +82,8 @@ Switch to the browser at `http://127.0.0.1:44556`:
    - `[SIMULATED HARDWARE EVENT]`: TRNG entropy collected for nonce generation.
 
 ### Step 3: Complete Owner Challenge
-- Locate secret character (`'K'`) on the dynamic 64-character color grid.
-- Submit the corresponding direction (**Up / Down / Left / Right**).
+- Locate secret character (`'1'`) on the dynamic 64-character color grid.
+- Submit the corresponding direction (**Up=Yellow / Down=Green / Right=Blue / Left=Red**).
 - Automated TOTP validation completes concurrently in the microkernel.
 
 ### Step 4: Login Success
@@ -99,7 +101,7 @@ Switch to the browser at `http://127.0.0.1:44556`:
 
 **Goal:** Show that security invariants are enforced by the microkernel, not assumed.
 
-Switch to the **Attack & Diagnostics Console** tab in the Web2 UI (`http://127.0.0.1:44556` $\to$ **Attack & Diagnostics**).
+Switch to the **Attack & Diagnostics Console** tab in the Web2 UI (`http://127.0.0.1:9999` $\to$ **Attack & Diagnostics**).
 
 ### Scenario 1: Replay Attack Rejection
 1. Click **"Execute Replay Test"**.

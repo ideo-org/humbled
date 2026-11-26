@@ -1,0 +1,138 @@
+name: CI - Full-Stack E2E, Contract & Hardware Simulation
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+    types: [opened, synchronize, reopened]
+  workflow_dispatch:
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  CARGO_TERM_COLOR: always
+
+jobs:
+  hygiene-and-docs:
+    name: Repo Hygiene, Secret Scan & Docs Integrity
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+
+      - name: Install PyYAML
+        run: python -m pip install --quiet pyyaml
+
+      - name: Run repo hygiene, YAML parse, secret scan & markdown link check
+        run: python tests/e2e/test_ci_repo_hygiene.py
+
+  contract-and-esp32-sim:
+    name: Contract, TOTP Lifecycle & ESP32 SPIFFS Simulator
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Install Rust toolchain
+        uses: dtolnay/rust-toolchain@stable
+
+      - name: Rust Cache
+        uses: Swatinem/rust-cache@v2
+
+      - name: Setup Bun runtime
+        uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: latest
+
+      - name: Setup Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+
+      - name: Build Rust binaries (signer & bridge)
+        run: cargo build --bin humbled-signer --bin humbled-xous-bridge
+
+      - name: Build apps/web2 static UI
+        working-directory: apps/web2
+        run: |
+          bun install --frozen-lockfile
+          bun run build
+
+      - name: Run HMBL wire & HTTP REST client contract suite
+        run: python tests/client-contract/test_contract.py
+
+      - name: Verify TOTP provisioning & rotation tooling (PRD v0.5)
+        run: |
+          python tools/development-enrollment/enroll.py --path /tmp/ci_totp.toml --force
+          python tools/development-enrollment/rotate.py --path /tmp/ci_totp.toml
+          rm -f /tmp/ci_totp.toml
+
+      - name: Verify ESP32 SPIFFS budget & simulated device bridge
+        run: python tests/e2e/test_ci_esp32_bridge.py
+
+  fullstack-e2e:
+    name: Full-Stack Live OpenSSH + Playwright (${{ matrix.os }})
+    needs: [hygiene-and-docs]
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Install Rust toolchain
+        uses: dtolnay/rust-toolchain@stable
+
+      - name: Rust Cache
+        uses: Swatinem/rust-cache@v2
+
+      - name: Setup Bun runtime
+        uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: latest
+
+      - name: Setup Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+
+      - name: Build Rust binaries (signer, bridge, agent)
+        run: cargo build --bin humbled-signer --bin humbled-xous-bridge --bin humbled-agent
+
+      - name: Build apps/web2 static UI
+        working-directory: apps/web2
+        run: |
+          bun install --frozen-lockfile
+          bun run build
+
+      - name: Install Python E2E dependencies (asyncssh, cryptography, playwright)
+        run: python -m pip install --quiet asyncssh cryptography playwright
+
+      - name: Install Playwright Chromium (Linux with deps)
+        if: runner.os == 'Linux'
+        run: python -m playwright install --with-deps chromium
+
+      - name: Install Playwright Chromium (Windows)
+        if: runner.os == 'Windows'
+        run: python -m playwright install chromium
+
+      - name: Run Full-Stack Live OpenSSH + Playwright + TOTP + Dabao E2E
+        run: python tests/e2e/test_ci_fullstack_e2e.py --screenshots-dir ci-screenshots-${{ matrix.os }}
+
+      - name: Upload Playwright Challenge Screenshots
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: fullstack-e2e-screenshots-${{ matrix.os }}
+          path: ci-screenshots-${{ matrix.os }}
+          if-no-files-found: warn

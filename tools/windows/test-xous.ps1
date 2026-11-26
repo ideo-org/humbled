@@ -9,10 +9,11 @@ Write-Host "====================================================================
 Write-Host "               Humbled Phase 2 & 3 - Xous Hosted Verification                 " -ForegroundColor Cyan
 Write-Host "================================================================================" -ForegroundColor Cyan
 
-$env:PATH = "N:\Apps\scoop\shims;N:\Apps\scoop\apps\mingw\current\bin;C:\Users\hiro\.cargo\bin;" + $env:PATH
+$RepoRoot = (Resolve-Path (Join-Path $PSScriptRoot "..\..")).Path
+$env:PATH = "$env:USERPROFILE\.cargo\bin;N:\Apps\scoop\shims;N:\Apps\scoop\apps\mingw\current\bin;" + $env:PATH
 
-$signerBin = "N:\hack\humbled\target\debug\humbled-signer.exe"
-$bridgeBin = "N:\hack\humbled\target\debug\humbled-xous-bridge.exe"
+$signerBin = Join-Path $RepoRoot "target\debug\humbled-signer.exe"
+$bridgeBin = Join-Path $RepoRoot "target\debug\humbled-xous-bridge.exe"
 
 if (-not (Test-Path $signerBin) -or -not (Test-Path $bridgeBin)) {
     Write-Host "[BUILD] Compiling binaries..." -ForegroundColor Yellow

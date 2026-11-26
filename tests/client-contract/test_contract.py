@@ -34,7 +34,8 @@ WEB_PORT = 44581
 SECRET_CHAR = "K"
 
 BASE_DIR = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
-SIGNER_BIN = os.path.join(BASE_DIR, "target", "debug", "humbled-signer.exe")
+EXE_EXT = ".exe" if sys.platform == "win32" else ""
+SIGNER_BIN = os.path.join(BASE_DIR, "target", "debug", f"humbled-signer{EXE_EXT}")
 WEB_SCRIPT = os.path.join(BASE_DIR, "apps", "web", "server.py")
 
 

@@ -32,7 +32,11 @@ Write-Host "[PASS] Primary key ($primaryFp) successfully loaded in agent!" -Fore
 
 # 3. Test Real SSH Login with IdentitiesOnly=yes using the Primary public key against remote host point-llm
 Write-Host "`n[STEP 3] Authenticating with Remote Linux Host (point-llm / 34.11.170.5)..." -ForegroundColor Yellow
-$primaryPub = "N:\hack\humbled\.ai\humbled_primary.pub"
+$RepoRoot = (Resolve-Path (Join-Path $PSScriptRoot "..\..")).Path
+$primaryPub = Join-Path $env:USERPROFILE ".humbled\keys\demo.pub"
+if (-not (Test-Path $primaryPub)) {
+    $primaryPub = Join-Path $RepoRoot ".ai\demo.pub"
+}
 $sshOut = & "C:\Windows\System32\OpenSSH\ssh.exe" -i $primaryPub -o IdentitiesOnly=yes -o StrictHostKeyChecking=no -o PasswordAuthentication=no -o PubkeyAuthentication=yes -o BatchMode=yes humbled-test@34.11.170.5 "echo REMOTE_PRIMARY_CHIP_AUTH_VERIFIED && whoami && id && (sudo -n true 2>&1 || echo 'CONFIRMED: sudo rejected (non-privileged user)')" 2>&1
 Write-Host "$sshOut"
 

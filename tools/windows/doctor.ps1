@@ -11,7 +11,8 @@ Write-Host "               Humbled Proof of Concept - Environment Doctor        
 Write-Host "================================================================================" -ForegroundColor Cyan
 
 # Set PATH for scoop and cargo
-$env:PATH = "N:\Apps\scoop\shims;N:\Apps\scoop\apps\mingw\current\bin;C:\Users\hiro\.cargo\bin;" + $env:PATH
+$RepoRoot = (Resolve-Path (Join-Path $PSScriptRoot "..\..")).Path
+$env:PATH = "$env:USERPROFILE\.cargo\bin;N:\Apps\scoop\shims;N:\Apps\scoop\apps\mingw\current\bin;" + $env:PATH
 
 $results = [System.Collections.Generic.List[PSCustomObject]]::new()
 
@@ -105,7 +106,7 @@ Test-Component "Docker" "docker client & daemon" {
 
 # 7. Simulator & Waveform Artifacts
 Test-Component "Artifacts" "smoke-trace.fst" {
-    $p = "N:\hack\humbled\tools\simulator\smoke-trace.fst"
+    $p = Join-Path $RepoRoot "tools\simulator\smoke-trace.fst"
     if (Test-Path $p) {
         $len = (Get-Item $p).Length
         "Found ($len bytes)"
@@ -114,7 +115,7 @@ Test-Component "Artifacts" "smoke-trace.fst" {
     }
 }
 Test-Component "Artifacts" "blink-trace.fst" {
-    $p = "N:\hack\humbled\tools\simulator\blink-trace.fst"
+    $p = Join-Path $RepoRoot "tools\simulator\blink-trace.fst"
     if (Test-Path $p) {
         $len = (Get-Item $p).Length
         "Found ($len bytes)"
@@ -125,18 +126,20 @@ Test-Component "Artifacts" "blink-trace.fst" {
 
 # 8. Upstream References
 Test-Component "Upstream" "bio-sim clone" {
-    $p = "N:\hack\humbled\.ai\references\bio-sim\.git"
+    $bioRepo = Join-Path $RepoRoot ".ai\references\bio-sim"
+    $p = Join-Path $bioRepo ".git"
     if (Test-Path $p) {
-        $sha = git -C "N:\hack\humbled\.ai\references\bio-sim" rev-parse --short HEAD
+        $sha = git -C $bioRepo rev-parse --short HEAD
         "Present at commit $sha"
     } else {
         throw "Missing bio-sim reference clone"
     }
 }
 Test-Component "Upstream" "xous-core clone" {
-    $p = "N:\hack\humbled\.ai\references\xous-core\.git"
+    $xousRepo = Join-Path $RepoRoot ".ai\references\xous-core"
+    $p = Join-Path $xousRepo ".git"
     if (Test-Path $p) {
-        $sha = git -C "N:\hack\humbled\.ai\references\xous-core" rev-parse --short HEAD
+        $sha = git -C $xousRepo rev-parse --short HEAD
         "Present at commit $sha"
     } else {
         throw "Missing xous-core reference clone"
@@ -145,24 +148,25 @@ Test-Component "Upstream" "xous-core clone" {
 
 # 9. Humbled Binaries
 Test-Component "Binaries" "humbled-signer" {
-    $p = "N:\hack\humbled\target\debug\humbled-signer.exe"
+    $p = Join-Path $RepoRoot "target\debug\humbled-signer.exe"
     if (Test-Path $p) { "Built" } else { throw "Run cargo build first" }
 }
 Test-Component "Binaries" "humbled-xous-bridge" {
-    $p = "N:\hack\humbled\target\debug\humbled-xous-bridge.exe"
+    $p = Join-Path $RepoRoot "target\debug\humbled-xous-bridge.exe"
     if (Test-Path $p) { "Built" } else { throw "Run cargo build first" }
 }
 Test-Component "Binaries" "humbled-agent" {
-    $p = "N:\hack\humbled\target\debug\humbled-agent.exe"
+    $p = Join-Path $RepoRoot "target\debug\humbled-agent.exe"
     if (Test-Path $p) { "Built" } else { throw "Run cargo build first" }
 }
 
 Write-Host "================================================================================" -ForegroundColor Cyan
 $failedCount = ($results | Where-Object { $_.Status -eq "FAIL" }).Count
+$totalCount = $results.Count
 if ($failedCount -eq 0) {
-    Write-Host "DOCTOR SUMMARY: ALL CHECKS PASSED (16/16)" -ForegroundColor Green
+    Write-Host "DOCTOR SUMMARY: ALL CHECKS PASSED ($totalCount/$totalCount)" -ForegroundColor Green
     exit 0
 } else {
-    Write-Host "DOCTOR SUMMARY: $failedCount CHECKS FAILED" -ForegroundColor Red
+    Write-Host "DOCTOR SUMMARY: $failedCount CHECKS FAILED (out of $totalCount)" -ForegroundColor Red
     exit 1
 }

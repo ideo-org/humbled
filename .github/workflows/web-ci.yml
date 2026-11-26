@@ -1,15 +1,19 @@
-name: CI - SvelteKit Frontend (apps/web2)
+name: CI - SvelteKit Frontend & Contract
 
 on:
   push:
     branches: [main]
     paths:
       - 'apps/web2/**'
+      - 'packages/client/**'
+      - 'tools/package-esp32-assets/**'
       - '.github/workflows/web-ci.yml'
   pull_request:
     branches: [main]
     paths:
       - 'apps/web2/**'
+      - 'packages/client/**'
+      - 'tools/package-esp32-assets/**'
       - '.github/workflows/web-ci.yml'
   workflow_dispatch:
 
@@ -17,14 +21,37 @@ concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}
   cancel-in-progress: true
 
-defaults:
-  run:
-    working-directory: apps/web2
-
 jobs:
+  client-contract:
+    name: TypeScript Contract (@humbled/client)
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: packages/client
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Bun runtime
+        uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: latest
+
+      - name: Install dependencies and compile TypeScript
+        run: |
+          bun install --no-save
+          bunx tsc --noEmit
+          bunx tsc
+
+      - name: Run @humbled/client unit tests
+        run: node --test
+
   check:
     name: SvelteKit Diagnostics (svelte-check)
     runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: apps/web2
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
@@ -41,8 +68,8 @@ jobs:
         run: bun run check
 
   build:
-    name: SvelteKit Static Build & Package
-    needs: [check]
+    name: SvelteKit Static Build & SPIFFS Budget
+    needs: [check, client-contract]
     runs-on: ubuntu-latest
     steps:
       - name: Checkout repository
@@ -53,11 +80,23 @@ jobs:
         with:
           bun-version: latest
 
-      - name: Install dependencies
-        run: bun install --frozen-lockfile
+      - name: Setup Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
 
-      - name: Build static distribution
-        run: bun run build
+      - name: Install dependencies & build static bundle
+        working-directory: apps/web2
+        run: |
+          bun install --frozen-lockfile
+          bun run build
+
+      - name: Verify ESP32 1.5 MB SPIFFS flash partition budget
+        run: |
+          python3 tools/package-esp32-assets/package.py \
+            --source apps/web2/build \
+            --dest /tmp/ci_spiffs_root \
+            --manifest /tmp/ci_manifest.json
 
       - name: Upload Static Web Build Artifact
         uses: actions/upload-artifact@v4
@@ -67,9 +106,12 @@ jobs:
           if-no-files-found: error
 
   test-e2e:
-    name: Playwright E2E Tests
+    name: Playwright UI Component Tests (web2)
     needs: [build]
     runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: apps/web2
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
@@ -85,15 +127,20 @@ jobs:
       - name: Install Playwright Chromium with system dependencies
         run: bun x playwright install --with-deps chromium
 
-      - name: Build static site for preview server
-        run: bun run build
+      - name: Download Static Web Build Artifact
+        uses: actions/download-artifact@v4
+        with:
+          name: web2-static-build
+          path: apps/web2/build
 
-      - name: Run Playwright E2E test suite
-        run: bun run test:e2e
+      - name: Run Playwright UI test suite
+        run: bun run test:e2e:ci
 
       - name: Upload Playwright Test Results
         if: failure()
         uses: actions/upload-artifact@v4
         with:
-          name: playwright-test-results
-          path: apps/web2/test-results
+          name: playwright-ui-test-results
+          path: |
+            apps/web2/test-results
+            apps/web2/playwright-report

@@ -10,9 +10,10 @@ Write-Host "====================================================================
 Write-Host "               Humbled Proof of Concept - Bootstrap                           " -ForegroundColor Cyan
 Write-Host "================================================================================" -ForegroundColor Cyan
 
-$env:PATH = "N:\Apps\scoop\shims;N:\Apps\scoop\apps\mingw\current\bin;C:\Users\hiro\.cargo\bin;" + $env:PATH
+$RepoRoot = (Resolve-Path (Join-Path $PSScriptRoot "..\..")).Path
+$env:PATH = "$env:USERPROFILE\.cargo\bin;N:\Apps\scoop\shims;N:\Apps\scoop\apps\mingw\current\bin;" + $env:PATH
 
-$refDir = "N:\hack\humbled\.ai\references"
+$refDir = Join-Path $RepoRoot ".ai\references"
 New-Item -ItemType Directory -Force -Path $refDir | Out-Null
 
 # 1. Pinned bio-sim
