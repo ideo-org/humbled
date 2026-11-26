@@ -13,15 +13,16 @@ Write-Host "====================================================================
 Write-Host "         Humbled Phase 5 - End-to-End SSH Authentication Verification          " -ForegroundColor Cyan
 Write-Host "================================================================================" -ForegroundColor Cyan
 
-$env:PATH = "N:\Apps\scoop\shims;N:\Apps\scoop\apps\mingw\current\bin;C:\Users\hiro\.cargo\bin;" + $env:PATH
+$RepoRoot = (Resolve-Path (Join-Path $PSScriptRoot "..\..")).Path
+$env:PATH = "$env:USERPROFILE\.cargo\bin;N:\Apps\scoop\shims;N:\Apps\scoop\apps\mingw\current\bin;" + $env:PATH
 
-$expDir = "N:\hack\humbled\.ai\experiments\ssh_e2e"
+$expDir = Join-Path $RepoRoot ".ai\experiments\ssh_e2e"
 New-Item -ItemType Directory -Force -Path $expDir | Out-Null
 
-$signerBin = "N:\hack\humbled\target\debug\humbled-signer.exe"
-$bridgeBin = "N:\hack\humbled\target\debug\humbled-xous-bridge.exe"
-$agentBin = "N:\hack\humbled\target\debug\humbled-agent.exe"
-$sshdScript = "N:\hack\humbled\tools\ssh\test_sshd.py"
+$signerBin = Join-Path $RepoRoot "target\debug\humbled-signer.exe"
+$bridgeBin = Join-Path $RepoRoot "target\debug\humbled-xous-bridge.exe"
+$agentBin = Join-Path $RepoRoot "target\debug\humbled-agent.exe"
+$sshdScript = Join-Path $RepoRoot "tools\ssh\test_sshd.py"
 
 $uvBin = "uv"
 if (Test-Path "N:\Apps\scoop\shims\uv.exe") {

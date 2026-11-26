@@ -1,8 +1,8 @@
 # Humbled Project Status & Release Acceptance Checklist
 
-- **Date:** 2026-11-21
-- **Version:** v0.3.0 (Multi-Client, Shared Contract, and Simulated ESP32 Hosting Release)
-- **Status:** **ALL GATES COMPLETED & VERIFIED (PASS)**
+- **Updated:** 2026-11-26
+- **Version:** v0.7.0 (Native SSH Agent, Live Hardware Telemetry, Cross-Platform CI & Pre-Hardware Freeze)
+- **Status:** **ALL PRE-HARDWARE SOFTWARE GATES COMPLETED & VERIFIED (PASS)**
 
 ---
 
@@ -10,49 +10,47 @@
 
 | Phase | Milestone / Gate | Status | Evidence / Verification |
 |---|---|---|---|
-| **Phase 0** | Host Environment Discovery | **PASS** | Documented in `docs/environment.md`; toolchain, MinGW GCC, Docker, OpenSSH recorded |
-| **Phase 0** | Upstream Pinned Commits | **PASS** | Recorded in `tools/upstreams.lock` (`bio-sim` @ `7e9c961`, `xous-core` @ `31fbe23`) |
+| **Phase 0** | Host Environment Discovery | **PASS** | Documented in [environment.md](environment.md); toolchain, MinGW GCC, Docker, OpenSSH recorded |
+| **Phase 0** | Upstream Pinned Commits | **PASS** | Recorded in [tools/upstreams.lock](../tools/upstreams.lock) (`bio-sim` @ `7e9c961`, `xous-core` @ `31fbe23`) |
 | **Phase 1** | Unmodified BIO Smoke Test | **PASS** | APB self-test verified; trace captured in `tools/simulator/smoke-trace.fst` (45 KB) |
 | **Phase 1** | Upstream Blink Simulation | **PASS** | `blink.bin` compiled and run; GPIO 21 toggling verified; `tools/simulator/blink-trace.fst` (114 KB) |
 | **Phase 2** | Xous Hosted Bring-up | **PASS** | Xous hosted kernel built and tested; process key handshake & loopback IPC verified |
 | **Phase 2** | Minimal Request/Reply Service | **PASS** | `Opcode::Ping` verified with sequence payload echo |
 | **Phase 2** | Host-to-Xous Bridge | **PASS** | `humbled-xous-bridge` implemented; loopback TCP relay tested via `test-xous.ps1` |
-| **Phase 3** | Signing Algorithm Selected | **PASS** | ADR recorded in `docs/decisions/0001-signing-algorithm.md` (`ssh-ed25519`) |
-| **Phase 3** | Ephemeral Identity Generation | **PASS** | `Opcode::GenerateEphemeralIdentity` generates in-memory key, returns public key |
-| **Phase 3** | Public Key Export Format | **PASS** | OpenSSH wire format, single-line authorized_keys, and SHA256 base64 fingerprint verified |
-| **Phase 3** | Payload Signing & Verification | **PASS** | `Opcode::Sign` tested; independently verified via `humbled-test-support` |
-| **Phase 3** | Negative Test: Key Export Prohibited | **PASS** | Calling export private key returns `SignerError::NotPermitted`; wire rejects invalid opcodes |
-| **Phase 4** | SSH-Agent Adapter | **PASS** | `humbled-agent` connects to Windows OpenSSH via Named Pipe `\\.\pipe\humbled-ssh-agent` |
-| **Phase 4** | Mock Mode Support | **PASS** | `humbled-agent --mock` passes all identity and sign unit tests |
-| **Phase 4** | Key Listing Integration | **PASS** | `ssh-add.exe -l` outputs hosted Ed25519 public key and fingerprint |
-| **Phase 5** | Real End-to-End SSH Authentication | **PASS** | Real `ssh.exe` authenticates with live SSH test server using hosted key |
-| **Phase 5** | Failure Test: Signer Stopped | **PASS** | When signer killed, authentication fails with `Permission denied (publickey)` |
-| **Phase 5** | Failure Test: Wrong Key | **PASS** | When wrong key configured in server, authentication fails with `Permission denied (publickey)` |
-| **Phase 6** | Developer Entry Point Scripts | **PASS** | `doctor.ps1`, `bootstrap.ps1`, `test-bio.ps1`, `test-xous.ps1`, `start-humbled.ps1`, `test-ssh.ps1`, `cleanup.ps1` verified |
-| **Phase 6** | Documentation Suite | **PASS** | `PRD.md`, `environment.md`, `architecture.md`, `simulator-bringup.md`, `hosted-development.md`, `ssh-test-setup.md`, `threat-model.md`, `demo.md`, `status.md` complete |
-| **v0.2 Spec** | PRD v0.2 Protocol Extensions | **PASS** | 5 new opcodes (`BeginSigningRequest`, `GetChallenge`, `SubmitResponse`, `GetSessionStatus`, `CancelRequest`) implemented |
-| **v0.2 1P** | 1P Visual Challenge Algorithm | **PASS** | 64 unique characters partitioned into 4 color buckets; deterministic secret mapping; zero-knowledge wire format |
-| **v0.2 Signer** | Authorization Session State Machine | **PASS** | `Pending` $\rightarrow$ `Challenging` $\rightarrow$ `Authorized` $\rightarrow$ `Completed` lifecycle enforced in `SignerService` |
-| **v0.2 Security** | Replay & Concurrency Prevention | **PASS** | Atomic authorization consumption on signing; concurrent requests reject with `SignerError::Busy` |
-| **v0.2 UI** | Web UI Card & Direction Controls | **PASS** | Standalone loopback server (`apps/web/server.py`) with responsive client UI (`index.html`, `app.js`, `style.css`) |
-| **v0.2 Agent** | Automated Browser Triggering | **PASS** | `humbled-agent` triggers browser opening, polls authorization status, and submits signed response upon user approval |
-| **v0.2 Suite** | Rust Acceptance Suite (18 Scenarios) | **PASS** | All 18 scenarios in `tests/integration/tests/v02_acceptance_tests.rs` pass in 2.12s |
-| **v0.2 E2E** | Live OpenSSH Client Verification | **PASS** | Loopback SSH success, wrong answer rejection, cancellation, and remote Linux cloud (`point-llm` @ `34.11.170.5`) verified |
-| **v0.3 A** | Freeze & Regression Verification | **PASS** | Zero regressions in `apps/web` or v0.2 test suite (18 Rust + 4 live OpenSSH tests pass) |
-| **v0.3 B** | VM-Hosted SvelteKit Client (`apps/web2`) | **PASS** | `apps/web2` static build (~230 KB); live OpenSSH e2e authentication, wrong answer rejection, cancellation verified |
-| **v0.3 C** | Shared Application Contract | **PASS** | Documented in `docs/client-contract.md`; `@humbled/client` package; contract tests in `tests/client-contract/test_contract.py` pass |
-| **v0.3 D/E** | Embedded Asset Packaging (SPIFFS) | **PASS** | `tools/package-esp32-assets/package.py` packages 19 assets (229,544 bytes, 14.59% of 1.5MB budget); `manifest.json` generated |
-| **v0.3 F** | Simulated ESP32 Device & Web Bridge | **PASS** | `sim/esp32/runner.py` serves static assets from SPIFFS root; FR-08 strict 404; live OpenSSH e2e authentication via ESP32 bridge verified |
-| **v0.3 F** | Bridge Negative & Failure Tests | **PASS** | Incorrect answer rejection via ESP32 bridge; clean failure without fallback when backend signer is offline verified |
-| **v0.3 G** | Release Artifacts & Acceptance Suite | **PASS** | Master test script `tools/windows/test-v03.ps1`; documentation updated; tagged `v0.3-poc` |
-| **Multi-P** | Multi-Character Cyclic Password Engine | **PASS** | Cyclic modular indexing `(round-1) % len`; decoupled round count $R$; live multi-round OpenSSH e2e (`tools/windows/verify-multip-live.py`) |
+| **Phase 3** | Signing Algorithm Selected | **PASS** | ADR recorded in [0001-signing-algorithm.md](decisions/0001-signing-algorithm.md) (`ssh-ed25519`) |
+| **Phase 3** | Ephemeral & Primary Identity | **PASS** | `Opcode::GenerateEphemeralIdentity` & `.env` `SignerService::primary()` key lifecycle verified |
+| **Phase 3** | Public Key Export & Security | **PASS** | OpenSSH wire format, authorized_keys, SHA256 fingerprint verified; `SignerError::NotPermitted` blocks export |
+| **Phase 4** | Native SSH-Agent Adapter | **PASS** | `humbled-agent` serves Windows Named Pipe (`\\.\pipe\humbled-ssh-agent`) & Unix socket (`/tmp/humbled-ssh-agent.sock`) |
+| **Phase 5** | End-to-End SSH Authentication | **PASS** | Stock `ssh.exe` / `ssh` authenticates against `test_sshd.py` and fails closed when signer stopped or key mismatch |
+| **Phase 6** | Portable Tooling & Doctor | **PASS** | Portable PowerShell entry points, `justfile`, `Taskfile.yml`, `doctor.ps1` (17/17 checks) |
+| **v0.2** | Visual Challenge State Machine | **PASS** | HMBL v1 binary framing (`0x00`–`0x16`), 18 scenarios in `v02_acceptance_tests.rs`, live GCP SSH (`34.11.170.5`) |
+| **v0.3** | SvelteKit UI & ESP32 SPIFFS | **PASS** | `apps/web2` static bundle (`434,888` B / `1.5 MB` SPIFFS = `27.65%`); `sim/esp32/runner.py` & `test_contract.py` |
+| **Multi-P** | Cyclic Password & Unicode Domains | **PASS** | `(round - 1) % len` cyclic indexing, full UTF-8/Emoji/CJK challenge domains, proportional timeout (`rounds * 60s`) |
+| **v0.5** | Automated TOTP Dual-Factor | **PASS** | RFC 6238 coordinator OTP injection, `replay_state.json`, 2s throttle, 19 scenarios in `v05_acceptance_tests.rs` |
+| **v0.7** | Dabao Enclave Telemetry & Defense | **PASS** | `DabaoTrng` (NIST SP 800-90B RCT/APT), `DabaoRram` DPA chaff/nuisance masking, `DabaoOwc` anti-rollback, `DabaoTamper` zeroization & enclave reset |
+| **v0.7** | Strict Port 9999 & Key Selection | **PASS** | Strict `127.0.0.1:9999` Web UI, Option A (`IdentityFile ~/.humbled/keys/demo.pub`) + Index-0 active key fallback + Windows `icacls` ACL lockdown |
+| **v0.7** | Playwright E2E (Local + Live + CI) | **PASS** | `apps/web2` UI suite (10 Playwright specs), Live GCP Playwright E2E, Cross-platform CI Full-Stack Playwright + OpenSSH (`test_ci_fullstack_e2e.py`) |
+| **v0.7** | GitHub Actions Full CI/CD | **PASS** | Multi-OS workflows (`ci.yml`: Linux/Windows/macOS Rust + doc + audit; `web-ci.yml`: TS contract + web2 + SPIFFS + Playwright; `e2e-fullstack.yml`; `release.yml`) |
 
 ---
 
-## Test Execution Summary
+## Verified Test Execution Summary
 
-- **Total Workspace Unit & Integration Tests:** 53 passed, 0 failed (100% pass rate).
-- **Environment Doctor (`doctor.ps1`):** 16 passed, 0 failed (16/16).
-- **v0.2 Master Suite (`test-v02.ps1`):** 22 passed, 0 failed (18 Rust acceptance tests + 4 live OpenSSH tests).
-- **v0.3 Master Suite (`test-v03.ps1`):** 40+ passed, 0 failed (Full regression + Contract + web2 VM + ESP32 simulation + Live SSH).
-- **Multi-P Live Verification (`verify-multip-live.py`):** 2 passed, 0 failed (2-round cyclic OpenSSH login pass + wrong round 2 rejection).
+| Suite / Runner | Scope | Verified Result |
+|---|---|---|
+| **Cargo Workspace (`cargo test --workspace`)** | All 6 crates (`protocol`, `test-support`, `signer`, `xous`, `agent`, `integration`) | **120 passed, 0 failed** (7 + 4 + 3 + 3 + 3 + 18 + 19 + 9 + 27 + 25 + 2) |
+| **Clippy & Formatting & Docs** | `cargo fmt`, `cargo clippy -- -D warnings`, `RUSTDOCFLAGS="-D warnings" cargo doc` | **0 warnings, 0 errors** |
+| **Frontend Diagnostics & Playwright UI (`apps/web2`)** | `svelte-check`, `vite build`, 10 Playwright UI specs (`dashboard`, `challenge`, `keyboard`) | **10 passed, 0 failed** |
+| **Shared TypeScript Contract (`@humbled/client`)** | `tsc --noEmit`, `tsc`, `node --test` | **6 passed, 0 failed** |
+| **Client Contract & HMBL Framing (`test_contract.py`)** | Ping, bad version/magic/64KB bounds, REST `/api/info` & negative `/api/response` | **6 passed, 0 failed** |
+| **ESP32 Packaging & Bridge Simulator (`test_ci_esp32_bridge.py`)** | SPIFFS 1.5 MB flash gate, `/api/esp32/diagnostics`, FR-08 strict 404, HTTP 502 fail-closed | **5 passed, 0 failed** |
+| **Full-Stack Cross-Platform CI E2E (`test_ci_fullstack_e2e.py`)** | TOTP enroll + Signer + Web2 (:9999) + Agent IPC + `ssh-add -l` + `ssh` + Headless Playwright (Pass & Wrong-Dir Fail) + Tamper/Rollback/Reset | **100% PASS** |
+| **Live Remote GCP Playwright E2E (`test_playwright_e2e_challenge.py`)** | Stock `ssh.exe humbled whoami` -> `34.11.170.5` via Option A (`IdentityFile`) and omitted-`IdentityFile` fallback | **100% PASS** |
+
+---
+
+## Remaining Scope Requiring Physical Hardware
+
+All host-side, microkernel-simulation, browser, OpenSSH, and CI/CD pre-hardware items are closed. Only physical-board validation remains when hardware is connected:
+1. Flashing `firmware/esp32-web-bridge/` via `idf.py flash` to a connected ESP32-WROOM-32 over USB serial and pointing it at the signer host.
+2. Deploying `services/signer` and `humbled-xous-bridge` onto physical Baochip-1x / Dabao silicon hardware running Xous OS.

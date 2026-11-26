@@ -3,7 +3,7 @@ version: '3'
 
 vars:
   SIGNER_PORT: 44555
-  WEB_PORT: 44556
+  WEB_PORT: 9999
   PIPE_NAME: '{{if eq OS "windows"}}\\.\pipe\humbled-ssh-agent{{else}}/tmp/humbled-ssh-agent.sock{{end}}'
   STATE_FILE: '.ai/humbled_running_state.json'
 
@@ -246,13 +246,13 @@ tasks:
     desc: Run SSH-Agent Adapter in foreground connected to hosted Signer
     deps: [build]
     cmds:
-      - ./target/debug/humbled-agent{{if eq OS "windows"}}.exe{{end}} --signer 127.0.0.1:{{.SIGNER_PORT}} --pipe {{.PIPE_NAME}}
+      - ./target/debug/humbled-agent{{if eq OS "windows"}}.exe{{end}} --signer 127.0.0.1:{{.SIGNER_PORT}} {{if eq OS "windows"}}--pipe{{else}}--socket{{end}} {{.PIPE_NAME}} --web-ui http://127.0.0.1:{{.WEB_PORT}}
 
   dev:mock:
     desc: Run SSH-Agent Adapter in foreground standalone mock mode
     deps: [build]
     cmds:
-      - ./target/debug/humbled-agent{{if eq OS "windows"}}.exe{{end}} --mock --pipe {{.PIPE_NAME}}
+      - ./target/debug/humbled-agent{{if eq OS "windows"}}.exe{{end}} --mock {{if eq OS "windows"}}--pipe{{else}}--socket{{end}} {{.PIPE_NAME}}
 
   dev:web:
     desc: Run SvelteKit web client development server (Vite dev)
@@ -326,6 +326,36 @@ tasks:
         platforms: [windows]
       - cmd: docker run --rm ghcr.io/baochip/bio-sim:latest /bin/true 2>/dev/null || echo "[NOTE] Docker optional for live silicon testing"
         platforms: [darwin, linux]
+
+  test:v07:windows:
+    desc: Run master PRD v0.7 acceptance test suite on Windows
+    deps: [build]
+    cmds:
+      - powershell.exe -ExecutionPolicy Bypass -File ./tools/windows/test-v07.ps1
+
+  e2e:contract:
+    desc: Run HMBL wire framing & REST client contract acceptance suite
+    deps: [build, build:web]
+    cmds:
+      - '{{if eq OS "windows"}}python{{else}}python3{{end}} tests/client-contract/test_contract.py'
+
+  e2e:esp32:
+    desc: Verify SPIFFS asset flash budget & simulated ESP32 web bridge
+    deps: [build, build:web]
+    cmds:
+      - '{{if eq OS "windows"}}python{{else}}python3{{end}} tests/e2e/test_ci_esp32_bridge.py'
+
+  e2e:fullstack:
+    desc: Run self-contained cross-platform Playwright + OpenSSH + TOTP full-stack E2E suite
+    deps: [build, build:web]
+    cmds:
+      - '{{if eq OS "windows"}}python{{else}}python3{{end}} tests/e2e/test_ci_fullstack_e2e.py'
+
+  e2e:live:
+    desc: Run Playwright E2E challenge verification against live GCP host (34.11.170.5)
+    deps: [build, build:web]
+    cmds:
+      - '{{if eq OS "windows"}}python{{else}}python3{{end}} tests/e2e/test_playwright_e2e_challenge.py'
 
   e2e:xous:
     desc: Verify hosted Xous signer service and host bridge

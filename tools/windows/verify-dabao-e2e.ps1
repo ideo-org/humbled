@@ -32,8 +32,12 @@ Write-Host "[PASS] Primary key ($primaryFp) successfully loaded in agent!" -Fore
 
 # 3. Test Real SSH Login with IdentitiesOnly=yes using the Primary public key
 Write-Host "`n[STEP 3] Authenticating with Local Windows OpenSSH Server (port 22)..." -ForegroundColor Yellow
-$primaryPub = "N:\hack\humbled\.ai\humbled_primary.pub"
-$sshOut = & "C:\Windows\System32\OpenSSH\ssh.exe" -i $primaryPub -o IdentitiesOnly=yes -o StrictHostKeyChecking=no -o PasswordAuthentication=no -o PubkeyAuthentication=yes -o BatchMode=yes -v hiro@127.0.0.1 "echo PRIMARY_CHIP_AUTH_VERIFIED && whoami" 2>&1
+$RepoRoot = (Resolve-Path (Join-Path $PSScriptRoot "..\..")).Path
+$primaryPub = Join-Path $env:USERPROFILE ".humbled\keys\demo.pub"
+if (-not (Test-Path $primaryPub)) {
+    $primaryPub = Join-Path $RepoRoot ".ai\demo.pub"
+}
+$sshOut = & "C:\Windows\System32\OpenSSH\ssh.exe" -i $primaryPub -o IdentitiesOnly=yes -o StrictHostKeyChecking=no -o PasswordAuthentication=no -o PubkeyAuthentication=yes -o BatchMode=yes -v "$env:USERNAME@127.0.0.1" "echo PRIMARY_CHIP_AUTH_VERIFIED && whoami" 2>&1
 Write-Host "$sshOut"
 
 $authSucceeded = ($sshOut -match "PRIMARY_CHIP_AUTH_VERIFIED") -and (($sshOut -match "Authenticated to") -or ($sshOut -match "Authentication succeeded"))

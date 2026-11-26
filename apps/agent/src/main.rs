@@ -213,6 +213,9 @@ fn main() -> io::Result<()> {
                 println!("  --unprotected-v01-bypass   Bypass visual challenge authorization (legacy v0.1 mode)");
                 println!("  --pipe, -p <NAME>          Named pipe name (default: \\\\.\\pipe\\humbled-ssh-agent)");
                 println!(
+                    "  --socket, -S <PATH>        Unix domain socket path (default: /tmp/humbled-ssh-agent.sock)"
+                );
+                println!(
                     "  --tcp, -t <ADDR>           Also listen on TCP address (e.g. 127.0.0.1:44557)"
                 );
                 println!("  --comment, -c <TXT>        Identity comment for mock mode");
@@ -378,10 +381,13 @@ fn main() -> io::Result<()> {
     }
     #[cfg(not(windows))]
     {
+        let sock_display = socket_path
+            .as_deref()
+            .unwrap_or("/tmp/humbled-ssh-agent.sock");
         println!("Host humbled-target");
         println!("    HostName <your-server-ip-or-host>");
         println!("    User <ssh-user>");
-        println!("    IdentityAgent ~/.humbled/agent.sock");
+        println!("    IdentityAgent {}", sock_display);
     }
     println!("--------------------------------------------------------------------------------");
     println!("Or connect directly via command line:");
@@ -391,10 +397,15 @@ fn main() -> io::Result<()> {
         pipe_name
     );
     #[cfg(not(windows))]
-    println!("    ssh -o IdentityAgent=~/.humbled/agent.sock <user>@<host>");
+    {
+        let sock_display = socket_path
+            .as_deref()
+            .unwrap_or("/tmp/humbled-ssh-agent.sock");
+        println!("    ssh -o IdentityAgent={} <user>@<host>", sock_display);
+    }
     println!("================================================================================\n");
 
-    let _ = socket_path.as_ref();
+    let _ = (&pipe_name, &socket_path);
 
     #[cfg(windows)]
     {
@@ -461,11 +472,23 @@ fn main() -> io::Result<()> {
             }
         }
     } else {
-        // Keep main thread alive for named pipe listener
+        // Keep main thread alive for IPC listener
         println!("[INFO] Agent is running. Press Ctrl+C to terminate.");
-        println!("[HINT] Point OpenSSH to this agent using:");
-        println!("       $env:SSH_AUTH_SOCK = \"{}\"", pipe_name);
-        println!("       ssh-add.exe -l");
+        #[cfg(windows)]
+        {
+            println!("[HINT] Point OpenSSH to this agent using:");
+            println!("       $env:SSH_AUTH_SOCK = \"{}\"", pipe_name);
+            println!("       ssh-add.exe -l");
+        }
+        #[cfg(not(windows))]
+        {
+            let sock_display = socket_path
+                .as_deref()
+                .unwrap_or("/tmp/humbled-ssh-agent.sock");
+            println!("[HINT] Point OpenSSH to this agent using:");
+            println!("       export SSH_AUTH_SOCK=\"{}\"", sock_display);
+            println!("       ssh-add -l");
+        }
         println!();
         loop {
             thread::sleep(std::time::Duration::from_secs(3600));

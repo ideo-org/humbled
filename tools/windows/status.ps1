@@ -4,7 +4,8 @@
     Reports state of hosted signer and SSH agent background processes.
 #>
 
-$stateFile = "N:\hack\humbled\.ai\humbled_running_state.json"
+$RepoRoot = (Resolve-Path (Join-Path $PSScriptRoot "..\..")).Path
+$stateFile = Join-Path $RepoRoot ".ai\humbled_running_state.json"
 $signer = Get-Process humbled-signer -ErrorAction SilentlyContinue
 $agent = Get-Process humbled-agent -ErrorAction SilentlyContinue
 

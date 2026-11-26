@@ -1,26 +1,34 @@
-# Humbled Deployment Matrix (v0.3)
+# Humbled Deployment & Runtime Matrix (v0.7)
 
-**Version:** 0.3.0  
-**Matrix Scope:** All supported clients, hosting targets, and authoritative execution backends.
+**Version:** 0.7.0  
+**Matrix Scope:** Supported host platforms, web UI clients, OpenSSH IPC transports, and authoritative backends.
 
 ---
 
-## 1. Client & Target Matrix
+## 1. Host Platforms & OpenSSH Agent Transports
 
-| Deployment Profile | Client | Static Hosting Target | Authoritative Backend | Status |
+| Host OS | OpenSSH Client | Agent IPC Transport | Startup Entrypoint | Status |
 |---|---|---|---|---|
-| **A: VM-Hosted v0.2 Baseline** | `apps/web` (Vanilla) | VM Python Server (`:44556`) | Hosted Signer (Xous/Dabao) | Supported (Baseline) |
-| **B: VM-Hosted v0.3 SvelteKit** | `apps/web2` (SvelteKit) | VM Python Server (`:44556`) | Hosted Signer (Xous/Dabao) | Supported (v0.3) |
-| **C: Simulated ESP32 Bridge** | `apps/web2` (SvelteKit) | Simulated ESP32 (`:8080`) | Hosted Signer (Xous/Dabao) | Supported (v0.3) |
-| **D: Physical ESP32 Hardware** | `apps/web2` (SvelteKit) | ESP32-WROOM-32 (SPIFFS Flash) | Physical Dabao Hardware | Hardware Ready |
+| **Windows 10 / 11 / Server 2022** | Stock `ssh.exe` / `ssh-add.exe` | Named Pipe (`\\.\pipe\humbled-ssh-agent`) + `icacls` ACL lock | `task up` / `.\tools\windows\start-humbled.ps1 -Primary` | **Verified E2E** |
+| **Linux (Ubuntu / Debian)** | Stock `ssh` / `ssh-add` | Unix Domain Socket (`/tmp/humbled-ssh-agent.sock`) | `task up` / `humbled-agent --socket ...` | **CI Verified (E2E)** |
+| **macOS (Apple Silicon / Intel)** | Stock `ssh` / `ssh-add` | Unix Domain Socket (`/tmp/humbled-ssh-agent.sock`) | `task up:mac` | **CI Build & Unit Tested** |
 
 ---
 
-## 2. Invariant Security Properties Across All Profiles
+## 2. Client UI & Authoritative Backend Matrix
 
-Every supported profile preserves all fundamental Humbled security properties:
-1. **Zero Key Export:** The Ed25519 private key never touches the host disk, memory, or network.
-2. **Single-Authority Signing:** The backend microkernel is the sole entity that generates challenges, validates answers, and emits signatures.
-3. **Single-Use Authorization:** Consuming an authorized session produces exactly one signature. Replay attempts are rejected.
-4. **No Fallback:** Neither the agent nor any bridge falls back to local signing if the backend is unreachable or verification fails.
-5. **Bounded Transports:** Payloads are capped at 64 KB across all transports.
+| Deployment Profile | Client UI | Static Hosting Target | Authoritative Backend | Status |
+|---|---|---|---|---|
+| **A: Host Web2 Console (Default)** | `apps/web2` (SvelteKit 5) | Coordinator (`apps/web/server.py` on `127.0.0.1:9999`) | Hosted Xous / Dabao Enclave (`127.0.0.1:44555`) | **Primary (v0.7)** |
+| **B: Legacy Web UI** | `apps/web` (Vanilla JS) | Coordinator (`apps/web/server.py --client web --port 9999`) | Hosted Xous / Dabao Enclave (`127.0.0.1:44555`) | Supported (Baseline) |
+| **C: Simulated ESP32 Bridge** | `apps/web2` (SvelteKit 5) | `sim/esp32/runner.py` (`434 KB / 1.5 MB SPIFFS`) | Hosted Xous / Dabao Enclave (`127.0.0.1:44555`) | **CI Verified** |
+| **D: Physical ESP32 Board** | `apps/web2` (SvelteKit 5) | ESP32-WROOM-32 (`firmware/esp32-web-bridge/`) | Physical Baochip-1x / Dabao Silicon | Hardware Pending |
+
+---
+
+## 3. Security Invariants Preserved Across All Profiles
+
+1. **Zero Private Key Export:** No deployment target ever places signing keys on client disk or inside browsers.
+2. **Strict Port 9999 UI Coordination:** All local desktop flows standardize on `http://127.0.0.1:9999/` with automatic default-browser launch.
+3. **Fail-Closed Without Exception:** Backend outage, challenge rejection, timeout, or tamper lockdown returns `SSH_AGENT_FAILURE` / HTTP `502`, never falling back to local keys.
+4. **Bounded Framing:** Payloads are strictly bounded to `65,536` bytes (`HMBL` v1) and `256 KB` (OpenSSH agent frames).

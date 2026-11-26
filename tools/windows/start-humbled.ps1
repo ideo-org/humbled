@@ -22,15 +22,16 @@ param(
 
 $ErrorActionPreference = "Stop"
 
-$env:PATH = "N:\Apps\scoop\shims;N:\Apps\scoop\apps\mingw\current\bin;C:\Users\hiro\.cargo\bin;" + $env:PATH
+$RepoRoot = (Resolve-Path (Join-Path $PSScriptRoot "..\..")).Path
+$env:PATH = "$env:USERPROFILE\.cargo\bin;N:\Apps\scoop\shims;N:\Apps\scoop\apps\mingw\current\bin;" + $env:PATH
 
-$signerBin = "N:\hack\humbled\target\debug\humbled-signer.exe"
-$bridgeBin = "N:\hack\humbled\target\debug\humbled-xous-bridge.exe"
-$agentBin = "N:\hack\humbled\target\debug\humbled-agent.exe"
-$webScript = "N:\hack\humbled\apps\web\server.py"
+$signerBin = Join-Path $RepoRoot "target\debug\humbled-signer.exe"
+$bridgeBin = Join-Path $RepoRoot "target\debug\humbled-xous-bridge.exe"
+$agentBin = Join-Path $RepoRoot "target\debug\humbled-agent.exe"
+$webScript = Join-Path $RepoRoot "apps\web\server.py"
 
 # Stop any existing instances
-& .\tools\windows\cleanup.ps1 | Out-Null
+& (Join-Path $PSScriptRoot "cleanup.ps1") | Out-Null
 
 Write-Host "================================================================================" -ForegroundColor Cyan
 Write-Host "HUMBLED v0.2 — VISUAL CHALLENGE-GATED SIGNING" -ForegroundColor Yellow
@@ -67,9 +68,10 @@ $signerProc = Start-Process -FilePath $signerBin -ArgumentList $signerArgs -NoNe
 Start-Sleep -Milliseconds 800
 
 # Ensure web2 build exists if using web2
-if ($Client -eq "web2" -and -not (Test-Path "N:\hack\humbled\apps\web2\build\index.html")) {
+$web2Dir = Join-Path $RepoRoot "apps\web2"
+if ($Client -eq "web2" -and -not (Test-Path (Join-Path $web2Dir "build\index.html"))) {
     Write-Host "Building apps/web2 SvelteKit static client..." -ForegroundColor Yellow
-    Push-Location "N:\hack\humbled\apps\web2"
+    Push-Location $web2Dir
     bun run build
     Pop-Location
 }
@@ -102,7 +104,8 @@ $authLine = ($infoOut | Select-String "ssh-ed25519 AAA").ToString().Trim()
 $fpLine = ($infoOut | Select-String "SHA256:").ToString().Trim()
 
 # Save state
-$stateDir = "N:\hack\humbled\.ai"
+$stateDir = Join-Path $RepoRoot ".ai"
+New-Item -ItemType Directory -Force -Path $stateDir | Out-Null
 $state = [PSCustomObject]@{
     SignerPid = $signerProc.Id
     WebPid = $webProc.Id

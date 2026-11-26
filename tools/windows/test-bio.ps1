@@ -11,7 +11,8 @@ Write-Host "====================================================================
 Write-Host "               Humbled Phase 1 - BIO Simulator Verification                   " -ForegroundColor Cyan
 Write-Host "================================================================================" -ForegroundColor Cyan
 
-$simDir = "N:\hack\humbled\tools\simulator"
+$RepoRoot = (Resolve-Path (Join-Path $PSScriptRoot "..\..")).Path
+$simDir = Join-Path $RepoRoot "tools\simulator"
 New-Item -ItemType Directory -Force -Path $simDir | Out-Null
 
 # 1. Run Smoke Test

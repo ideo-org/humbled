@@ -351,14 +351,28 @@ class HumbledWebHandler(BaseHTTPRequestHandler):
         elif path == "/api/setup/config":
             is_win = sys.platform == "win32"
             pipe_name = r"\\.\pipe\humbled-ssh-agent"
-            sock_path = os.path.expanduser("~/.humbled/agent.sock")
+            unix_candidates = [
+                p for p in [
+                    os.environ.get("SSH_AUTH_SOCK"),
+                    "/tmp/humbled-ssh-agent.sock",
+                    os.path.expanduser("~/.humbled/agent.sock"),
+                ] if p
+            ]
+            sock_path = next((p for p in unix_candidates if os.path.exists(p)), "/tmp/humbled-ssh-agent.sock")
             agent_addr = pipe_name if is_win else sock_path
             pk = call_signer(self.signer_addr, OP_GET_PUBLIC_KEY)
             pubkey_line = ""
             pk_data = pk.get("data") if pk.get("ok") and isinstance(pk.get("data"), dict) else {}
             if pk_data:
                 pubkey_line = pk_data.get("authorized_keys_line", "")
-            config_snippet = f"Host humbled-target\n    HostName <your-server-ip-or-host>\n    User <ssh-user>\n    IdentityAgent {agent_addr}\n"
+            config_snippet = (
+                f"Host humbled-target\n"
+                f"    HostName <your-server-ip-or-host>\n"
+                f"    User <ssh-user>\n"
+                f"    IdentityAgent {agent_addr}\n"
+                f"    IdentityFile ~/.humbled/keys/demo.pub\n"
+                f"    IdentitiesOnly yes\n"
+            )
             self._send_json(200, {
                 "ok": True,
                 "platform": sys.platform,
@@ -376,15 +390,26 @@ class HumbledWebHandler(BaseHTTPRequestHandler):
             signer_online = ver_res.get("ok", False)
             telem = telem_res.get("data", {}) if telem_res.get("ok") and isinstance(telem_res.get("data"), dict) else {}
             tamper_mesh = telem.get("tamper_mesh_status", "UNKNOWN")
-            is_tampered = telem.get("enclave_tampered", False) or "BREACHED" in tamper_mesh
-            trng_ok = "NOMINAL" in telem.get("trng_health", "") or telem.get("trng_health") == "NOMINAL"
+            is_tampered = "BREACHED" in tamper_mesh
+            trng_status = telem.get("trng_health_status", "UNKNOWN")
+            trng_ok = "HEALTHY" in trng_status or "NOMINAL" in trng_status
             owc_val = telem.get("owc_monotonic_counter", 0)
 
             agent_online = False
+            agent_endpoint_detail = r"\\.\pipe\humbled-ssh-agent ready"
             if sys.platform == "win32":
                 agent_online = os.path.exists(r"\\.\pipe\humbled-ssh-agent")
             else:
-                agent_online = os.path.exists(os.path.expanduser("~/.humbled/agent.sock"))
+                unix_candidates = [
+                    p for p in [
+                        os.environ.get("SSH_AUTH_SOCK"),
+                        "/tmp/humbled-ssh-agent.sock",
+                        os.path.expanduser("~/.humbled/agent.sock"),
+                    ] if p
+                ]
+                active_sock = next((p for p in unix_candidates if os.path.exists(p)), "/tmp/humbled-ssh-agent.sock")
+                agent_online = os.path.exists(active_sock)
+                agent_endpoint_detail = f"{active_sock} ready" if agent_online else f"{active_sock} (start humbled-agent)"
 
             diagnostics = [
                 {
@@ -410,12 +435,12 @@ class HumbledWebHandler(BaseHTTPRequestHandler):
                 {
                     "name": "TRNG Entropy Health",
                     "status": "PASS" if trng_ok else "WARN",
-                    "details": f"Ring oscillator status: {telem.get('trng_health', 'UNKNOWN')}",
+                    "details": f"Ring oscillator status: {trng_status}",
                 },
                 {
                     "name": "Stock OpenSSH Agent Endpoint",
                     "status": "PASS" if agent_online else "INFO",
-                    "details": r"\\.\pipe\humbled-ssh-agent ready" if sys.platform == "win32" else "~/.humbled/agent.sock ready",
+                    "details": agent_endpoint_detail if sys.platform != "win32" else (r"\\.\pipe\humbled-ssh-agent ready" if agent_online else r"\\.\pipe\humbled-ssh-agent (start humbled-agent)"),
                 },
             ]
             self._send_json(200, {

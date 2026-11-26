@@ -68,7 +68,7 @@ Output is emitted to `apps/web2/build/`.
 
 ### Host with Python Static Server (VM Mode)
 ```powershell
-python apps/web/server.py --client web2 --port 44556 --signer 127.0.0.1:44555
+python apps/web/server.py --client web2 --port 9999 --signer 127.0.0.1:44555
 ```
 
 ---
@@ -76,5 +76,5 @@ python apps/web/server.py --client web2 --port 44556 --signer 127.0.0.1:44555
 ## 4. Developer Sandbox Mode
 
 For testing UI interactions without running the SSH daemon or signer microkernel:
-- Navigate to `http://127.0.0.1:44556/sandbox`.
+- Navigate to `http://127.0.0.1:9999/sandbox` (or run `bun run preview --port 4173`).
 - The sandbox generates synthetic visual challenges locally using `generateMockChallenge()`, allowing testing of direction pad responses, timeouts, and responsive viewport layouts.
