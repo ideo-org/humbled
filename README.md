@@ -148,6 +148,7 @@ task e2e:fullstack     # Self-contained OpenSSH + TOTP + Headless Playwright + D
 | **[docs/release-v0.7.md](docs/release-v0.7.md)** & **[docs/deployment-matrix.md](docs/deployment-matrix.md)** | v0.7 release summary & cross-platform / embedded target matrix |
 | **[docs/esp32-simulation.md](docs/esp32-simulation.md)** & **[firmware/esp32-web-bridge/](firmware/esp32-web-bridge/README.md)** | ESP32 SPIFFS flash layout, simulator & physical board flashing path |
 | **[docs/environment.md](docs/environment.md)**, **[docs/simulator-bringup.md](docs/simulator-bringup.md)** & **[docs/hosted-development.md](docs/hosted-development.md)** | Upstream Baochip BIO simulation (`smoke-trace.fst`, `blink-trace.fst`) & Xous hosted IPC |
+| **[docs/macos-dabao-setup.md](docs/macos-dabao-setup.md)** | macOS drivers, Homebrew/`uv`/Rust setup, UF2/serial flashing & UNIX socket SSH config for Baochip Dabao |
 | **[docs/Humbled v0.7 — Native SSH Agent and Live Hardware.pdf](docs/Humbled%20v0.7%20—%20Native%20SSH%20Agent%20and%20Live%20Hardware.pdf)** | Full v0.7 specification document |
 
 ---
