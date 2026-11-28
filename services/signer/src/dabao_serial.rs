@@ -1,0 +1,283 @@
+//! Physical Baochip Dabao USB CDC-ACM Serial Hardware Bridge
+//!
+//! Communicates with the real Baochip-1x (Dabao) hardware running Xous OS
+//! over `/dev/cu.usbmodem*` (macOS) or `/dev/ttyACM*` (Linux) at 1,000,000 baud 8N1.
+
+use std::fs::{File, OpenOptions};
+use std::io::{Read, Write};
+use std::process::{Command, Stdio};
+use std::sync::Mutex;
+use std::time::{Duration, Instant};
+
+#[derive(Debug, Clone)]
+pub struct DabaoHardwareInfo {
+    pub chip: String,
+    pub os: String,
+    pub owc: u64,
+    pub tampered: bool,
+    pub trng_hex: String,
+    pub public_key: [u8; 32],
+}
+
+#[derive(Debug, Clone)]
+pub struct DabaoHardwareSignResult {
+    pub signature: [u8; 64],
+    pub owc: u64,
+    pub trng_hex: String,
+}
+
+pub struct DabaoSerialHardware {
+    port_path: String,
+    file: Mutex<File>,
+}
+
+impl DabaoSerialHardware {
+    /// Opens the physical Dabao USB CDC-ACM serial port, configures 1,000,000 baud raw mode,
+    /// and verifies the `humbled info` handshake with the on-chip Xous enclave.
+    pub fn connect(port_path: &str) -> Result<(Self, DabaoHardwareInfo), String> {
+        let file = OpenOptions::new()
+            .read(true)
+            .write(true)
+            .open(port_path)
+            .map_err(|e| format!("Failed to open Dabao serial port {port_path}: {e}"))?;
+
+        #[cfg(unix)]
+        {
+            if let Ok(cloned) = file.try_clone() {
+                let _ = Command::new("stty")
+                    .args(["raw", "-echo", "-ixon", "1000000"])
+                    .stdin(Stdio::from(cloned))
+                    .stdout(Stdio::null())
+                    .stderr(Stdio::null())
+                    .status();
+            }
+        }
+
+        let hw = Self {
+            port_path: port_path.to_string(),
+            file: Mutex::new(file),
+        };
+
+        let info = hw.query_info()?;
+        Ok((hw, info))
+    }
+
+    pub fn port_path(&self) -> &str {
+        &self.port_path
+    }
+
+    /// Auto-detects a connected Baochip Dabao USB serial device on macOS or Linux.
+    pub fn autodetect_port() -> Option<String> {
+        if let Ok(entries) = std::fs::read_dir("/dev") {
+            let mut candidates: Vec<String> = entries
+                .flatten()
+                .filter_map(|e| {
+                    let name = e.file_name().to_string_lossy().to_string();
+                    if name.starts_with("cu.usbmodem") || name.starts_with("ttyACM") {
+                        Some(format!("/dev/{name}"))
+                    } else {
+                        None
+                    }
+                })
+                .collect();
+            candidates.sort();
+            return candidates.into_iter().next();
+        }
+        None
+    }
+
+    /// Sends a command line with 8-byte pacing so Baochip's 16-entry keyboard queue never overflows,
+    /// and reads lines until a matching `HUMBLED_*` response prefix is received.
+    fn exchange(&self, cmd: &str, expected_prefixes: &[&str], timeout_ms: u64) -> Result<String, String> {
+        let mut guard = self
+            .file
+            .lock()
+            .map_err(|e| format!("Serial mutex poisoned: {e}"))?;
+
+        // Drain any stale pending bytes from console
+        drain_pending(&mut guard);
+
+        let full_cmd = format!("{cmd}\r\n");
+        let bytes = full_cmd.as_bytes();
+        for chunk in bytes.chunks(8) {
+            guard
+                .write_all(chunk)
+                .map_err(|e| format!("Serial write failed on {}: {e}", self.port_path))?;
+            let _ = guard.flush();
+            std::thread::sleep(Duration::from_millis(3));
+        }
+
+        let deadline = Instant::now() + Duration::from_millis(timeout_ms);
+        let mut acc = String::new();
+        let mut buf = [0u8; 256];
+
+        while Instant::now() < deadline {
+            if !wait_readable(&guard, 100) {
+                continue;
+            }
+            match guard.read(&mut buf) {
+                Ok(0) => break,
+                Ok(n) => {
+                    let chunk_str = String::from_utf8_lossy(&buf[..n]);
+                    acc.push_str(&chunk_str);
+                    // Check complete lines for matching prefix
+                    for line in acc.lines() {
+                        let clean = line.trim();
+                        if clean.starts_with("HUMBLED_ERR:") {
+                            return Err(clean.trim_start_matches("HUMBLED_ERR:").to_string());
+                        }
+                        if clean.contains("Commands: echo, ver") {
+                            return Err(
+                                "Connected Dabao is running stock dabao-console without `humbled` firmware. Flash apps.uf2 first."
+                                    .to_string(),
+                            );
+                        }
+                        for prefix in expected_prefixes {
+                            if let Some(pos) = clean.find(prefix) {
+                                return Ok(clean[pos..].to_string());
+                            }
+                        }
+                    }
+                }
+                Err(ref e) if e.kind() == std::io::ErrorKind::WouldBlock => continue,
+                Err(e) => {
+                    return Err(format!("Serial read error on {}: {e}", self.port_path));
+                }
+            }
+        }
+
+        Err(format!(
+            "Timed out waiting for Dabao response to `{cmd}` (buffer: {})",
+            acc.trim()
+        ))
+    }
+
+    pub fn query_info(&self) -> Result<DabaoHardwareInfo, String> {
+        let line = self.exchange("humbled info", &["HUMBLED_INFO:"], 3000)?;
+        let body = line.trim_start_matches("HUMBLED_INFO:");
+        let mut chip = String::from("bao1x");
+        let mut os = String::from("xous");
+        let mut owc = 0u64;
+        let mut tampered = false;
+        let mut trng_hex = String::new();
+        let mut pub_hex = String::new();
+
+        for part in body.split(':') {
+            if let Some((k, v)) = part.split_once('=') {
+                match k {
+                    "chip" => chip = v.to_string(),
+                    "os" => os = v.to_string(),
+                    "owc" => owc = v.parse().unwrap_or(0),
+                    "tampered" => tampered = v == "true",
+                    "trng_hex" => trng_hex = v.to_string(),
+                    "pub" => pub_hex = v.to_string(),
+                    _ => {}
+                }
+            }
+        }
+
+        let pub_bytes = hex::decode(&pub_hex)
+            .map_err(|e| format!("Invalid public key hex from Dabao: {e}"))?;
+        if pub_bytes.len() != 32 {
+            return Err(format!(
+                "Expected 32-byte public key from Dabao, got {}",
+                pub_bytes.len()
+            ));
+        }
+        let mut public_key = [0u8; 32];
+        public_key.copy_from_slice(&pub_bytes);
+
+        Ok(DabaoHardwareInfo {
+            chip,
+            os,
+            owc,
+            tampered,
+            trng_hex,
+            public_key,
+        })
+    }
+
+    /// Sends payload to the physical Baochip Dabao in safe 16-byte chunks and signs on silicon.
+    pub fn sign(&self, payload: &[u8]) -> Result<DabaoHardwareSignResult, String> {
+        let _ = self.exchange("humbled clear", &["HUMBLED_OK:"], 2000)?;
+        let hex_payload = hex::encode(payload);
+        // 32 hex chars (16 bytes) per chunk -> line length ~45 chars
+        for chunk in hex_payload.as_bytes().chunks(32) {
+            let chunk_str = std::str::from_utf8(chunk).unwrap_or("");
+            let cmd = format!("humbled data {chunk_str}");
+            let _ = self.exchange(&cmd, &["HUMBLED_OK:"], 2000)?;
+        }
+        let line = self.exchange("humbled sign", &["HUMBLED_SIG:"], 5000)?;
+        let body = line.trim_start_matches("HUMBLED_SIG:");
+        let mut parts = body.split(':');
+        let sig_hex = parts
+            .next()
+            .ok_or_else(|| "Malformed HUMBLED_SIG response".to_string())?;
+        let owc: u64 = parts.next().and_then(|s| s.parse().ok()).unwrap_or(0);
+        let trng_hex = parts.next().unwrap_or("00000000").to_string();
+
+        let sig_bytes = hex::decode(sig_hex)
+            .map_err(|e| format!("Invalid signature hex from Dabao: {e}"))?;
+        if sig_bytes.len() != 64 {
+            return Err(format!(
+                "Expected 64-byte signature from Dabao, got {}",
+                sig_bytes.len()
+            ));
+        }
+        let mut signature = [0u8; 64];
+        signature.copy_from_slice(&sig_bytes);
+
+        Ok(DabaoHardwareSignResult {
+            signature,
+            owc,
+            trng_hex,
+        })
+    }
+
+    pub fn trigger_tamper(&self) -> Result<(), String> {
+        let _ = self.exchange("humbled tamper", &["HUMBLED_TAMPER:"], 2000)?;
+        Ok(())
+    }
+
+    pub fn reset_enclave(&self) -> Result<(), String> {
+        let _ = self.exchange("humbled reset", &["HUMBLED_RESET:"], 3000)?;
+        Ok(())
+    }
+}
+
+#[cfg(unix)]
+fn wait_readable(file: &File, timeout_ms: i32) -> bool {
+    use std::os::unix::io::AsRawFd;
+    #[repr(C)]
+    struct PollFd {
+        fd: i32,
+        events: i16,
+        revents: i16,
+    }
+    const POLLIN: i16 = 0x0001;
+    extern "C" {
+        fn poll(fds: *mut PollFd, nfds: u32, timeout: i32) -> i32;
+    }
+    let mut pfd = PollFd {
+        fd: file.as_raw_fd(),
+        events: POLLIN,
+        revents: 0,
+    };
+    let rc = unsafe { poll(&mut pfd as *mut PollFd, 1, timeout_ms) };
+    rc > 0 && (pfd.revents & POLLIN) != 0
+}
+
+#[cfg(not(unix))]
+fn wait_readable(_file: &File, _timeout_ms: i32) -> bool {
+    true
+}
+
+fn drain_pending(file: &mut File) {
+    let mut scratch = [0u8; 256];
+    while wait_readable(file, 20) {
+        match file.read(&mut scratch) {
+            Ok(0) | Err(_) => break,
+            Ok(_) => {}
+        }
+    }
+}

@@ -441,9 +441,12 @@ fn main() -> io::Result<()> {
             for stream in u_listener.incoming() {
                 match stream {
                     Ok(stream) => {
+                        let peer_tty = resolve_unix_peer_tty(&stream);
                         let b_clone = Arc::clone(&b);
                         thread::spawn(move || {
+                            set_current_client_tty(peer_tty);
                             let _ = handle_agent_stream(b_clone.as_ref(), stream);
+                            set_current_client_tty(None);
                         });
                     }
                     Err(e) => eprintln!("[WARN] Unix socket accept error: {e}"),

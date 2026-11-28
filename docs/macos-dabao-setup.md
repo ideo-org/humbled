@@ -67,17 +67,27 @@ uv run --with pyserial <script.py>
 
 ### Mode 1: UF2 Bootloader (Flashing Firmware)
 1. **Hold down the `PROG` button** (closest to the USB-C connector on the Dabao board).
-2. While holding `PROG`, **plug the USB-C cable into your Mac**, then release `PROG`.
-3. Verify that macOS mounted the bootloader drive:
+2. While holding `PROG`, **plug the USB-C cable into your Mac** (or tap `RESET` while holding `PROG`), then release `PROG`.
+3. Verify that macOS mounted the bootloader drive and serial port:
    ```bash
-   ls -la /Volumes/BAOCHIP
+   ls -la /Volumes/BAOCHIP /dev/cu.usbmodem*
    ```
-4. Copy the UF2 firmware images (`loader.uf2`, `xous.uf2`, `apps.uf2`) into `/Volumes/BAOCHIP`, then flush disk buffers before booting:
+4. **Flash firmware images (`loader.uf2`, `xous.uf2`, `apps.uf2`):**
+   - **Recommended on macOS (reliable serial UF2 transfer, avoids macOS FAT32 UMS buffering stalls):**
+     ```bash
+     REL_DIR=".ai/references/xous-core/target/riscv32imac-unknown-xous-elf/release"
+     PORT=$(ls /dev/cu.usbmodem* | head -n1)
+     for img in loader.uf2 xous.uf2 apps.uf2; do
+       uv run --with pyserial --with progressbar2 \
+         python3 .ai/references/xous-core/bao1x-boot/uf2send.py "$REL_DIR/$img" --port "$PORT"
+     done
+     ```
+   - **Alternative (USB Mass Storage):** Copy one `.uf2` at a time to `/Volumes/BAOCHIP/` and run `sync`.
+5. Boot into Xous OS (either tap `RESET` without holding `PROG`, or send `boot\r` over the `boot1` serial port):
    ```bash
-   cp loader.uf2 xous.uf2 apps.uf2 /Volumes/BAOCHIP/
-   sync
+   uv run --with pyserial python3 -c "import serial; s=serial.Serial('/dev/cu.usbmodemZN1ZB01', 1000000); s.write(b'boot\r'); s.close()"
    ```
-5. Press `PROG` (or `RESET`) to boot into the firmware.
+   *(Note: After booting Xous, USB re-enumerates to the application console port, e.g. `/dev/cu.usbmodemZN1ZB03`.)*
 
 ### Mode 2: Serial REPL & Debug Console
 1. Verify macOS sees the USB device:
@@ -133,23 +143,30 @@ task dev:mac     # Clean stale state, build Rust + web2, and start stack
 task down:mac    # Stop services and remove /tmp/humbled-ssh-agent.sock
 ```
 
-### Option B: Manual Launch
+### Option B: Manual Launch (Direct USB to Baochip Dabao + Local `web2` Host)
+No physical ESP32 is required when the Mac hosts the static `web2` bundle directly and communicates with the Baochip Dabao over USB CDC-ACM (`--hardware`):
+
 ```bash
-# 1. Build workspace binaries
+# 1. Build workspace binaries and web2 static bundle
 cargo build --workspace
+(cd apps/web2 && bun install && bun run build)
 
-# 2. Start the Signer Microkernel
-./target/debug/humbled-signer --listen 127.0.0.1:44555 --dabao --secret-char K &
+# 2. Start the Signer attached to physical Dabao silicon over USB (--hardware)
+./target/debug/humbled-signer --listen 127.0.0.1:44555 --hardware --secret-char K &
 
-# 3. Start the Web UI / Diagnostics Relay
-python3 apps/web/server.py --port 9999 --signer 127.0.0.1:44555 --client web2 &
+# 3. Host the static web2 UI directly on macOS (relays API calls to signer on 44555)
+python3 apps/web/server.py --port 44556 --signer 127.0.0.1:44555 --client web2 &
 
 # 4. Start the Native SSH Agent on the macOS UNIX domain socket
 ./target/debug/humbled-agent \
   --signer 127.0.0.1:44555 \
   --socket /tmp/humbled-ssh-agent.sock \
-  --web-ui http://127.0.0.1:9999 &
+  --web-ui http://127.0.0.1:44556 &
 ```
+
+> **Visual Challenge Defaults & Legend:**
+> - Active Secret Character (when started with `--secret-char K`): **`K`** *(code default in `crates/protocol/src/lib.rs` `DEFAULT_SECRET_CHAR` is `'1'` if `--secret-char` is omitted)*.
+> - Direction Legend (`default_direction_legend()`): **Yellow → `U` (Up)**, **Green → `D` (Down)**, **Blue → `R` (Right)**, **Red → `L` (Left)**, **Skip → `S`**.
 
 ### Verify Agent & SSH Login
 ```bash
