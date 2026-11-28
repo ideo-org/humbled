@@ -131,6 +131,14 @@ fn main() -> io::Result<()> {
     let mut tcp_addr: Option<String> = None;
     let mut comment = "humbled-agent@xous".to_string();
     let mut web_ui_url = "http://127.0.0.1:9999".to_string();
+    let mut http_listen: Option<String> = None;
+    let mut web_dir: std::path::PathBuf = std::path::PathBuf::from("apps/web2/build");
+    let mut config_path: Option<std::path::PathBuf> = None;
+    let mut transport_mode = env::var("HUMBLED_TRANSPORT")
+        .ok()
+        .and_then(|v| humbled_agent::http_bridge::TransportMode::parse(&v))
+        .unwrap_or(humbled_agent::http_bridge::TransportMode::Both);
+    let mut transport_locked = false;
     let mut unprotected_bypass = false;
 
     let mut i = 1;
@@ -163,6 +171,36 @@ fn main() -> io::Result<()> {
                     web_ui_url = args[i + 1].clone();
                     i += 1;
                 }
+            }
+            "--http-listen" | "-H" => {
+                if i + 1 < args.len() {
+                    http_listen = Some(args[i + 1].clone());
+                    i += 1;
+                }
+            }
+            "--web-dir" => {
+                if i + 1 < args.len() {
+                    web_dir = std::path::PathBuf::from(&args[i + 1]);
+                    i += 1;
+                }
+            }
+            "--config" | "-C" => {
+                if i + 1 < args.len() {
+                    config_path = Some(std::path::PathBuf::from(&args[i + 1]));
+                    i += 1;
+                }
+            }
+            "--transport" => {
+                if i + 1 < args.len() {
+                    if let Some(m) = humbled_agent::http_bridge::TransportMode::parse(&args[i + 1])
+                    {
+                        transport_mode = m;
+                    }
+                    i += 1;
+                }
+            }
+            "--lock-transport" => {
+                transport_locked = true;
             }
             "--unprotected-v01-bypass" => {
                 unprotected_bypass = true;
@@ -209,6 +247,21 @@ fn main() -> io::Result<()> {
                 );
                 println!(
                     "  --web-ui, -w <URL>         URL of visual challenge UI (default: http://127.0.0.1:9999)"
+                );
+                println!(
+                    "  --http-listen, -H <ADDR>   Start built-in web2 REST/static coordinator bridge (e.g. 127.0.0.1:9999)"
+                );
+                println!(
+                    "  --web-dir <DIR>            Static web2 directory to serve (default: apps/web2/build)"
+                );
+                println!(
+                    "  --config, -C <PATH>        Path to ~/.humbled/config.toml for TOTP augmentation"
+                );
+                println!(
+                    "  --transport <MODE>         Hardware channels: both (default), usb (USB direct only), esp32"
+                );
+                println!(
+                    "  --lock-transport           Prevent UI runtime switching of hardware transport policy"
                 );
                 println!("  --unprotected-v01-bypass   Bypass visual challenge authorization (legacy v0.1 mode)");
                 println!("  --pipe, -p <NAME>          Named pipe name (default: \\\\.\\pipe\\humbled-ssh-agent)");
@@ -406,6 +459,29 @@ fn main() -> io::Result<()> {
     println!("================================================================================\n");
 
     let _ = (&pipe_name, &socket_path);
+
+    if let Some(ref http_addr) = http_listen {
+        let totp_cfg = DevelopmentConfig::load(config_path.as_deref()).ok();
+        let endpoint_display = if cfg!(windows) {
+            pipe_name.clone()
+        } else {
+            socket_path
+                .clone()
+                .unwrap_or_else(|| "/tmp/humbled-ssh-agent.sock".to_string())
+        };
+        let bridge_cfg = humbled_agent::http_bridge::HttpBridgeConfig {
+            listen_addr: http_addr.clone(),
+            signer_addr: signer_target.clone(),
+            pipe_or_socket: endpoint_display,
+            web_dir: web_dir.clone(),
+            totp_config: totp_cfg,
+            transport_mode,
+            transport_locked,
+        };
+        if let Err(e) = humbled_agent::http_bridge::start_http_bridge(bridge_cfg) {
+            eprintln!("[ERROR] Failed to start built-in web2 HTTP bridge on {http_addr}: {e}");
+        }
+    }
 
     #[cfg(windows)]
     {

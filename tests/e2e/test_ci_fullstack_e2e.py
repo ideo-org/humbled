@@ -258,10 +258,16 @@ def run_ssh_challenge_with_playwright(
 
             page.goto(auth_url, wait_until="networkidle")
             if not wrong_direction:
-                page.screenshot(path=str(screenshots_dir / "1_initial_challenge_view.png"))
+                page.screenshot(path=str(screenshots_dir / "0_device_pin_confirmation.png"))
+
+            connect_btn = page.locator('button:has-text("Connect & Authorize")')
+            if connect_btn.count() > 0:
+                connect_btn.first.click()
 
             pinpoint_input = page.locator('input[placeholder="Pinpoint character..."]')
             pinpoint_input.wait_for(state="visible", timeout=10000)
+            if not wrong_direction:
+                page.screenshot(path=str(screenshots_dir / "1_initial_challenge_view.png"))
             pinpoint_input.fill("1")
             time.sleep(0.3)
 

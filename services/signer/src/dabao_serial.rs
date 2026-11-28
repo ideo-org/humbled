@@ -5,6 +5,7 @@
 
 use std::fs::{File, OpenOptions};
 use std::io::{Read, Write};
+#[cfg(unix)]
 use std::process::{Command, Stdio};
 use std::sync::Mutex;
 use std::time::{Duration, Instant};
@@ -88,7 +89,12 @@ impl DabaoSerialHardware {
 
     /// Sends a command line with 8-byte pacing so Baochip's 16-entry keyboard queue never overflows,
     /// and reads lines until a matching `HUMBLED_*` response prefix is received.
-    fn exchange(&self, cmd: &str, expected_prefixes: &[&str], timeout_ms: u64) -> Result<String, String> {
+    fn exchange(
+        &self,
+        cmd: &str,
+        expected_prefixes: &[&str],
+        timeout_ms: u64,
+    ) -> Result<String, String> {
         let mut guard = self
             .file
             .lock()
@@ -176,8 +182,8 @@ impl DabaoSerialHardware {
             }
         }
 
-        let pub_bytes = hex::decode(&pub_hex)
-            .map_err(|e| format!("Invalid public key hex from Dabao: {e}"))?;
+        let pub_bytes =
+            hex::decode(&pub_hex).map_err(|e| format!("Invalid public key hex from Dabao: {e}"))?;
         if pub_bytes.len() != 32 {
             return Err(format!(
                 "Expected 32-byte public key from Dabao, got {}",
@@ -216,8 +222,8 @@ impl DabaoSerialHardware {
         let owc: u64 = parts.next().and_then(|s| s.parse().ok()).unwrap_or(0);
         let trng_hex = parts.next().unwrap_or("00000000").to_string();
 
-        let sig_bytes = hex::decode(sig_hex)
-            .map_err(|e| format!("Invalid signature hex from Dabao: {e}"))?;
+        let sig_bytes =
+            hex::decode(sig_hex).map_err(|e| format!("Invalid signature hex from Dabao: {e}"))?;
         if sig_bytes.len() != 64 {
             return Err(format!(
                 "Expected 64-byte signature from Dabao, got {}",

@@ -2,6 +2,8 @@
 	import { onMount } from 'svelte';
 	import type { SetupConfigResponse, DiagnosticsResponse } from '../types/protocol.js';
 	import { fetchSetupConfig, fetchDiagnostics } from '../stores/api.js';
+	import { relayStore } from '../stores/relay.svelte.js';
+	import Icon from './Icon.svelte';
 
 	let activeStep = $state(1);
 	let setupConfig = $state<SetupConfigResponse | null>(null);
@@ -10,19 +12,23 @@
 	let isRefreshingDiag = $state(false);
 
 	async function loadSetupData() {
-		const configRes = await fetchSetupConfig();
+		const configRes = await fetchSetupConfig(relayStore.apiBase);
 		if (configRes.ok && configRes.data) {
 			setupConfig = configRes.data;
+		} else {
+			setupConfig = null;
 		}
 		await refreshDiagnostics();
 	}
 
 	async function refreshDiagnostics() {
 		isRefreshingDiag = true;
-		const diagRes = await fetchDiagnostics();
+		const diagRes = await fetchDiagnostics(relayStore.apiBase);
 		isRefreshingDiag = false;
 		if (diagRes.ok && diagRes.data) {
 			diagnostics = diagRes.data;
+		} else {
+			diagnostics = null;
 		}
 	}
 
@@ -39,32 +45,39 @@
 		loadSetupData();
 	});
 
+	$effect(() => {
+		const _endpoint = relayStore.apiBase;
+		void _endpoint;
+		loadSetupData();
+	});
+
 	const steps = [
-		{ num: 1, title: 'Zero Wrapper' },
-		{ num: 2, title: 'Endpoint' },
+		{ num: 1, title: 'Architecture' },
+		{ num: 2, title: 'Agent Socket' },
 		{ num: 3, title: 'Public Key' },
 		{ num: 4, title: 'SSH Config' },
-		{ num: 5, title: 'Test Command' },
-		{ num: 6, title: 'Visual 1P' },
+		{ num: 5, title: 'Terminal CLI' },
+		{ num: 6, title: 'Authorization' },
 		{ num: 7, title: 'Diagnostics' }
 	];
 </script>
 
-<div class="rounded-3xl border border-white/[0.08] bg-[#0c0e15]/90 p-5 sm:p-6 backdrop-blur-xl shadow-2xl space-y-6">
+<div class="rounded-2xl border border-outline-variant/60 bg-surface-container-low p-5 sm:p-6 shadow-xl space-y-6">
 	<!-- Header -->
-	<div class="flex flex-col sm:flex-row sm:items-center justify-between gap-3 border-b border-white/[0.06] pb-4">
+	<div class="flex flex-col sm:flex-row sm:items-center justify-between gap-3 border-b border-outline-variant/40 pb-4">
 		<div class="space-y-1">
 			<div class="flex items-center gap-2">
-				<span class="text-[10px] font-mono uppercase tracking-[0.2em] text-cyan-400">
-					Setup & Diagnostics Wizard
+				<span class="text-[11px] font-mono uppercase tracking-[0.18em] text-primary">
+					OpenSSH Integration Guide
 				</span>
-				<span class="text-zinc-700">•</span>
-				<span class="text-[10px] font-mono text-emerald-400">
-					Zero Wrapper Stock OpenSSH
+				<span class="text-outline">•</span>
+				<span class="text-[11px] font-mono text-on-surface-variant">
+					Zero-Wrapper Stock Client
 				</span>
 			</div>
-			<h3 class="text-base font-bold text-white tracking-tight">
-				Guided OpenSSH Integration & Health Audit
+			<h3 class="text-base sm:text-lg font-bold text-on-surface tracking-tight flex items-center gap-2">
+				<Icon name="terminal" class="w-4 h-4 text-primary" />
+				<span>Workstation Setup & Health Audit</span>
 			</h3>
 		</div>
 
@@ -74,7 +87,8 @@
 				<button
 					type="button"
 					onclick={() => { activeStep = s.num; }}
-					class="w-7 h-7 rounded-lg text-xs font-mono font-bold transition-all cursor-pointer {activeStep === s.num ? 'bg-cyan-500 text-black shadow-md shadow-cyan-500/20' : activeStep > s.num ? 'bg-white/[0.08] text-white' : 'bg-white/[0.02] text-zinc-600'}"
+					class="w-7 h-7 rounded-lg text-xs font-mono font-bold transition-colors cursor-pointer {activeStep === s.num ? 'bg-primary-container text-on-primary-container' : activeStep > s.num ? 'bg-surface-container-high text-on-surface border border-outline-variant/60' : 'bg-surface-container-lowest text-on-surface-variant border border-outline-variant/30'}"
+					title="Step {s.num}: {s.title}"
 				>
 					{s.num}
 				</button>
@@ -85,189 +99,186 @@
 	<!-- Step Content Container -->
 	<div class="min-h-56">
 		{#if activeStep === 1}
-			<!-- Step 1: Zero-Wrapper Architecture -->
 			<div class="space-y-4">
 				<div class="space-y-1.5">
-					<span class="text-[10px] font-mono uppercase tracking-wider text-cyan-400">Step 1 of 7: Principle</span>
-					<h4 class="text-sm font-bold text-white">Ordinary SSH. Visible Hardware Security.</h4>
-					<p class="text-xs text-zinc-400 leading-relaxed">
-						Unlike legacy hardware tokens that require custom client binaries, wrapper scripts, or PKCS#11 shim libraries,
-						Humbled integrates directly with your existing, unmodified stock OpenSSH client (<code class="text-zinc-200">ssh.exe</code> or <code class="text-zinc-200">ssh</code>).
+					<span class="text-[11px] font-mono uppercase tracking-wider text-primary">Step 1 of 7 — Architecture</span>
+					<h4 class="text-sm font-bold text-on-surface">Standard OpenSSH Agent Protocol. Silicon Enforcement.</h4>
+					<p class="text-xs text-on-surface-variant leading-relaxed">
+						Unlike legacy tokens requiring proprietary wrappers or PKCS#11 drivers, Humbled exposes a standard OpenSSH
+						<code class="text-on-surface font-mono">IdentityAgent</code> socket and a lightweight terminal companion (<code class="text-primary font-mono">humbled</code>) that prints single-use 6-digit device codes inline during SSH logins.
 					</p>
 				</div>
 
-				<div class="grid grid-cols-1 sm:grid-cols-2 gap-3 pt-2">
-					<div class="p-3.5 rounded-2xl bg-black/40 border border-white/[0.06] space-y-1">
-						<span class="text-[10px] font-mono uppercase tracking-wider text-emerald-400">✓ Native Compatibility</span>
-						<p class="text-xs text-zinc-300">Communicates over standard OpenSSH agent protocol using Windows Named Pipes or Unix domain sockets.</p>
+				<div class="grid grid-cols-1 sm:grid-cols-2 gap-3 pt-1">
+					<div class="p-3.5 rounded-xl bg-surface-container-lowest border border-outline-variant/50 space-y-1">
+						<span class="text-[11px] font-mono uppercase tracking-wider text-primary">Native Agent Pipe</span>
+						<p class="text-xs text-on-surface-variant">Compatible with stock OpenSSH via Windows Named Pipes or Unix domain sockets.</p>
 					</div>
-					<div class="p-3.5 rounded-2xl bg-black/40 border border-white/[0.06] space-y-1">
-						<span class="text-[10px] font-mono uppercase tracking-wider text-indigo-400">✓ Authoritative Security</span>
-						<p class="text-xs text-zinc-300">The local agent coordinates and translates, but the Dabao microkernel alone decides whether signing is authorized.</p>
+					<div class="p-3.5 rounded-xl bg-surface-container-lowest border border-outline-variant/50 space-y-1">
+						<span class="text-[11px] font-mono uppercase tracking-wider text-primary">Hardware Finality</span>
+						<p class="text-xs text-on-surface-variant">Host software relays challenge frames, while Dabao microkernel OTP memory verifies every 6-digit device approval.</p>
 					</div>
 				</div>
 			</div>
 
 		{:else if activeStep === 2}
-			<!-- Step 2: Agent Endpoint -->
 			<div class="space-y-4">
 				<div class="space-y-1.5">
-					<span class="text-[10px] font-mono uppercase tracking-wider text-cyan-400">Step 2 of 7: Endpoint Detection</span>
-					<h4 class="text-sm font-bold text-white">Active IdentityAgent Endpoint</h4>
-					<p class="text-xs text-zinc-400 leading-relaxed">
-						The OpenSSH client connects to the named socket endpoint below to enumerate identities and request signatures.
+					<span class="text-[11px] font-mono uppercase tracking-wider text-primary">Step 2 of 7 — Endpoint Detection</span>
+					<h4 class="text-sm font-bold text-on-surface">Active IdentityAgent Socket Path</h4>
+					<p class="text-xs text-on-surface-variant leading-relaxed">
+						OpenSSH connects to this named socket endpoint to enumerate public keys and initiate hardware signing sessions.
 					</p>
 				</div>
 
-				<div class="p-4 rounded-2xl bg-black/50 border border-white/[0.08] space-y-2">
-					<div class="flex items-center justify-between text-[11px] font-mono text-zinc-400">
+				<div class="p-4 rounded-xl bg-surface-container-lowest border border-outline-variant/60 space-y-2">
+					<div class="flex items-center justify-between text-[11px] font-mono text-on-surface-variant">
 						<span>Configured IdentityAgent Path</span>
 						<button
 							type="button"
-							class="text-cyan-400 hover:text-cyan-300 cursor-pointer"
+							class="text-primary hover:underline cursor-pointer"
 							onclick={() => copyText(setupConfig?.identity_agent || '', 'ep')}
 						>
-							{copiedField === 'ep' ? '✓ Copied' : 'Copy Path'}
+							{copiedField === 'ep' ? 'Copied' : 'Copy Path'}
 						</button>
 					</div>
-					<div class="font-mono text-xs text-amber-300 break-all select-all">
+					<div class="font-mono text-xs text-primary break-all select-all">
 						{setupConfig?.identity_agent || '\\\\.\\pipe\\humbled-ssh-agent'}
 					</div>
 				</div>
 			</div>
 
 		{:else if activeStep === 3}
-			<!-- Step 3: Public Key Export -->
 			<div class="space-y-4">
 				<div class="space-y-1.5">
-					<span class="text-[10px] font-mono uppercase tracking-wider text-cyan-400">Step 3 of 7: Enclave Public Key</span>
-					<h4 class="text-sm font-bold text-white">Install Public Key on Target Host</h4>
-					<p class="text-xs text-zinc-400 leading-relaxed">
-						Append this line to <code class="text-zinc-200">~/.ssh/authorized_keys</code> on your remote server. The private key remains locked in the Dabao silicon enclave.
+					<span class="text-[11px] font-mono uppercase tracking-wider text-primary">Step 3 of 7 — Enclave Public Key</span>
+					<h4 class="text-sm font-bold text-on-surface">Install Public Key on Destination Host</h4>
+					<p class="text-xs text-on-surface-variant leading-relaxed">
+						Append this Ed25519 line to <code class="text-on-surface font-mono">~/.ssh/authorized_keys</code> on your bastion or production servers.
 					</p>
 				</div>
 
-				<div class="p-4 rounded-2xl bg-black/50 border border-white/[0.08] space-y-2">
-					<div class="flex items-center justify-between text-[11px] font-mono text-zinc-400">
-						<span>authorized_keys line</span>
+				<div class="p-4 rounded-xl bg-surface-container-lowest border border-outline-variant/60 space-y-2">
+					<div class="flex items-center justify-between text-[11px] font-mono text-on-surface-variant">
+						<span>authorized_keys entry</span>
 						<button
 							type="button"
-							class="text-cyan-400 hover:text-cyan-300 cursor-pointer"
+							class="text-primary hover:underline cursor-pointer"
 							onclick={() => copyText(setupConfig?.authorized_keys_line || '', 'pk')}
 						>
-							{copiedField === 'pk' ? '✓ Copied' : 'Copy Key'}
+							{copiedField === 'pk' ? 'Copied' : 'Copy Key'}
 						</button>
 					</div>
-					<div class="font-mono text-xs text-emerald-400 break-all select-all">
-						{setupConfig?.authorized_keys_line || 'Loading on-chip public key...'}
+					<div class="font-mono text-xs text-primary break-all select-all">
+						{setupConfig?.authorized_keys_line || 'Connect a relay to fetch active public key...'}
 					</div>
 				</div>
 			</div>
 
 		{:else if activeStep === 4}
-			<!-- Step 4: OpenSSH Config Block -->
 			<div class="space-y-4">
 				<div class="space-y-1.5">
-					<span class="text-[10px] font-mono uppercase tracking-wider text-cyan-400">Step 4 of 7: Client Configuration</span>
-					<h4 class="text-sm font-bold text-white">Add Host Block to ~/.ssh/config</h4>
-					<p class="text-xs text-zinc-400 leading-relaxed">
-						With this configuration in place, typing <code class="text-zinc-200">ssh humbled-target</code> will automatically route through the Dabao hardware agent!
+					<span class="text-[11px] font-mono uppercase tracking-wider text-primary">Step 4 of 7 — Client Configuration</span>
+					<h4 class="text-sm font-bold text-on-surface">Configure ~/.ssh/config Host Block</h4>
+					<p class="text-xs text-on-surface-variant leading-relaxed">
+						Route target hosts through Humbled automatically with <code class="text-on-surface font-mono">IdentityAgent</code>:
 					</p>
 				</div>
 
-				<div class="p-4 rounded-2xl bg-black/50 border border-white/[0.08] space-y-2">
-					<div class="flex items-center justify-between text-[11px] font-mono text-zinc-400">
+				<div class="p-4 rounded-xl bg-surface-container-lowest border border-outline-variant/60 space-y-2">
+					<div class="flex items-center justify-between text-[11px] font-mono text-on-surface-variant">
 						<span>~/.ssh/config snippet</span>
 						<button
 							type="button"
-							class="text-cyan-400 hover:text-cyan-300 cursor-pointer"
+							class="text-primary hover:underline cursor-pointer"
 							onclick={() => copyText(setupConfig?.config_snippet || '', 'cfg')}
 						>
-							{copiedField === 'cfg' ? '✓ Copied' : 'Copy Snippet'}
+							{copiedField === 'cfg' ? 'Copied' : 'Copy Snippet'}
 						</button>
 					</div>
-					<pre class="font-mono text-xs text-zinc-200 whitespace-pre overflow-x-auto select-all">{setupConfig?.config_snippet || ''}</pre>
+					<pre class="font-mono text-xs text-on-surface whitespace-pre overflow-x-auto select-all">{setupConfig?.config_snippet || 'Host humbled-target\n  IdentityAgent ~/.humbled/agent.sock\n  IdentitiesOnly yes'}</pre>
 				</div>
 			</div>
 
 		{:else if activeStep === 5}
-			<!-- Step 5: Test Command -->
 			<div class="space-y-4">
 				<div class="space-y-1.5">
-					<span class="text-[10px] font-mono uppercase tracking-wider text-cyan-400">Step 5 of 7: Terminal Verification</span>
-					<h4 class="text-sm font-bold text-white">Verify Agent & Connect</h4>
-					<p class="text-xs text-zinc-400 leading-relaxed">
-						Query the active identity directly using stock OpenSSH utilities:
+					<span class="text-[11px] font-mono uppercase tracking-wider text-primary">Step 5 of 7 — Terminal Device Code Flow</span>
+					<h4 class="text-sm font-bold text-on-surface">Authenticate via Terminal Companion & One-Time PIN</h4>
+					<p class="text-xs text-on-surface-variant leading-relaxed">
+						Use the <code class="text-primary font-mono">humbled</code> CLI helper or stock <code class="text-on-surface font-mono">ssh</code>. Your terminal displays a single-use 6-digit PIN and direct <code class="text-on-surface font-mono">/oauth/device?code=...</code> verification URL.
 					</p>
 				</div>
 
-				<div class="space-y-2 font-mono text-xs">
-					<div class="p-3 rounded-xl bg-black/60 border border-white/[0.06] text-zinc-300">
-						<p class="text-zinc-500"># 1. Enumerate on-chip identity without signing:</p>
-						<p class="text-cyan-300">ssh-add.exe -l</p>
+				<div class="space-y-2.5 font-mono text-xs">
+					<div class="p-3 rounded-xl bg-surface-container-lowest border border-outline-variant/50 space-y-1">
+						<p class="text-on-surface-variant"># 1. Enumerate on-chip identity without signing:</p>
+						<p class="text-on-surface select-all">ssh-add -l</p>
 					</div>
-					<div class="p-3 rounded-xl bg-black/60 border border-white/[0.06] text-zinc-300">
-						<p class="text-zinc-500"># 2. Authenticate to server with hardware visual challenge:</p>
-						<p class="text-amber-300">ssh -F ~/.ssh/config humbled-target</p>
+					<div class="p-3 rounded-xl bg-surface-container-lowest border border-outline-variant/50 space-y-1">
+						<p class="text-on-surface-variant"># 2. Connect via Humbled terminal helper (displays 6-digit device PIN inline):</p>
+						<p class="text-primary select-all">humbled ssh user@humbled-target</p>
+					</div>
+					<div class="p-3 rounded-xl bg-surface-container-lowest border border-outline-variant/50 space-y-1">
+						<p class="text-on-surface-variant"># 3. Or inspect the active session code at any time:</p>
+						<p class="text-on-surface select-all">humbled code</p>
 					</div>
 				</div>
 			</div>
 
 		{:else if activeStep === 6}
-			<!-- Step 6: Visual 1P Flow -->
 			<div class="space-y-4">
 				<div class="space-y-1.5">
-					<span class="text-[10px] font-mono uppercase tracking-wider text-cyan-400">Step 6 of 7: Challenge Mechanism</span>
-					<h4 class="text-sm font-bold text-white">Zero-Knowledge Visual Password Verification</h4>
-					<p class="text-xs text-zinc-400 leading-relaxed">
-						When the SSH server requests authentication, this console pops up a randomized color matrix.
-						You simply input the direction matching your password character for each challenge round.
+					<span class="text-[11px] font-mono uppercase tracking-wider text-primary">Step 6 of 7 — Device Authorization</span>
+					<h4 class="text-sm font-bold text-on-surface">Zero-Knowledge Visual Verification</h4>
+					<p class="text-xs text-on-surface-variant leading-relaxed">
+						Opening <code class="text-on-surface font-mono">/oauth/device</code> or entering your 6-digit code atomically claims the active request in hardware memory, then presents a randomized visual challenge matrix.
 					</p>
 				</div>
 
-				<div class="p-3.5 rounded-2xl bg-black/40 border border-white/[0.06] space-y-2 text-xs font-sans text-zinc-300">
-					<p>• <strong>Cyclic rounds:</strong> Shorter passwords cyclically index through character rounds without ever leaking password length.</p>
-					<p>• <strong>Anti-shoulder-surfing:</strong> Onlookers see only color directions (Up, Down, Left, Right), not your secret credentials.</p>
-					<p>• <strong>Strict single-use:</strong> Every authorization is tied to the exact SHA-256 digest of the SSH session payload.</p>
+				<div class="p-4 rounded-xl bg-surface-container-lowest border border-outline-variant/50 space-y-2 text-xs text-on-surface-variant">
+					<p>• <strong class="text-on-surface">Strict single-use codes:</strong> Every 6-digit PIN is burned in Dabao one-way memory on first claim and cannot be replayed or reopened.</p>
+					<p>• <strong class="text-on-surface">Anti-shoulder-surfing:</strong> You submit directional responses (Up, Down, Left, Right) without typing plaintext credentials into the browser.</p>
+					<p>• <strong class="text-on-surface">Payload-bound signature:</strong> Authorization applies solely to the exact SHA-256 SSH session digest requested by the terminal.</p>
 				</div>
 			</div>
 
 		{:else if activeStep === 7}
-			<!-- Step 7: Live Diagnostics -->
 			<div class="space-y-4">
 				<div class="flex items-center justify-between">
 					<div class="space-y-1">
-						<span class="text-[10px] font-mono uppercase tracking-wider text-cyan-400">Step 7 of 7: Diagnostic Health Audit</span>
-						<h4 class="text-sm font-bold text-white">6-Point Hardware Security Verification</h4>
+						<span class="text-[11px] font-mono uppercase tracking-wider text-primary">Step 7 of 7 — Health Audit</span>
+						<h4 class="text-sm font-bold text-on-surface">Hardware Relay & Bridge Diagnostics</h4>
 					</div>
 					<button
 						type="button"
 						onclick={refreshDiagnostics}
 						disabled={isRefreshingDiag}
-						class="px-2.5 py-1 rounded-xl border border-white/[0.08] bg-white/[0.02] hover:bg-white/[0.08] text-zinc-300 text-xs font-mono transition-colors cursor-pointer"
+						class="px-3 py-1.5 rounded-lg border border-outline-variant/60 bg-surface-container hover:bg-surface-container-high text-on-surface text-xs font-mono transition-colors cursor-pointer flex items-center gap-1.5"
 					>
-						{isRefreshingDiag ? 'Testing...' : 'Retest ⟳'}
+						<Icon name="refresh" class="w-3.5 h-3.5 {isRefreshingDiag ? 'animate-spin text-primary' : ''}" />
+						<span>{isRefreshingDiag ? 'Testing...' : 'Retest'}</span>
 					</button>
 				</div>
 
 				<div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2.5 pt-1">
 					{#if diagnostics?.diagnostics}
 						{#each diagnostics.diagnostics as d}
-							<div class="p-3 rounded-2xl bg-black/40 border border-white/[0.06] space-y-1">
+							<div class="p-3 rounded-xl bg-surface-container-lowest border border-outline-variant/50 space-y-1">
 								<div class="flex items-center justify-between text-xs font-mono">
-									<span class="text-white font-semibold">{d.name}</span>
-									<span class="px-1.5 py-0.5 rounded text-[10px] font-bold {d.status === 'PASS' ? 'bg-emerald-500/10 text-emerald-400 border border-emerald-500/20' : d.status === 'WARN' ? 'bg-amber-500/10 text-amber-400 border border-amber-500/20' : 'bg-red-500/10 text-red-400 border border-red-500/20'}">
+									<span class="text-on-surface font-semibold">{d.name}</span>
+									<span class="px-1.5 py-0.5 rounded text-[10px] font-bold {d.status === 'PASS' ? 'bg-primary-container/15 text-primary border border-primary/40' : d.status === 'WARN' ? 'bg-amber-500/10 text-amber-300 border border-amber-500/30' : 'bg-error-container/30 text-error border border-error/40'}">
 										{d.status}
 									</span>
 								</div>
-								<div class="text-[11px] text-zinc-400 font-sans leading-tight">
+								<div class="text-[11px] text-on-surface-variant leading-tight">
 									{d.details}
 								</div>
 							</div>
 						{/each}
 					{:else}
-						<div class="col-span-full py-6 text-center text-xs font-mono text-zinc-500">
-							Running diagnostic probe suite...
+						<div class="col-span-full py-6 text-center text-xs font-mono text-on-surface-variant">
+							{isRefreshingDiag ? 'Running diagnostic probe suite...' : 'Relay offline or diagnostics unavailable on current endpoint.'}
 						</div>
 					{/if}
 				</div>
@@ -276,25 +287,25 @@
 	</div>
 
 	<!-- Navigation Footer -->
-	<div class="flex items-center justify-between pt-4 border-t border-white/[0.06]">
+	<div class="flex items-center justify-between pt-4 border-t border-outline-variant/40">
 		<button
 			type="button"
 			disabled={activeStep <= 1}
 			onclick={() => { if (activeStep > 1) activeStep -= 1; }}
-			class="px-4 py-2 rounded-xl border border-white/[0.08] bg-white/[0.02] hover:bg-white/[0.08] disabled:opacity-30 text-xs font-mono text-zinc-300 transition-colors cursor-pointer"
+			class="px-4 py-2 rounded-lg border border-outline-variant/60 bg-surface-container hover:bg-surface-container-high disabled:opacity-35 text-xs font-mono text-on-surface transition-colors cursor-pointer"
 		>
 			← Previous
 		</button>
 
-		<div class="text-xs font-mono text-zinc-500">
-			Step {activeStep} of 7: {steps[activeStep - 1].title}
+		<div class="text-xs font-mono text-on-surface-variant tabular-nums">
+			Step {activeStep} of 7 • {steps[activeStep - 1].title}
 		</div>
 
 		<button
 			type="button"
 			disabled={activeStep >= 7}
 			onclick={() => { if (activeStep < 7) activeStep += 1; }}
-			class="px-4 py-2 rounded-xl bg-cyan-500 hover:bg-cyan-400 text-black font-semibold text-xs font-mono transition-colors cursor-pointer"
+			class="px-4 py-2 rounded-lg bg-primary-container hover:bg-primary disabled:opacity-35 text-on-primary-container font-semibold text-xs font-mono transition-colors cursor-pointer"
 		>
 			Next →
 		</button>

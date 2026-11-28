@@ -2,6 +2,8 @@
 	import { onMount } from 'svelte';
 	import type { DabaoSiliconTelemetry } from '../types/protocol.js';
 	import { fetchDabaoTelemetry, triggerTamperSimulation } from '../stores/api.js';
+	import { relayStore } from '../stores/relay.svelte.js';
+	import Icon from './Icon.svelte';
 
 	interface Props {
 		adminToken?: string;
@@ -19,7 +21,7 @@
 	async function loadTelemetry() {
 		isLoading = true;
 		error = null;
-		const res = await fetchDabaoTelemetry();
+		const res = await fetchDabaoTelemetry(relayStore.apiBase);
 		isLoading = false;
 		if (res.ok && res.data) {
 			telemetry = res.data;
@@ -29,16 +31,18 @@
 	}
 
 	async function handleSimulateTamper() {
-		if (!confirm('Simulate hardware fault-injection? This will trigger Dabao silicon active mesh zeroization and wipe in-memory private key material.')) {
-			return;
-		}
 		isSimulatingTamper = true;
 		tamperSuccessMessage = null;
 		error = null;
-		const res = await triggerTamperSimulation('Voltage glitch and top-layer active mesh breach simulation', adminToken);
+		const res = await triggerTamperSimulation(
+			'Voltage glitch and top-layer active mesh breach simulation',
+			adminToken,
+			relayStore.apiBase
+		);
 		isSimulatingTamper = false;
 		if (res.ok) {
-			tamperSuccessMessage = res.data?.message || 'Silicon zeroization completed. Enclave locked down.';
+			tamperSuccessMessage =
+				res.data?.message || 'Silicon zeroization completed. Enclave locked down.';
 			await loadTelemetry();
 			onStatusChanged?.();
 		} else {
@@ -51,23 +55,30 @@
 		const interval = setInterval(loadTelemetry, 5000);
 		return () => clearInterval(interval);
 	});
+
+	$effect(() => {
+		const _endpoint = relayStore.apiBase;
+		void _endpoint;
+		loadTelemetry();
+	});
 </script>
 
-<div class="rounded-3xl border border-white/[0.08] bg-[#0c0e15]/90 p-5 sm:p-6 backdrop-blur-xl shadow-2xl space-y-4">
+<div class="rounded-2xl border border-outline-variant/60 bg-surface-container-low p-5 sm:p-6 shadow-xl space-y-4">
 	<!-- Header -->
-	<div class="flex flex-col sm:flex-row sm:items-center justify-between gap-2 border-b border-white/[0.06] pb-4">
+	<div class="flex flex-col sm:flex-row sm:items-center justify-between gap-2 border-b border-outline-variant/40 pb-4">
 		<div class="space-y-1">
 			<div class="flex items-center gap-2">
-				<span class="text-[10px] font-mono uppercase tracking-[0.2em] text-cyan-400">
+				<span class="text-[11px] font-mono uppercase tracking-[0.18em] text-primary">
 					Silicon Security Telemetry
 				</span>
-				<span class="text-zinc-700">•</span>
-				<span class="text-[10px] font-mono px-2 py-0.5 rounded bg-cyan-500/10 text-cyan-300 border border-cyan-500/20">
-					Baochip-1x Evaluation Target
+				<span class="text-outline">•</span>
+				<span class="text-[11px] font-mono px-2 py-0.5 rounded bg-surface-container text-on-surface-variant border border-outline-variant/50">
+					Baochip-1x Sensor Mesh
 				</span>
 			</div>
-			<h3 class="text-base font-bold text-white tracking-tight flex items-center gap-2">
-				Dabao On-Chip Hardware Security Features
+			<h3 class="text-base font-bold text-on-surface tracking-tight flex items-center gap-2">
+				<Icon name="developer_board" class="w-4 h-4 text-primary" />
+				<span>Dabao Glitch Sensors & Hardware Telemetry</span>
 			</h3>
 		</div>
 
@@ -76,84 +87,86 @@
 				type="button"
 				onclick={loadTelemetry}
 				disabled={isLoading}
-				class="px-2.5 py-1 rounded-xl border border-white/[0.08] bg-white/[0.02] hover:bg-white/[0.08] text-zinc-300 text-xs font-mono transition-colors cursor-pointer"
+				class="px-3 py-1.5 rounded-lg border border-outline-variant/60 bg-surface-container hover:bg-surface-container-high text-on-surface text-xs font-mono transition-colors cursor-pointer flex items-center gap-1.5"
 			>
-				{isLoading ? 'Reading...' : 'Refresh ⟳'}
+				<Icon name="refresh" class="w-3.5 h-3.5 {isLoading ? 'animate-spin text-primary' : 'text-on-surface-variant'}" />
+				<span>{isLoading ? 'Reading...' : 'Refresh'}</span>
 			</button>
 		</div>
 	</div>
 
 	{#if error}
-		<div class="p-3 rounded-xl bg-red-500/10 border border-red-500/20 text-red-300 text-xs font-mono">
+		<div class="p-3 rounded-xl bg-error-container/30 border border-error/40 text-error text-xs font-mono">
 			{error}
 		</div>
 	{/if}
 
 	{#if tamperSuccessMessage}
-		<div class="p-3 rounded-xl bg-amber-500/10 border border-amber-500/20 text-amber-300 text-xs font-mono">
-			⚠️ {tamperSuccessMessage}
+		<div class="p-3 rounded-xl bg-amber-500/10 border border-amber-500/30 text-amber-300 text-xs font-mono flex items-center gap-2">
+			<Icon name="warning" class="w-4 h-4 shrink-0" />
+			<span>{tamperSuccessMessage}</span>
 		</div>
 	{/if}
 
 	<!-- Telemetry Grid -->
 	<div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
 		<!-- TRNG Block -->
-		<div class="p-3.5 rounded-2xl bg-black/40 border border-white/[0.06] space-y-1">
-			<div class="text-[10px] font-mono uppercase tracking-wider text-zinc-400">
+		<div class="p-3.5 rounded-xl bg-surface-container-lowest border border-outline-variant/50 space-y-1">
+			<div class="text-[10px] font-mono uppercase tracking-wider text-on-surface-variant">
 				Ring-Oscillator TRNG
 			</div>
-			<div class="font-mono text-xs font-bold {telemetry?.trng_health_status.includes('HEALTHY') ? 'text-emerald-400' : 'text-amber-400'}">
-				{telemetry?.trng_health_status ?? 'Initializing...'}
+			<div class="font-mono text-xs font-bold {telemetry?.trng_health_status.includes('HEALTHY') ? 'text-primary' : 'text-amber-300'}">
+				{telemetry?.trng_health_status ?? 'Offline / Standby'}
 			</div>
-			<div class="text-[10px] font-mono text-zinc-500">
+			<div class="text-[10px] font-mono text-on-surface-variant tabular-nums">
 				Reseeds: {telemetry?.trng_reseed_count ?? 0} ({telemetry?.trng_bytes_drawn ?? 0} B drawn)
 			</div>
 		</div>
 
 		<!-- DPA Chaff Keys Block -->
-		<div class="p-3.5 rounded-2xl bg-black/40 border border-white/[0.06] space-y-1">
-			<div class="text-[10px] font-mono uppercase tracking-wider text-zinc-400">
+		<div class="p-3.5 rounded-xl bg-surface-container-lowest border border-outline-variant/50 space-y-1">
+			<div class="text-[10px] font-mono uppercase tracking-wider text-on-surface-variant">
 				DPA Side-Channel Masking
 			</div>
-			<div class="font-mono text-xs font-bold text-cyan-400">
+			<div class="font-mono text-xs font-bold text-primary">
 				Chaff Keys Shuffled
 			</div>
-			<div class="text-[10px] font-mono text-zinc-500">
-				{telemetry?.dpa_chaff_passes ?? 0} DPA mitigation passes executed
+			<div class="text-[10px] font-mono text-on-surface-variant tabular-nums">
+				{telemetry?.dpa_chaff_passes ?? 0} DPA mitigation passes
 			</div>
 		</div>
 
 		<!-- Monotonic OWC Block -->
-		<div class="p-3.5 rounded-2xl bg-black/40 border border-white/[0.06] space-y-1">
-			<div class="text-[10px] font-mono uppercase tracking-wider text-zinc-400">
+		<div class="p-3.5 rounded-xl bg-surface-container-lowest border border-outline-variant/50 space-y-1">
+			<div class="text-[10px] font-mono uppercase tracking-wider text-on-surface-variant">
 				Monotonic One-Way Counter
 			</div>
-			<div class="font-mono text-xs font-bold text-purple-400">
+			<div class="font-mono text-xs font-bold text-on-surface tabular-nums">
 				Step #{telemetry?.owc_monotonic_counter ?? 0}
 			</div>
-			<div class="text-[10px] font-mono text-zinc-500">
+			<div class="text-[10px] font-mono text-on-surface-variant">
 				Hardware anti-rollback fuse active
 			</div>
 		</div>
 
 		<!-- Tamper Mesh Block -->
-		<div class="p-3.5 rounded-2xl bg-black/40 border border-white/[0.06] space-y-1">
-			<div class="text-[10px] font-mono uppercase tracking-wider text-zinc-400">
+		<div class="p-3.5 rounded-xl bg-surface-container-lowest border border-outline-variant/50 space-y-1">
+			<div class="text-[10px] font-mono uppercase tracking-wider text-on-surface-variant">
 				Active Mesh & Glitch Sensor
 			</div>
-			<div class="font-mono text-xs font-bold {telemetry?.tamper_mesh_status.includes('SECURE') ? 'text-emerald-400' : 'text-red-400'}">
+			<div class="font-mono text-xs font-bold {telemetry?.tamper_mesh_status.includes('BREACHED') ? 'text-error' : 'text-primary'}">
 				{telemetry?.tamper_mesh_status ?? 'Nominal'}
 			</div>
-			<div class="text-[10px] font-mono text-zinc-500">
+			<div class="text-[10px] font-mono text-on-surface-variant tabular-nums">
 				Tamper events: {telemetry?.tamper_event_count ?? 0}
 			</div>
 		</div>
 	</div>
 
 	<!-- Bottom Action Bar / Tamper Fault-Injection Demo -->
-	<div class="pt-2 flex flex-col sm:flex-row sm:items-center justify-between gap-3 border-t border-white/[0.06]">
-		<div class="text-xs text-zinc-400 leading-relaxed">
-			<span class="text-white font-medium">Silicon Zeroization Invariant:</span> Private keys never leave on-chip RRAM slots. Any physical breach, clock glitch, or tamper zeroizes secrets instantly.
+	<div class="pt-3 flex flex-col sm:flex-row sm:items-center justify-between gap-3 border-t border-outline-variant/40">
+		<div class="text-xs text-on-surface-variant leading-relaxed">
+			<span class="text-on-surface font-medium">Silicon Zeroization Invariant:</span> Private keys never leave on-chip RRAM slots. Voltage glitches, clock faults, or mesh breaches zeroize ephemeral secrets immediately.
 		</div>
 
 		<div class="flex items-center gap-2 self-end sm:self-auto shrink-0">
@@ -161,10 +174,17 @@
 				type="button"
 				onclick={handleSimulateTamper}
 				disabled={isSimulatingTamper || (telemetry?.tamper_event_count ?? 0) > 0}
-				class="px-3.5 py-1.5 rounded-xl border border-red-500/30 bg-red-500/10 hover:bg-red-500/20 text-red-300 text-xs font-mono transition-all cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed"
+				class="px-3.5 py-2 rounded-lg border border-error/40 bg-error-container/30 hover:bg-error-container/50 text-error text-xs font-mono font-medium transition-colors cursor-pointer disabled:opacity-45 disabled:cursor-not-allowed flex items-center gap-1.5"
 				title="Trigger simulated glitch/tamper attack to demonstrate silicon zeroization"
 			>
-				{isSimulatingTamper ? 'Simulating Fault...' : (telemetry?.tamper_event_count ?? 0) > 0 ? 'Enclave Zeroized (Locked)' : '⚡ Simulate Glitch Attack'}
+				<Icon name="bolt" class="w-3.5 h-3.5" />
+				<span>
+					{isSimulatingTamper
+						? 'Injecting Fault...'
+						: (telemetry?.tamper_event_count ?? 0) > 0
+							? 'Enclave Zeroized (Locked)'
+							: 'Simulate Glitch Attack'}
+				</span>
 			</button>
 		</div>
 	</div>

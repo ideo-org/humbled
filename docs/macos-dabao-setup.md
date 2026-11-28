@@ -143,26 +143,27 @@ task dev:mac     # Clean stale state, build Rust + web2, and start stack
 task down:mac    # Stop services and remove /tmp/humbled-ssh-agent.sock
 ```
 
-### Option B: Manual Launch (Direct USB to Baochip Dabao + Local `web2` Host)
-No physical ESP32 is required when the Mac hosts the static `web2` bundle directly and communicates with the Baochip Dabao over USB CDC-ACM (`--hardware`):
+### Option B: Manual Launch (Direct USB to Baochip Dabao + Built-in `web2` Host, No ESP32 Required)
+No physical ESP32 or LCD display is required when your Mac hosts the static `web2` bundle directly and communicates with Baochip Dabao over USB CDC-ACM (`--hardware`). You can keep both `/esp32` and `/usb` routes enabled (default) or pass `--transport usb` to disable ESP32 bridge routes and strictly enforce physical USB serial communication:
 
 ```bash
 # 1. Build workspace binaries and web2 static bundle
 cargo build --workspace
-(cd apps/web2 && bun install && bun run build)
+(cd apps/web2 && bun install && bun run build:static)
 
 # 2. Start the Signer attached to physical Dabao silicon over USB (--hardware)
 ./target/debug/humbled-signer --listen 127.0.0.1:44555 --hardware --secret-char K &
 
-# 3. Host the static web2 UI directly on macOS (relays API calls to signer on 44555)
-python3 apps/web/server.py --port 44556 --signer 127.0.0.1:44555 --client web2 &
-
-# 4. Start the Native SSH Agent on the macOS UNIX domain socket
+# 3. Start the Native SSH Agent with built-in HTTP bridge (--transport usb for USB-only isolation, or 'both')
 ./target/debug/humbled-agent \
   --signer 127.0.0.1:44555 \
   --socket /tmp/humbled-ssh-agent.sock \
-  --web-ui http://127.0.0.1:44556 &
+  --http-listen 127.0.0.1:9999 \
+  --web-dir apps/web2/build \
+  --transport usb &
 ```
+
+When connecting via `humbled ssh humbled` (or stock `ssh humbled`), the terminal displays a single-use 6-digit PIN and opens `http://127.0.0.1:9999/oauth/device?code=XXXXXX`. The code is **not burned on load** — click **Connect & Authorize** in the browser to claim the session once in Dabao OWC memory and complete the visual verification matrix. Visit `http://127.0.0.1:9999/usb` at any time to check USB CDC-ACM status and toggle between Hybrid (`/esp32` + `/usb`) and Strict USB-Only modes.
 
 > **Visual Challenge Defaults & Legend:**
 > - Active Secret Character (when started with `--secret-char K`): **`K`** *(code default in `crates/protocol/src/lib.rs` `DEFAULT_SECRET_CHAR` is `'1'` if `--secret-char` is omitted)*.

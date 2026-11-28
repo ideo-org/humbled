@@ -106,10 +106,10 @@ Host humbled-target
 
 ### 3. Live 4-Act Hackathon Demo Flow
 Follow [docs/HACKATHON_DEMO_SCRIPT_v0.7.md](docs/HACKATHON_DEMO_SCRIPT_v0.7.md) (plus UI at `http://127.0.0.1:9999/`):
-- **Act 1 (Familiar CLI):** `ssh-add -l` enumerates the hardware key; `ssh humbled-target whoami` initiates signing with zero wrapper binaries.
-- **Act 2 (Visible Challenge + Auto-TOTP):** Browser opens `http://127.0.0.1:9999/?session=...`; locate `'1'`, submit the matching directional button (`Yellow=Up`, `Green=Down`, `Blue=Right`, `Red=Left`), and observe live correlated telemetry + login success.
-- **Act 3 (Replay & Rollback Defense):** Wrong directions or stale tokens fail closed (`Permission denied`); OWC counter rollback attempts return `ROLLBACK_REJECTED`.
-- **Act 4 (Tamper Zeroization & Enclave Recovery):** Triggering tamper lockdown zeroes active key slots and blocks SSH signing immediately until explicit enclave reprovisioning.
+- **Act 1 (Familiar CLI & Terminal PIN):** `ssh-add -l` enumerates the hardware key; `humbled ssh humbled-target` (or stock `ssh humbled-target`) requests signing and prints a **single-use 6-digit PIN** + `/oauth/device?code=XXXXXX` link inline.
+- **Act 2 (Explicit Click-to-Burn Authorization):** Browser opens `http://127.0.0.1:9999/oauth/device?code=...` with the code pre-filled. Clicking **Connect & Authorize** atomically burns the PIN in Dabao OWC memory and opens the visual matrix (`Yellow=Up`, `Green=Down`, `Blue=Right`, `Red=Left`) with optional coordinator Auto-TOTP.
+- **Act 3 (Hybrid `/esp32` + `/usb` or Strict USB Direct Only):** By default both `/usb` (direct MacBook/Linux USB-C CDC-ACM serial to Dabao — zero ESP32 LCD hardware required) and `/esp32` (embedded ESP32 SPIFFS bridge) are enabled; pass `--transport usb` or switch in `/settings` to disable `/esp32` and lock down purely to physical USB serial.
+- **Act 4 (Replay, Rollback & Tamper Defense):** Reusing a claimed device code fails closed (`ONE-TIME CODE ALREADY USED`); glitch sensors, tamper zeroization, and OWC rollback tests live under `/sandbox`.
 
 ---
 

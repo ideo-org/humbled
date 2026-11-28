@@ -1,14 +1,25 @@
-import type { ColorBuckets, Direction, SessionStatus } from '../types/protocol.js';
+import type {
+	ChallengeData,
+	ColorBuckets,
+	DeviceCodeErrorReason,
+	Direction,
+	SessionStatus
+} from '../types/protocol.js';
 import {
 	cancelSigningRequest,
+	claimDeviceCode,
+	claimStandaloneEvalCode,
 	fetchChallenge,
 	fetchSessionStatus,
 	generateMockChallenge,
+	getActiveStandaloneEvalCode,
+	isStandaloneEvalCodeBurned,
 	submitDirectionResponse
 } from './api.js';
 
 export class ChallengeStore {
 	sessionId = $state<string>('');
+	deviceCode = $state<string>('');
 	round = $state<number>(1);
 	totalRounds = $state<number>(1);
 	status = $state<SessionStatus>('Idle');
@@ -24,9 +35,10 @@ export class ChallengeStore {
 	selectedDirection = $state<Direction | null>(null);
 	isSubmitting = $state<boolean>(false);
 	errorMessage = $state<string | null>(null);
+	deviceCodeErrorReason = $state<DeviceCodeErrorReason>(null);
 	adminToken = $state<string | null>(null);
 
-	// Simulation / Mock parameters
+	// Sandbox / Preview simulation parameters
 	isMock = $state<boolean>(false);
 	mockLatencyMs = $state<number>(200);
 	expectedDirection = $state<Direction | null>(null);
@@ -42,8 +54,6 @@ export class ChallengeStore {
 	timerUrgency = $derived<'normal' | 'warning' | 'critical'>(
 		this.remainingSeconds <= 9 ? 'critical' : this.remainingSeconds <= 29 ? 'warning' : 'normal'
 	);
-
-	constructor() {}
 
 	selectDirection(direction: Direction) {
 		if (this.status !== 'Challenging' || this.isSubmitting) return;
@@ -104,48 +114,17 @@ export class ChallengeStore {
 					}
 				}
 			} catch {
-				// Ignore transient network errors during background poll
+				// Ignore transient polling errors
 			}
 		}, 2000);
 	}
 
-	async loadSession(sessionId: string) {
-		this.clearTimers();
-		this.isMock = false;
-		this.sessionId = sessionId.trim();
-		this.selectedDirection = null;
-		this.errorMessage = null;
-
-		if (!this.sessionId) {
-			this.status = 'Idle';
-			return;
-		}
-
-		this.status = 'Loading';
-
-		const res = await fetchChallenge(this.sessionId);
-
-		if (!res.ok || !res.data) {
-			const err = res.error || 'Failed to retrieve challenge from microkernel';
-			this.errorMessage = err;
-			const lower = err.toLowerCase();
-			if (lower.includes('expired')) {
-				this.status = 'Expired';
-			} else if (lower.includes('failed')) {
-				this.status = 'Failed';
-			} else if (lower.includes('cancel')) {
-				this.status = 'Cancelled';
-			} else {
-				this.status = 'Error';
-			}
-			return;
-		}
-
-		const data = res.data;
+	private applyChallengeData(data: ChallengeData) {
+		this.sessionId = data.session_id;
 		this.round = data.round || 1;
 		this.totalRounds = data.total_rounds || 1;
 		this.digest = data.payload_digest || '';
-		this.fingerprint = data.key_fingerprint || 'SHA256:d8N7xM9qP4zKv8Lm2Ts1W6yR0cBn5E3uHj9F4pA7o=';
+		this.fingerprint = data.key_fingerprint || 'SHA256:bT5+L9uKbDUZSYOoTt3wubfeQz4eGfqPY9xFnClUu5U';
 
 		const buckets = data.buckets || data.color_groups;
 		if (buckets) {
@@ -161,7 +140,115 @@ export class ChallengeStore {
 		this.status = 'Challenging';
 
 		this.startCountdown();
-		this.startPolling();
+		if (!this.isMock) {
+			this.startPolling();
+		}
+	}
+
+	async claimDeviceSession(rawCode: string) {
+		this.clearTimers();
+		this.isMock = false;
+		this.expectedDirection = null;
+		this.secretChar = null;
+		this.selectedDirection = null;
+		this.errorMessage = null;
+		this.deviceCodeErrorReason = null;
+
+		const clean = rawCode.replace(/[\s-]/g, '');
+		this.deviceCode = clean;
+
+		if (!/^\d{6}$/.test(clean)) {
+			this.deviceCodeErrorReason = 'invalid';
+			this.errorMessage = 'Please enter a valid 6-digit verification code.';
+			this.status = 'Error';
+			return;
+		}
+
+		this.status = 'Loading';
+
+		// Check local browser evaluation mode codes first (used when previewing without hardware relay)
+		if (isStandaloneEvalCodeBurned(clean) || getActiveStandaloneEvalCode() === clean) {
+			const evalRes = claimStandaloneEvalCode(clean);
+			if (evalRes.ok) {
+				this.isMock = true;
+				this.mockLatencyMs = 150;
+				this.expectedDirection = evalRes.correctDirection;
+				this.secretChar = evalRes.secretChar;
+				this.applyChallengeData(evalRes.challenge);
+				return;
+			}
+			this.deviceCodeErrorReason = evalRes.reason;
+			this.errorMessage = evalRes.error;
+			this.status = 'Error';
+			return;
+		}
+
+		const res = await claimDeviceCode(clean);
+
+		if (!res.ok || !res.data) {
+			const err = res.error || 'Unable to verify one-time device code.';
+			this.errorMessage = err;
+			const lower = err.toLowerCase();
+			if (lower.includes('already been used') || lower.includes('consumed') || lower.includes('invalidated')) {
+				this.deviceCodeErrorReason = 'consumed';
+				this.status = 'Error';
+			} else if (lower.includes('expired')) {
+				this.deviceCodeErrorReason = 'expired';
+				this.status = 'Expired';
+			} else if (
+				lower.includes('offline') ||
+				lower.includes('failed to fetch') ||
+				lower.includes('networkerror') ||
+				lower.includes('unable to reach') ||
+				lower.includes('unavailable')
+			) {
+				this.deviceCodeErrorReason = 'offline';
+				this.status = 'Error';
+			} else {
+				this.deviceCodeErrorReason = 'invalid';
+				this.status = 'Error';
+			}
+			return;
+		}
+
+		this.applyChallengeData(res.data);
+	}
+
+	async loadSession(sessionId: string) {
+		this.clearTimers();
+		this.isMock = false;
+		this.deviceCode = '';
+		this.deviceCodeErrorReason = null;
+		this.sessionId = sessionId.trim();
+		this.selectedDirection = null;
+		this.errorMessage = null;
+
+		if (!this.sessionId) {
+			this.status = 'Idle';
+			return;
+		}
+
+		this.status = 'Loading';
+
+		const res = await fetchChallenge(this.sessionId);
+
+		if (!res.ok || !res.data) {
+			const err = res.error || 'Failed to retrieve challenge from enclave';
+			this.errorMessage = err;
+			const lower = err.toLowerCase();
+			if (lower.includes('expired')) {
+				this.status = 'Expired';
+			} else if (lower.includes('failed')) {
+				this.status = 'Failed';
+			} else if (lower.includes('cancel')) {
+				this.status = 'Cancelled';
+			} else {
+				this.status = 'Error';
+			}
+			return;
+		}
+
+		this.applyChallengeData(res.data);
 	}
 
 	initMock(options?: {
@@ -173,6 +260,8 @@ export class ChallengeStore {
 	}) {
 		this.clearTimers();
 		this.isMock = true;
+		this.deviceCode = '';
+		this.deviceCodeErrorReason = null;
 		this.mockLatencyMs = options?.latencyMs ?? 200;
 		this.selectedDirection = null;
 		this.errorMessage = null;
@@ -184,18 +273,9 @@ export class ChallengeStore {
 			secretChar: options?.secretChar
 		});
 
-		this.sessionId = mock.challenge.session_id;
-		this.round = mock.challenge.round;
-		this.totalRounds = mock.challenge.total_rounds || 1;
-		this.digest = mock.challenge.payload_digest;
-		this.fingerprint = mock.challenge.key_fingerprint || '';
-		this.buckets = mock.challenge.buckets!;
-		this.remainingSeconds = mock.challenge.expires_in_secs!;
 		this.expectedDirection = mock.correctDirection;
 		this.secretChar = mock.secretChar;
-		this.status = 'Challenging';
-
-		this.startCountdown();
+		this.applyChallengeData(mock.challenge);
 	}
 
 	async submit() {
@@ -237,13 +317,12 @@ export class ChallengeStore {
 				if (returnedStatus.includes('authoriz') || returnedStatus.includes('complete')) {
 					this.status = 'Authorized';
 				} else if (returnedStatus.includes('challeng')) {
-					// Round passed! Load next round challenge
 					await this.loadSession(this.sessionId);
 				} else {
 					this.status = 'Failed';
 				}
 			} else {
-				this.errorMessage = res.error || 'Submission rejected by microkernel';
+				this.errorMessage = res.error || 'Submission rejected by enclave';
 				this.status = 'Failed';
 			}
 		} catch (err) {
@@ -263,7 +342,7 @@ export class ChallengeStore {
 			try {
 				await cancelSigningRequest(currentSessionId);
 			} catch {
-				// Cancel best-effort
+				// Best-effort cancel
 			}
 		}
 	}
@@ -271,12 +350,15 @@ export class ChallengeStore {
 	reset() {
 		this.clearTimers();
 		this.sessionId = '';
+		this.deviceCode = '';
+		this.deviceCodeErrorReason = null;
 		this.status = 'Idle';
 		this.selectedDirection = null;
 		this.digest = '';
 		this.errorMessage = null;
 		this.adminToken = null;
 		this.isSubmitting = false;
+		this.isMock = false;
 	}
 
 	destroy() {

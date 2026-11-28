@@ -55,3 +55,7 @@ replay_state.json
 !packages/
 !packages/**
 
+# ESP32 static web build fixtures (packaged on-demand by tools/package-esp32-assets/package.py)
+/sim/esp32/fixtures/spiffs_root/
+/sim/esp32/fixtures/manifest.json
+

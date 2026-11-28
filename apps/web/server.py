@@ -71,6 +71,7 @@ OP_TRIGGER_TAMPER = 19
 OP_RESET_ENCLAVE = 20
 OP_GET_EVENT_LOG = 21
 OP_SIMULATE_ROLLBACK = 22
+OP_CLAIM_DEVICE_CODE = 23
 
 
 def decode_base32_seed(b32_str: str) -> bytes:
@@ -211,13 +212,48 @@ class HumbledWebHandler(BaseHTTPRequestHandler):
     static_dir = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "web2", "build")
     client_name = "web2"
     coordinator_config = CoordinatorConfig()
+    transport_mode = "both"
+    transport_locked = False
+
+    def _transport_info(self) -> dict:
+        mode = self.__class__.transport_mode
+        usb_enabled = mode in ("both", "usb")
+        esp32_enabled = mode in ("both", "esp32")
+        caps = call_signer(self.signer_addr, OP_GET_CAPABILITIES)
+        caps_data = caps.get("data") if caps.get("ok") and isinstance(caps.get("data"), dict) else {}
+        hw_attached = bool(caps_data.get("hardware_key_protection", False))
+        routes = []
+        if usb_enabled:
+            routes.append("/usb")
+        if esp32_enabled:
+            routes.append("/esp32")
+        return {
+            "mode": mode,
+            "usb_enabled": usb_enabled,
+            "esp32_enabled": esp32_enabled,
+            "locked": self.__class__.transport_locked,
+            "hardware_serial_attached": hw_attached,
+            "available_routes": routes,
+        }
+
+    def _send_cors_headers(self):
+        self.send_header("Access-Control-Allow-Origin", "*")
+        self.send_header("Access-Control-Allow-Methods", "GET, POST, DELETE, OPTIONS")
+        self.send_header("Access-Control-Allow-Headers", "Content-Type, Authorization")
+        self.send_header("Access-Control-Allow-Private-Network", "true")
+
+    def do_OPTIONS(self):
+        self.send_response(204)
+        self._send_cors_headers()
+        self.send_header("Content-Length", "0")
+        self.end_headers()
 
     def _send_json(self, status_code: int, data: dict):
         body = json.dumps(data).encode("utf-8")
         self.send_response(status_code)
         self.send_header("Content-Type", "application/json; charset=utf-8")
         self.send_header("Content-Length", str(len(body)))
-        self.send_header("Access-Control-Allow-Origin", "*")
+        self._send_cors_headers()
         self.send_header("Cache-Control", "no-cache, no-store, must-revalidate")
         self.send_header("X-Humbled-Client", self.client_name)
         self.end_headers()
@@ -243,7 +279,7 @@ class HumbledWebHandler(BaseHTTPRequestHandler):
         self.send_header("Content-Length", str(len(content)))
         self.send_header("Cache-Control", cache_control)
         self.send_header("X-Humbled-Client", self.client_name)
-        self.send_header("Access-Control-Allow-Origin", "*")
+        self._send_cors_headers()
         self.end_headers()
         self.wfile.write(content)
 
@@ -298,6 +334,10 @@ class HumbledWebHandler(BaseHTTPRequestHandler):
                 self._send_json(400, res)
             return
 
+        elif path == "/api/transport":
+            self._send_json(200, {"ok": True, "data": self._transport_info()})
+            return
+
         elif path == "/api/info":
             ver = call_signer(self.signer_addr, OP_GET_VERSION)
             pk = call_signer(self.signer_addr, OP_GET_PUBLIC_KEY)
@@ -309,7 +349,8 @@ class HumbledWebHandler(BaseHTTPRequestHandler):
                     "mode": self.coordinator_config.mode,
                     "provider": self.coordinator_config.provider,
                     "totp_augmented": self.coordinator_config.raw_seed is not None,
-                }
+                },
+                "transport": self._transport_info(),
             })
             return
 
@@ -498,6 +539,34 @@ class HumbledWebHandler(BaseHTTPRequestHandler):
             body = json.loads(body_bytes.decode("utf-8"))
         except json.JSONDecodeError:
             self._send_json(400, {"ok": False, "error": "Invalid JSON body"})
+            return
+
+        if path.startswith("/api/esp32/") and self.__class__.transport_mode == "usb":
+            self._send_json(403, {"ok": False, "error": "ESP32 bridge endpoints are disabled under USB-only transport policy"})
+            return
+
+        if path == "/api/transport":
+            if self.__class__.transport_locked:
+                self._send_json(403, {"ok": False, "error": "Transport policy is locked by CLI flags"})
+                return
+            requested = str(body.get("mode", "")).strip().lower()
+            if requested not in ("both", "usb", "esp32"):
+                self._send_json(400, {"ok": False, "error": "Invalid transport mode; expected 'both', 'usb', or 'esp32'"})
+                return
+            self.__class__.transport_mode = requested
+            self._send_json(200, {"ok": True, "data": self._transport_info()})
+            return
+
+        if path == "/api/device/claim" or path == "/api/oauth/device/claim":
+            code = str(body.get("code", "")).strip()
+            if not code:
+                self._send_json(400, {"ok": False, "error": "6-digit device code is required"})
+                return
+            res = call_signer(self.signer_addr, OP_CLAIM_DEVICE_CODE, {"code": code})
+            if res.get("ok"):
+                self._send_json(200, res)
+            else:
+                self._send_json(400, res)
             return
 
         if path == "/api/response" or path == "/api/admin/response":
@@ -706,13 +775,14 @@ class HumbledWebHandler(BaseHTTPRequestHandler):
         sys.stdout.flush()
 
 
-def run_server(port: int = 9999, signer_addr: str = "127.0.0.1:44555", client: str = "web2", static_dir: str = None, config_path: str = None, disable_totp: bool = False):
+def run_server(port: int = 9999, signer_addr: str = "127.0.0.1:44555", client: str = "web2", static_dir: str = None, config_path: str = None, disable_totp: bool = False, transport: str = "both", lock_transport: bool = False):
     base_dir = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
     if static_dir:
         resolved_static = os.path.abspath(static_dir)
     elif client == "web2":
         resolved_static = os.path.join(base_dir, "apps", "web2", "build")
     else:
+        print("[DEPRECATION WARNING] Legacy client 'web' is deprecated; use '--client web2' or 'humbled-agent --http-listen'.", file=sys.stderr)
         resolved_static = os.path.join(base_dir, "apps", "web", "static")
 
     if not os.path.exists(resolved_static):
@@ -721,6 +791,8 @@ def run_server(port: int = 9999, signer_addr: str = "127.0.0.1:44555", client: s
     HumbledWebHandler.signer_addr = signer_addr
     HumbledWebHandler.static_dir = resolved_static
     HumbledWebHandler.client_name = client
+    HumbledWebHandler.transport_mode = transport
+    HumbledWebHandler.transport_locked = lock_transport
 
     if disable_totp:
         HumbledWebHandler.coordinator_config = CoordinatorConfig(mode="visual-only")
@@ -758,6 +830,8 @@ if __name__ == "__main__":
     parser.add_argument("--static-dir", type=str, default=None, help="Explicit static directory to serve (overrides --client)")
     parser.add_argument("--config", "-C", type=str, default=None, help="Path to humbled config file (e.g. ~/.humbled/config.toml)")
     parser.add_argument("--no-totp", action="store_true", help="Disable TOTP augmentation (visual-only)")
+    parser.add_argument("--transport", type=str, choices=["both", "usb", "esp32"], default=os.environ.get("HUMBLED_TRANSPORT", "both"), help="Hardware communication channels: both (default), usb (USB direct only), or esp32")
+    parser.add_argument("--lock-transport", action="store_true", help="Prevent runtime transport switching via REST API")
     args = parser.parse_args()
     run_server(
         port=args.port,
@@ -766,4 +840,6 @@ if __name__ == "__main__":
         static_dir=args.static_dir,
         config_path=args.config,
         disable_totp=args.no_totp,
+        transport=args.transport,
+        lock_transport=args.lock_transport,
     )

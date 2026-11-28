@@ -1,0 +1,968 @@
+//! Embedded HTTP/1.1 REST & Static `web2` Coordinator Bridge
+//!
+//! Replaces the legacy Python `apps/web/server.py` bridge when running `humbled-agent`
+//! with `--http-listen <ADDR>`, relaying REST requests over HMBL v1 TCP to `humbled-signer`
+//! and serving `apps/web2/build` static files with FR-08 strict 404 enforcement.
+
+use std::collections::HashMap;
+use std::fs;
+use std::io::{self, BufRead, BufReader, Read, Write};
+use std::net::{TcpListener, TcpStream};
+use std::path::{Component, Path, PathBuf};
+use std::sync::{Arc, Mutex};
+use std::thread;
+use std::time::{SystemTime, UNIX_EPOCH};
+
+use humbled_protocol::config::DevelopmentConfig;
+use humbled_protocol::totp::{generate_totp, DEFAULT_TOTP_DIGITS, DEFAULT_TOTP_STEP_SECS};
+use humbled_protocol::{
+    AdminLogoutPayload, BeginAdminSessionPayload, CancelRequestPayload, ClaimDeviceCodePayload,
+    DeleteKeyPayload, GenerateKeyPayload, GetChallengePayload, GetEventLogPayload, ListKeysPayload,
+    Opcode, ResetEnclavePayload, SessionStatusPayload, SetActiveKeyPayload,
+    SimulateRollbackPayload, SubmitResponsePayload, TriggerTamperPayload,
+    ValidateAdminSessionPayload,
+};
+use humbled_xous_bridge::HumbledClient;
+use serde_json::{json, Value};
+
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum TransportMode {
+    Both,
+    UsbOnly,
+    Esp32Only,
+}
+
+impl TransportMode {
+    pub fn parse(raw: &str) -> Option<Self> {
+        match raw.trim().to_ascii_lowercase().as_str() {
+            "both" | "hybrid" | "all" => Some(Self::Both),
+            "usb" | "usb-only" | "serial" => Some(Self::UsbOnly),
+            "esp32" | "esp32-only" => Some(Self::Esp32Only),
+            _ => None,
+        }
+    }
+
+    pub fn as_str(&self) -> &'static str {
+        match self {
+            Self::Both => "both",
+            Self::UsbOnly => "usb",
+            Self::Esp32Only => "esp32",
+        }
+    }
+
+    pub fn usb_enabled(&self) -> bool {
+        matches!(self, Self::Both | Self::UsbOnly)
+    }
+
+    pub fn esp32_enabled(&self) -> bool {
+        matches!(self, Self::Both | Self::Esp32Only)
+    }
+}
+
+#[derive(Clone)]
+pub struct HttpBridgeConfig {
+    pub listen_addr: String,
+    pub signer_addr: String,
+    pub pipe_or_socket: String,
+    pub web_dir: PathBuf,
+    pub totp_config: Option<DevelopmentConfig>,
+    pub transport_mode: TransportMode,
+    pub transport_locked: bool,
+}
+
+struct ParsedRequest {
+    method: String,
+    path: String,
+    query: HashMap<String, String>,
+    headers: HashMap<String, String>,
+    body: Vec<u8>,
+}
+
+pub fn start_http_bridge(config: HttpBridgeConfig) -> io::Result<()> {
+    let listener = TcpListener::bind(&config.listen_addr)?;
+    println!(
+        "[INFO] Built-in web2 HTTP bridge active on http://{}/ (static: {}, transport: {})",
+        config.listen_addr,
+        config.web_dir.display(),
+        config.transport_mode.as_str()
+    );
+    let initial_mode = config.transport_mode;
+    let shared = Arc::new(config);
+    let totp_lock = Arc::new(Mutex::new(()));
+    let transport_state = Arc::new(Mutex::new(initial_mode));
+
+    thread::spawn(move || {
+        for stream in listener.incoming() {
+            match stream {
+                Ok(stream) => {
+                    let cfg = Arc::clone(&shared);
+                    let lock = Arc::clone(&totp_lock);
+                    let t_state = Arc::clone(&transport_state);
+                    thread::spawn(move || {
+                        let _ = handle_http_connection(stream, &cfg, &lock, &t_state);
+                    });
+                }
+                Err(e) => eprintln!("[WARN] HTTP accept error: {e}"),
+            }
+        }
+    });
+
+    Ok(())
+}
+
+fn handle_http_connection(
+    mut stream: TcpStream,
+    cfg: &HttpBridgeConfig,
+    totp_lock: &Mutex<()>,
+    transport_state: &Mutex<TransportMode>,
+) -> io::Result<()> {
+    let req = match read_http_request(&mut stream) {
+        Ok(Some(r)) => r,
+        Ok(None) => return Ok(()),
+        Err(_) => {
+            return write_json(
+                &mut stream,
+                400,
+                &json!({ "ok": false, "error": "Malformed HTTP request" }),
+            );
+        }
+    };
+
+    if req.method.eq_ignore_ascii_case("OPTIONS") {
+        return write_cors_preflight(&mut stream);
+    }
+
+    if req.path.starts_with("/api/") {
+        return handle_api_request(&mut stream, &req, cfg, totp_lock, transport_state);
+    }
+
+    if req.method.eq_ignore_ascii_case("GET") || req.method.eq_ignore_ascii_case("HEAD") {
+        return serve_static_asset(&mut stream, &req.path, &cfg.web_dir);
+    }
+
+    write_error_text(&mut stream, 404, "Endpoint not found")
+}
+
+fn read_http_request(stream: &mut TcpStream) -> io::Result<Option<ParsedRequest>> {
+    let mut reader = BufReader::new(stream.try_clone()?);
+    let mut request_line = String::new();
+    let n = reader.read_line(&mut request_line)?;
+    if n == 0 {
+        return Ok(None);
+    }
+
+    let mut parts = request_line.split_whitespace();
+    let method = parts.next().unwrap_or("").to_uppercase();
+    let raw_target = parts.next().unwrap_or("/");
+    if method.is_empty() {
+        return Err(io::Error::new(io::ErrorKind::InvalidData, "empty method"));
+    }
+
+    let mut headers = HashMap::new();
+    loop {
+        let mut line = String::new();
+        let read_bytes = reader.read_line(&mut line)?;
+        if read_bytes == 0 || line == "\r\n" || line == "\n" {
+            break;
+        }
+        if let Some((k, v)) = line.split_once(':') {
+            headers.insert(k.trim().to_ascii_lowercase(), v.trim().to_string());
+        }
+    }
+
+    let content_len = headers
+        .get("content-length")
+        .and_then(|v| v.parse::<usize>().ok())
+        .unwrap_or(0)
+        .min(256 * 1024);
+
+    let mut body = vec![0u8; content_len];
+    if content_len > 0 {
+        reader.read_exact(&mut body)?;
+    }
+
+    let (path, query_str) = match raw_target.split_once('?') {
+        Some((p, q)) => (p.to_string(), q),
+        None => (raw_target.to_string(), ""),
+    };
+
+    let mut query = HashMap::new();
+    for pair in query_str.split('&') {
+        if pair.is_empty() {
+            continue;
+        }
+        if let Some((k, v)) = pair.split_once('=') {
+            query.insert(percent_decode(k), percent_decode(v));
+        } else {
+            query.insert(percent_decode(pair), String::new());
+        }
+    }
+
+    Ok(Some(ParsedRequest {
+        method,
+        path,
+        query,
+        headers,
+        body,
+    }))
+}
+
+fn percent_decode(input: &str) -> String {
+    let bytes = input.as_bytes();
+    let mut out = Vec::with_capacity(bytes.len());
+    let mut i = 0;
+    while i < bytes.len() {
+        match bytes[i] {
+            b'+' => {
+                out.push(b' ');
+                i += 1;
+            }
+            b'%' if i + 2 < bytes.len() => {
+                let hex_str = std::str::from_utf8(&bytes[i + 1..i + 3]).unwrap_or("");
+                if let Ok(val) = u8::from_str_radix(hex_str, 16) {
+                    out.push(val);
+                    i += 3;
+                } else {
+                    out.push(bytes[i]);
+                    i += 1;
+                }
+            }
+            b => {
+                out.push(b);
+                i += 1;
+            }
+        }
+    }
+    String::from_utf8_lossy(&out).to_string()
+}
+
+fn extract_token(req: &ParsedRequest, body_json: Option<&Value>) -> String {
+    if let Some(q) = req.query.get("token").filter(|s| !s.is_empty()) {
+        return q.clone();
+    }
+    if let Some(b) = body_json
+        .and_then(|v| v.get("token"))
+        .and_then(|v| v.as_str())
+        .filter(|s| !s.is_empty())
+    {
+        return b.to_string();
+    }
+    if let Some(auth) = req.headers.get("authorization") {
+        if let Some(bearer) = auth.strip_prefix("Bearer ") {
+            return bearer.trim().to_string();
+        }
+    }
+    String::new()
+}
+
+fn call_signer_json<T: serde::Serialize>(
+    signer_addr: &str,
+    op: Opcode,
+    payload: &T,
+) -> Result<Value, String> {
+    let mut client =
+        HumbledClient::connect(signer_addr).map_err(|e| format!("Signer offline: {e}"))?;
+    let bytes = serde_json::to_vec(payload).map_err(|e| e.to_string())?;
+    let resp = client.call(op, bytes).map_err(|e| e.to_string())?;
+    serde_json::from_slice(&resp.payload).map_err(|e| e.to_string())
+}
+
+fn call_signer_empty(signer_addr: &str, op: Opcode) -> Result<Value, String> {
+    let mut client =
+        HumbledClient::connect(signer_addr).map_err(|e| format!("Signer offline: {e}"))?;
+    let resp = client.call(op, Vec::new()).map_err(|e| e.to_string())?;
+    serde_json::from_slice(&resp.payload).map_err(|e| e.to_string())
+}
+
+fn send_rpc_result(
+    stream: &mut TcpStream,
+    res: Result<Value, String>,
+    err_status: u16,
+) -> io::Result<()> {
+    match res {
+        Ok(data) => write_json(stream, 200, &json!({ "ok": true, "data": data })),
+        Err(err) => write_json(stream, err_status, &json!({ "ok": false, "error": err })),
+    }
+}
+
+fn build_transport_json(cfg: &HttpBridgeConfig, mode: TransportMode) -> Value {
+    let caps = call_signer_empty(&cfg.signer_addr, Opcode::GetCapabilities).ok();
+    let hw_attached = caps
+        .as_ref()
+        .and_then(|v| v.get("hardware_key_protection"))
+        .and_then(|v| v.as_bool())
+        .unwrap_or(false);
+    let mut available_routes = Vec::new();
+    if mode.usb_enabled() {
+        available_routes.push("/usb");
+    }
+    if mode.esp32_enabled() {
+        available_routes.push("/esp32");
+    }
+    json!({
+        "mode": mode.as_str(),
+        "usb_enabled": mode.usb_enabled(),
+        "esp32_enabled": mode.esp32_enabled(),
+        "locked": cfg.transport_locked,
+        "hardware_serial_attached": hw_attached,
+        "available_routes": available_routes,
+    })
+}
+
+fn handle_api_request(
+    stream: &mut TcpStream,
+    req: &ParsedRequest,
+    cfg: &HttpBridgeConfig,
+    totp_lock: &Mutex<()>,
+    transport_state: &Mutex<TransportMode>,
+) -> io::Result<()> {
+    let active_mode = *transport_state.lock().unwrap_or_else(|e| e.into_inner());
+    if req.path.starts_with("/api/esp32/") && !active_mode.esp32_enabled() {
+        return write_json(
+            stream,
+            403,
+            &json!({
+                "ok": false,
+                "error": "ESP32 bridge communication is disabled under USB-only security policy"
+            }),
+        );
+    }
+
+    if req.method == "GET" {
+        return match req.path.as_str() {
+            "/api/transport" => write_json(
+                stream,
+                200,
+                &json!({
+                    "ok": true,
+                    "data": build_transport_json(cfg, active_mode),
+                }),
+            ),
+            "/api/info" => {
+                let ver = call_signer_empty(&cfg.signer_addr, Opcode::GetVersion);
+                let pk = call_signer_empty(&cfg.signer_addr, Opcode::GetPublicKey);
+                let totp_active = cfg.totp_config.is_some();
+                write_json(
+                    stream,
+                    200,
+                    &json!({
+                        "ok": true,
+                        "version": ver.ok(),
+                        "public_key": pk.ok(),
+                        "auth": {
+                            "mode": cfg.totp_config.as_ref().map(|c| c.mode.as_str()).unwrap_or("visual-only"),
+                            "provider": if totp_active { "plaintext-development" } else { "none" },
+                            "totp_augmented": totp_active,
+                        },
+                        "transport": build_transport_json(cfg, active_mode),
+                    }),
+                )
+            }
+            "/api/admin/info" => {
+                let totp_active = cfg.totp_config.is_some();
+                write_json(
+                    stream,
+                    200,
+                    &json!({
+                        "ok": true,
+                        "admin": {
+                            "mode": cfg.totp_config.as_ref().map(|c| c.mode.as_str()).unwrap_or("visual-only"),
+                            "provider": if totp_active { "plaintext-development" } else { "none" },
+                            "totp_configured": totp_active,
+                            "redacted_summary": cfg.totp_config.as_ref().map(|c| c.redacted_summary()).unwrap_or_else(|| "seed: [NOT CONFIGURED]".to_string()),
+                        }
+                    }),
+                )
+            }
+            "/api/challenge" | "/api/admin/challenge" => {
+                let session_id = req.query.get("session").cloned().unwrap_or_default();
+                let res = call_signer_json(
+                    &cfg.signer_addr,
+                    Opcode::GetChallenge,
+                    &GetChallengePayload { session_id },
+                );
+                send_rpc_result(stream, res, 400)
+            }
+            "/api/status" => {
+                let session_id = req.query.get("session").cloned().unwrap_or_default();
+                let res = call_signer_json(
+                    &cfg.signer_addr,
+                    Opcode::GetSessionStatus,
+                    &SessionStatusPayload { session_id },
+                );
+                send_rpc_result(stream, res, 400)
+            }
+            "/api/admin/status" => {
+                let token = extract_token(req, None);
+                let res = call_signer_json(
+                    &cfg.signer_addr,
+                    Opcode::ValidateAdminSession,
+                    &ValidateAdminSessionPayload { token },
+                );
+                send_rpc_result(stream, res, 400)
+            }
+            "/api/admin/keys" => {
+                let token = extract_token(req, None);
+                let payload = ListKeysPayload {
+                    token: if token.is_empty() { None } else { Some(token) },
+                };
+                let res = call_signer_json(&cfg.signer_addr, Opcode::ListKeys, &payload);
+                send_rpc_result(stream, res, 400)
+            }
+            "/api/telemetry" | "/api/admin/telemetry" => {
+                let res = call_signer_empty(&cfg.signer_addr, Opcode::GetDabaoTelemetry);
+                send_rpc_result(stream, res, 500)
+            }
+            "/api/events" | "/api/admin/events" => {
+                let correlation_id = req
+                    .query
+                    .get("correlation_id")
+                    .filter(|s| !s.is_empty())
+                    .cloned();
+                let limit = req
+                    .query
+                    .get("limit")
+                    .and_then(|v| v.parse::<usize>().ok())
+                    .or(Some(100));
+                let res = call_signer_json(
+                    &cfg.signer_addr,
+                    Opcode::GetEventLog,
+                    &GetEventLogPayload {
+                        correlation_id,
+                        limit,
+                    },
+                );
+                send_rpc_result(stream, res, 400)
+            }
+            "/api/setup/config" => {
+                let pk = call_signer_empty(&cfg.signer_addr, Opcode::GetPublicKey).ok();
+                let auth_line = pk
+                    .as_ref()
+                    .and_then(|v| v.get("authorized_keys_line"))
+                    .and_then(|v| v.as_str())
+                    .unwrap_or("")
+                    .to_string();
+                let snippet = format!(
+                    "Host humbled-target\n    HostName <your-server-ip-or-host>\n    User <ssh-user>\n    IdentityAgent {}\n    IdentityFile ~/.humbled/keys/demo.pub\n    IdentitiesOnly yes\n",
+                    cfg.pipe_or_socket
+                );
+                write_json(
+                    stream,
+                    200,
+                    &json!({
+                        "ok": true,
+                        "platform": std::env::consts::OS,
+                        "identity_agent": cfg.pipe_or_socket,
+                        "config_snippet": snippet,
+                        "authorized_keys_line": auth_line,
+                        "public_key": pk,
+                    }),
+                )
+            }
+            "/api/diagnostics" => {
+                let ver = call_signer_empty(&cfg.signer_addr, Opcode::GetVersion);
+                let telem = call_signer_empty(&cfg.signer_addr, Opcode::GetDabaoTelemetry);
+                let signer_online = ver.is_ok();
+                let telem_val = telem.unwrap_or_else(|_| json!({}));
+                let tamper_mesh = telem_val
+                    .get("tamper_mesh_status")
+                    .and_then(|v| v.as_str())
+                    .unwrap_or("UNKNOWN");
+                let is_tampered = tamper_mesh.contains("BREACHED");
+                let trng_status = telem_val
+                    .get("trng_health_status")
+                    .and_then(|v| v.as_str())
+                    .unwrap_or("UNKNOWN");
+                let trng_ok = trng_status.contains("HEALTHY") || trng_status.contains("NOMINAL");
+                let owc_val = telem_val
+                    .get("owc_monotonic_counter")
+                    .and_then(|v| v.as_u64())
+                    .unwrap_or(0);
+                let hw_active = telem_val
+                    .get("hardware_enclave_active")
+                    .and_then(|v| v.as_bool())
+                    .unwrap_or(false);
+
+                let diagnostics = json!([
+                    {
+                        "name": "Microkernel Bridge",
+                        "status": if signer_online { "PASS" } else { "FAIL" },
+                        "details": if signer_online {
+                            format!("Version {}", ver.as_ref().ok().and_then(|v| v.get("version")).and_then(|v| v.as_str()).unwrap_or("N/A"))
+                        } else {
+                            "Cannot reach signer on loopback TCP".to_string()
+                        }
+                    },
+                    {
+                        "name": "Hardware Enclave Silicon",
+                        "status": if hw_active { "PASS" } else { "FAIL" },
+                        "details": if hw_active { "Dabao secure enclave active" } else { "Enclave inactive or uninitialized" }
+                    },
+                    {
+                        "name": "Active Mesh Tamper Latch",
+                        "status": if is_tampered { "FAIL" } else { "PASS" },
+                        "details": format!("Mesh status: {tamper_mesh}")
+                    },
+                    {
+                        "name": "RRAM Monotonic Counter",
+                        "status": "PASS",
+                        "details": format!("Monotonic step: {owc_val} (OWC rollback protection active)")
+                    },
+                    {
+                        "name": "TRNG Entropy Health",
+                        "status": if trng_ok { "PASS" } else { "WARN" },
+                        "details": format!("Ring oscillator status: {trng_status}")
+                    },
+                    {
+                        "name": "Stock OpenSSH Agent Endpoint",
+                        "status": "PASS",
+                        "details": format!("{} ready", cfg.pipe_or_socket)
+                    }
+                ]);
+
+                write_json(
+                    stream,
+                    200,
+                    &json!({
+                        "ok": true,
+                        "all_healthy": signer_online && !is_tampered,
+                        "diagnostics": diagnostics,
+                        "telemetry": telem_val,
+                    }),
+                )
+            }
+            _ => write_json(
+                stream,
+                404,
+                &json!({ "ok": false, "error": "API endpoint not found" }),
+            ),
+        };
+    }
+
+    if req.method == "POST" {
+        let body: Value = if req.body.is_empty() {
+            json!({})
+        } else {
+            match serde_json::from_slice(&req.body) {
+                Ok(v) => v,
+                Err(_) => {
+                    return write_json(
+                        stream,
+                        400,
+                        &json!({ "ok": false, "error": "Invalid JSON body" }),
+                    );
+                }
+            }
+        };
+
+        return match req.path.as_str() {
+            "/api/transport" => {
+                if cfg.transport_locked {
+                    return write_json(
+                        stream,
+                        403,
+                        &json!({
+                            "ok": false,
+                            "error": "Transport policy is locked by daemon CLI flags"
+                        }),
+                    );
+                }
+                let requested = body.get("mode").and_then(|v| v.as_str()).unwrap_or("");
+                let Some(next_mode) = TransportMode::parse(requested) else {
+                    return write_json(
+                        stream,
+                        400,
+                        &json!({
+                            "ok": false,
+                            "error": "Invalid transport mode; expected 'both', 'usb', or 'esp32'"
+                        }),
+                    );
+                };
+                if let Ok(mut guard) = transport_state.lock() {
+                    *guard = next_mode;
+                }
+                write_json(
+                    stream,
+                    200,
+                    &json!({
+                        "ok": true,
+                        "data": build_transport_json(cfg, next_mode),
+                    }),
+                )
+            }
+            "/api/device/claim" | "/api/oauth/device/claim" => {
+                let code = body
+                    .get("code")
+                    .and_then(|v| v.as_str())
+                    .unwrap_or("")
+                    .trim()
+                    .to_string();
+                if code.is_empty() {
+                    return write_json(
+                        stream,
+                        400,
+                        &json!({ "ok": false, "error": "6-digit device code is required" }),
+                    );
+                }
+                let res = call_signer_json(
+                    &cfg.signer_addr,
+                    Opcode::ClaimDeviceCode,
+                    &ClaimDeviceCodePayload { code },
+                );
+                send_rpc_result(stream, res, 400)
+            }
+            "/api/response" | "/api/admin/response" => {
+                let session_id = body
+                    .get("session_id")
+                    .and_then(|v| v.as_str())
+                    .unwrap_or("")
+                    .to_string();
+                let round = body.get("round").and_then(|v| v.as_u64()).unwrap_or(1) as u32;
+                let response = body
+                    .get("response")
+                    .and_then(|v| v.as_str())
+                    .unwrap_or("")
+                    .to_string();
+
+                if session_id.is_empty() || response.is_empty() {
+                    return write_json(
+                        stream,
+                        400,
+                        &json!({ "ok": false, "error": "session_id and response required" }),
+                    );
+                }
+
+                let mut totp = body
+                    .get("totp")
+                    .and_then(|v| v.as_str())
+                    .map(|s| s.to_string());
+
+                if totp.is_none() {
+                    if let Some(ref dev_cfg) = cfg.totp_config {
+                        let _guard = totp_lock.lock().ok();
+                        let now = SystemTime::now()
+                            .duration_since(UNIX_EPOCH)
+                            .map(|d| d.as_secs())
+                            .unwrap_or(0);
+                        if let Ok(code) = generate_totp(
+                            &dev_cfg.totp_seed_raw,
+                            now,
+                            DEFAULT_TOTP_DIGITS,
+                            DEFAULT_TOTP_STEP_SECS,
+                        ) {
+                            totp = Some(code);
+                        }
+                    }
+                }
+
+                let payload = SubmitResponsePayload {
+                    session_id,
+                    round,
+                    response,
+                    totp,
+                };
+                let res = call_signer_json(&cfg.signer_addr, Opcode::SubmitResponse, &payload);
+                send_rpc_result(stream, res, 400)
+            }
+            "/api/cancel" => {
+                let session_id = body
+                    .get("session_id")
+                    .and_then(|v| v.as_str())
+                    .unwrap_or("")
+                    .to_string();
+                if session_id.is_empty() {
+                    return write_json(
+                        stream,
+                        400,
+                        &json!({ "ok": false, "error": "session_id required" }),
+                    );
+                }
+                let res = call_signer_json(
+                    &cfg.signer_addr,
+                    Opcode::CancelRequest,
+                    &CancelRequestPayload { session_id },
+                );
+                send_rpc_result(stream, res, 400)
+            }
+            "/api/admin/login" => {
+                let timeout_secs = body
+                    .get("timeout_secs")
+                    .and_then(|v| v.as_u64())
+                    .unwrap_or(900);
+                let res = call_signer_json(
+                    &cfg.signer_addr,
+                    Opcode::BeginAdminSession,
+                    &BeginAdminSessionPayload { timeout_secs },
+                );
+                send_rpc_result(stream, res, 400)
+            }
+            "/api/admin/logout" => {
+                let token = extract_token(req, Some(&body));
+                let res = call_signer_json(
+                    &cfg.signer_addr,
+                    Opcode::AdminLogout,
+                    &AdminLogoutPayload { token },
+                );
+                send_rpc_result(stream, res, 400)
+            }
+            "/api/admin/keys/generate" => {
+                let token = extract_token(req, Some(&body));
+                let comment = body
+                    .get("comment")
+                    .and_then(|v| v.as_str())
+                    .map(|s| s.trim())
+                    .filter(|s| !s.is_empty())
+                    .unwrap_or("humbled-key@chip")
+                    .to_string();
+                let res = call_signer_json(
+                    &cfg.signer_addr,
+                    Opcode::GenerateKey,
+                    &GenerateKeyPayload {
+                        comment,
+                        token: if token.is_empty() { None } else { Some(token) },
+                    },
+                );
+                send_rpc_result(stream, res, 400)
+            }
+            "/api/admin/keys/active" => {
+                let token = extract_token(req, Some(&body));
+                let fingerprint = body
+                    .get("fingerprint")
+                    .and_then(|v| v.as_str())
+                    .unwrap_or("")
+                    .trim()
+                    .to_string();
+                if fingerprint.is_empty() {
+                    return write_json(
+                        stream,
+                        400,
+                        &json!({ "ok": false, "error": "fingerprint is required" }),
+                    );
+                }
+                let res = call_signer_json(
+                    &cfg.signer_addr,
+                    Opcode::SetActiveKey,
+                    &SetActiveKeyPayload {
+                        fingerprint,
+                        token: if token.is_empty() { None } else { Some(token) },
+                    },
+                );
+                send_rpc_result(stream, res, 400)
+            }
+            "/api/admin/keys/delete" => {
+                let token = extract_token(req, Some(&body));
+                let fingerprint = body
+                    .get("fingerprint")
+                    .and_then(|v| v.as_str())
+                    .unwrap_or("")
+                    .trim()
+                    .to_string();
+                if fingerprint.is_empty() {
+                    return write_json(
+                        stream,
+                        400,
+                        &json!({ "ok": false, "error": "fingerprint is required" }),
+                    );
+                }
+                let res = call_signer_json(
+                    &cfg.signer_addr,
+                    Opcode::DeleteKey,
+                    &DeleteKeyPayload {
+                        fingerprint,
+                        token: if token.is_empty() { None } else { Some(token) },
+                    },
+                );
+                send_rpc_result(stream, res, 400)
+            }
+            "/api/admin/tamper" => {
+                let token = extract_token(req, Some(&body));
+                let reason = body
+                    .get("reason")
+                    .and_then(|v| v.as_str())
+                    .unwrap_or("Simulated active mesh breach & voltage glitch")
+                    .to_string();
+                let res = call_signer_json(
+                    &cfg.signer_addr,
+                    Opcode::TriggerTamper,
+                    &TriggerTamperPayload {
+                        reason,
+                        token: if token.is_empty() { None } else { Some(token) },
+                    },
+                );
+                send_rpc_result(stream, res, 400)
+            }
+            "/api/admin/reset" => {
+                let token = extract_token(req, Some(&body));
+                let res = call_signer_json(
+                    &cfg.signer_addr,
+                    Opcode::ResetEnclave,
+                    &ResetEnclavePayload {
+                        token: if token.is_empty() { None } else { Some(token) },
+                    },
+                );
+                send_rpc_result(stream, res, 400)
+            }
+            "/api/admin/rollback" => {
+                let token = extract_token(req, Some(&body));
+                let target_counter = body
+                    .get("target_counter")
+                    .and_then(|v| v.as_u64())
+                    .unwrap_or(0);
+                let res = call_signer_json(
+                    &cfg.signer_addr,
+                    Opcode::SimulateRollback,
+                    &SimulateRollbackPayload {
+                        target_counter,
+                        token: if token.is_empty() { None } else { Some(token) },
+                    },
+                );
+                send_rpc_result(stream, res, 400)
+            }
+            _ => write_json(
+                stream,
+                404,
+                &json!({ "ok": false, "error": "API endpoint not found" }),
+            ),
+        };
+    }
+
+    if req.method == "DELETE" && req.path == "/api/admin/keys" {
+        let token = extract_token(req, None);
+        let fingerprint = req
+            .query
+            .get("fingerprint")
+            .map(|s| s.trim().to_string())
+            .unwrap_or_default();
+        if fingerprint.is_empty() {
+            return write_json(
+                stream,
+                400,
+                &json!({ "ok": false, "error": "fingerprint query param required" }),
+            );
+        }
+        let res = call_signer_json(
+            &cfg.signer_addr,
+            Opcode::DeleteKey,
+            &DeleteKeyPayload {
+                fingerprint,
+                token: if token.is_empty() { None } else { Some(token) },
+            },
+        );
+        return send_rpc_result(stream, res, 400);
+    }
+
+    write_json(
+        stream,
+        404,
+        &json!({ "ok": false, "error": "API endpoint not found" }),
+    )
+}
+
+fn serve_static_asset(stream: &mut TcpStream, req_path: &str, web_dir: &Path) -> io::Result<()> {
+    let trimmed = req_path.trim_start_matches('/');
+    let mut target = web_dir.to_path_buf();
+    if trimmed.is_empty() || trimmed == "index.html" {
+        target.push("index.html");
+    } else {
+        for comp in Path::new(trimmed).components() {
+            match comp {
+                Component::Normal(p) => target.push(p),
+                _ => return write_error_text(stream, 403, "Access denied"),
+            }
+        }
+    }
+
+    if target.is_file() {
+        let cache = if req_path.contains("/_app/immutable/") {
+            "public, max-age=31536000, immutable"
+        } else {
+            "no-cache"
+        };
+        return write_file_response(stream, &target, cache);
+    }
+
+    // Strict FR-08: missing JS/CSS/font/asset requests must return 404, never fallback to HTML
+    let is_asset = req_path.starts_with("/_app/")
+        || [
+            ".js", ".css", ".map", ".json", ".svg", ".png", ".ico", ".woff", ".woff2",
+        ]
+        .iter()
+        .any(|ext| req_path.ends_with(ext));
+
+    if is_asset {
+        return write_error_text(stream, 404, "Asset not found");
+    }
+
+    let index = web_dir.join("index.html");
+    if index.is_file() {
+        return write_file_response(stream, &index, "no-cache");
+    }
+
+    write_error_text(stream, 404, "Static web2 build not found")
+}
+
+fn content_type_for(path: &Path) -> &'static str {
+    match path.extension().and_then(|e| e.to_str()).unwrap_or("") {
+        "html" => "text/html; charset=utf-8",
+        "js" | "mjs" => "application/javascript; charset=utf-8",
+        "css" => "text/css; charset=utf-8",
+        "json" => "application/json; charset=utf-8",
+        "svg" => "image/svg+xml",
+        "png" => "image/png",
+        "ico" => "image/x-icon",
+        "woff" => "font/woff",
+        "woff2" => "font/woff2",
+        _ => "application/octet-stream",
+    }
+}
+
+fn write_file_response(stream: &mut TcpStream, path: &Path, cache_control: &str) -> io::Result<()> {
+    let bytes = fs::read(path)?;
+    let ctype = content_type_for(path);
+    let header = format!(
+        "HTTP/1.1 200 OK\r\nContent-Type: {ctype}\r\nContent-Length: {}\r\nCache-Control: {cache_control}\r\nX-Humbled-Client: web2\r\nAccess-Control-Allow-Origin: *\r\nAccess-Control-Allow-Methods: GET, POST, DELETE, OPTIONS\r\nAccess-Control-Allow-Headers: Content-Type, Authorization\r\nAccess-Control-Allow-Private-Network: true\r\nConnection: close\r\n\r\n",
+        bytes.len()
+    );
+    stream.write_all(header.as_bytes())?;
+    stream.write_all(&bytes)?;
+    stream.flush()
+}
+
+fn write_json(stream: &mut TcpStream, status: u16, value: &Value) -> io::Result<()> {
+    let body = serde_json::to_vec(value).unwrap_or_else(|_| b"{}".to_vec());
+    let reason = match status {
+        200 => "OK",
+        400 => "Bad Request",
+        404 => "Not Found",
+        500 => "Internal Server Error",
+        _ => "Error",
+    };
+    let header = format!(
+        "HTTP/1.1 {status} {reason}\r\nContent-Type: application/json; charset=utf-8\r\nContent-Length: {}\r\nCache-Control: no-cache, no-store, must-revalidate\r\nX-Humbled-Client: web2\r\nAccess-Control-Allow-Origin: *\r\nAccess-Control-Allow-Methods: GET, POST, DELETE, OPTIONS\r\nAccess-Control-Allow-Headers: Content-Type, Authorization\r\nAccess-Control-Allow-Private-Network: true\r\nConnection: close\r\n\r\n",
+        body.len()
+    );
+    stream.write_all(header.as_bytes())?;
+    stream.write_all(&body)?;
+    stream.flush()
+}
+
+fn write_cors_preflight(stream: &mut TcpStream) -> io::Result<()> {
+    let header = "HTTP/1.1 204 No Content\r\nAccess-Control-Allow-Origin: *\r\nAccess-Control-Allow-Methods: GET, POST, DELETE, OPTIONS\r\nAccess-Control-Allow-Headers: Content-Type, Authorization\r\nAccess-Control-Allow-Private-Network: true\r\nContent-Length: 0\r\nConnection: close\r\n\r\n";
+    stream.write_all(header.as_bytes())?;
+    stream.flush()
+}
+
+fn write_error_text(stream: &mut TcpStream, status: u16, msg: &str) -> io::Result<()> {
+    let reason = match status {
+        403 => "Forbidden",
+        404 => "Not Found",
+        _ => "Error",
+    };
+    let header = format!(
+        "HTTP/1.1 {status} {reason}\r\nContent-Type: text/plain; charset=utf-8\r\nContent-Length: {}\r\nConnection: close\r\n\r\n",
+        msg.len()
+    );
+    stream.write_all(header.as_bytes())?;
+    stream.write_all(msg.as_bytes())?;
+    stream.flush()
+}

@@ -4,7 +4,6 @@ import type {
 	ColorBuckets,
 	Direction,
 	SignerInfo,
-	KeyEntry,
 	ListKeysResponse,
 	GenerateKeyResponse,
 	SetActiveKeyResponse,
@@ -14,17 +13,50 @@ import type {
 	ResetEnclaveResponse,
 	SimulateRollbackResponse,
 	SetupConfigResponse,
-	DiagnosticsResponse
+	DiagnosticsResponse,
+	TransportConfigInfo,
+	TransportMode
 } from '../types/protocol.js';
+import { relayStore } from './relay.svelte.js';
 
-const DEFAULT_API_BASE = '';
+function resolveBase(apiBase?: string): string {
+	return apiBase !== undefined ? apiBase : relayStore.apiBase;
+}
+
+export async function claimDeviceCode(
+	code: string,
+	apiBase?: string
+): Promise<ApiResponse<ChallengeData>> {
+	const base = resolveBase(apiBase);
+	try {
+		const res = await fetch(`${base}/api/device/claim`, {
+			method: 'POST',
+			headers: { 'Content-Type': 'application/json', Accept: 'application/json' },
+			body: JSON.stringify({ code })
+		});
+		const contentType = res.headers.get('content-type') || '';
+		if (!contentType.includes('application/json')) {
+			return {
+				ok: false,
+				error: `Hardware relay unavailable (HTTP ${res.status})`
+			};
+		}
+		return (await res.json()) as ApiResponse<ChallengeData>;
+	} catch (err) {
+		return {
+			ok: false,
+			error: err instanceof Error ? err.message : 'Unable to reach hardware relay'
+		};
+	}
+}
 
 export async function fetchChallenge(
 	sessionId: string,
-	apiBase = DEFAULT_API_BASE
+	apiBase?: string
 ): Promise<ApiResponse<ChallengeData>> {
+	const base = resolveBase(apiBase);
 	try {
-		const res = await fetch(`${apiBase}/api/challenge?session=${encodeURIComponent(sessionId)}`, {
+		const res = await fetch(`${base}/api/challenge?session=${encodeURIComponent(sessionId)}`, {
 			headers: { Accept: 'application/json' }
 		});
 		const contentType = res.headers.get('content-type') || '';
@@ -33,16 +65,15 @@ export async function fetchChallenge(
 				ok: false,
 				error:
 					res.status === 404
-						? `Session "${sessionId}" was not found or signer relay is offline (HTTP 404)`
-						: `Signer relay returned HTTP ${res.status}`
+						? `Session "${sessionId}" was not found or hardware relay is offline (HTTP 404)`
+						: `Hardware relay returned HTTP ${res.status}`
 			};
 		}
-		const json = (await res.json()) as ApiResponse<ChallengeData>;
-		return json;
+		return (await res.json()) as ApiResponse<ChallengeData>;
 	} catch (err) {
 		return {
 			ok: false,
-			error: err instanceof Error ? err.message : 'Network error connecting to signer API'
+			error: err instanceof Error ? err.message : 'Network error connecting to hardware relay'
 		};
 	}
 }
@@ -51,10 +82,11 @@ export async function submitDirectionResponse(
 	sessionId: string,
 	round: number,
 	response: Direction,
-	apiBase = DEFAULT_API_BASE
+	apiBase?: string
 ): Promise<ApiResponse<{ status: string }>> {
+	const base = resolveBase(apiBase);
 	try {
-		const res = await fetch(`${apiBase}/api/response`, {
+		const res = await fetch(`${base}/api/response`, {
 			method: 'POST',
 			headers: { 'Content-Type': 'application/json' },
 			body: JSON.stringify({
@@ -67,11 +99,10 @@ export async function submitDirectionResponse(
 		if (!contentType.includes('application/json')) {
 			return {
 				ok: false,
-				error: `Signer relay returned unexpected response (HTTP ${res.status})`
+				error: `Hardware relay returned unexpected response (HTTP ${res.status})`
 			};
 		}
-		const json = (await res.json()) as ApiResponse<{ status: string }>;
-		return json;
+		return (await res.json()) as ApiResponse<{ status: string }>;
 	} catch (err) {
 		return {
 			ok: false,
@@ -82,20 +113,20 @@ export async function submitDirectionResponse(
 
 export async function cancelSigningRequest(
 	sessionId: string,
-	apiBase = DEFAULT_API_BASE
+	apiBase?: string
 ): Promise<ApiResponse<void>> {
+	const base = resolveBase(apiBase);
 	try {
-		const res = await fetch(`${apiBase}/api/cancel`, {
+		const res = await fetch(`${base}/api/cancel`, {
 			method: 'POST',
 			headers: { 'Content-Type': 'application/json' },
 			body: JSON.stringify({ session_id: sessionId })
 		});
 		const contentType = res.headers.get('content-type') || '';
 		if (!contentType.includes('application/json')) {
-			return { ok: false, error: `Signer relay returned HTTP ${res.status}` };
+			return { ok: false, error: `Hardware relay returned HTTP ${res.status}` };
 		}
-		const json = (await res.json()) as ApiResponse<void>;
-		return json;
+		return (await res.json()) as ApiResponse<void>;
 	} catch (err) {
 		return {
 			ok: false,
@@ -104,23 +135,24 @@ export async function cancelSigningRequest(
 	}
 }
 
-export async function fetchSignerInfo(apiBase = DEFAULT_API_BASE): Promise<ApiResponse<SignerInfo>> {
+export async function fetchSignerInfo(apiBase?: string): Promise<ApiResponse<SignerInfo>> {
+	const base = resolveBase(apiBase);
 	try {
-		const res = await fetch(`${apiBase}/api/info`, {
+		const res = await fetch(`${base}/api/info`, {
 			headers: { Accept: 'application/json' }
 		});
 		const contentType = res.headers.get('content-type') || '';
 		if (!contentType.includes('application/json')) {
-			return { ok: false, error: 'Signer relay offline' };
+			return { ok: false, error: 'Hardware relay offline' };
 		}
 		const json = (await res.json()) as ApiResponse<SignerInfo>;
-		// Handle either nested or root level fields from server.py:
 		if (json.ok && !json.data && (json.version || json.public_key)) {
 			return {
 				ok: true,
 				data: {
 					version: json.version,
-					public_key: json.public_key
+					public_key: json.public_key,
+					auth: json.auth
 				}
 			};
 		}
@@ -128,25 +160,25 @@ export async function fetchSignerInfo(apiBase = DEFAULT_API_BASE): Promise<ApiRe
 	} catch (err) {
 		return {
 			ok: false,
-			error: err instanceof Error ? err.message : 'Failed to query microkernel info'
+			error: err instanceof Error ? err.message : 'Failed to query enclave info'
 		};
 	}
 }
 
 export async function fetchSessionStatus(
 	sessionId: string,
-	apiBase = DEFAULT_API_BASE
+	apiBase?: string
 ): Promise<ApiResponse<{ status?: string; state?: string }>> {
+	const base = resolveBase(apiBase);
 	try {
-		const res = await fetch(`${apiBase}/api/status?session=${encodeURIComponent(sessionId)}`, {
+		const res = await fetch(`${base}/api/status?session=${encodeURIComponent(sessionId)}`, {
 			headers: { Accept: 'application/json' }
 		});
 		const contentType = res.headers.get('content-type') || '';
 		if (!contentType.includes('application/json')) {
-			return { ok: false, error: 'Signer relay offline' };
+			return { ok: false, error: 'Hardware relay offline' };
 		}
-		const json = (await res.json()) as ApiResponse<{ status?: string; state?: string }>;
-		return json;
+		return (await res.json()) as ApiResponse<{ status?: string; state?: string }>;
 	} catch (err) {
 		return {
 			ok: false,
@@ -156,7 +188,7 @@ export async function fetchSessionStatus(
 }
 
 /**
- * Generates synthetic mock challenge data for developer sandbox and offline test workflows
+ * Generates synthetic mock challenge data for playground/sandbox and evaluation preview workflows
  */
 export function generateMockChallenge(options?: {
 	sessionId?: string;
@@ -168,7 +200,6 @@ export function generateMockChallenge(options?: {
 	const timeoutSecs = options?.timeoutSecs ?? 60;
 	const secretChar = options?.secretChar || 'K';
 
-	// Select matching 64-character domain palette based on target character script
 	let domain = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789#$';
 	const cp = secretChar.codePointAt(0) ?? 0;
 
@@ -177,19 +208,24 @@ export function generateMockChallenge(options?: {
 	} else if (
 		(cp >= 0x1f300 && cp <= 0x1faff) ||
 		(cp >= 0x2600 && cp <= 0x27bf) ||
-		'🚀💎🔥⭐🎯🎨🎉🤖👀✨❤👍🙏😍😎🏆👑⚡🌟🌈🐱🐶🦊🐼🦁🐯🐸🍎🍕☕🎲🎸🎮🕹🔑🔒💡📡🛸🚁🚗🚴⛵⚓⏰⏳📦🎁🔔📣💬💭⚙🔧🛡🗡🔮🧿🪐☀🌙🌊🌲🌸'.includes(secretChar)
+		'🚀💎🔥⭐🎯🎨🎉🤖👀✨❤👍🙏😍😎🏆👑⚡🌟🌈🐱🐶🦊🐼🦁🐯🐸🍎🍕☕🎲🎸🎮🕹🔑🔒💡📡🛸🚁🚗🚴⛵⚓⏰⏳📦🎁🔔📣💬💭⚙🔧🛡🗡🔮🧿🪐☀🌙🌊🌲🌸'.includes(
+			secretChar
+		)
 	) {
-		domain = '🚀💎🔥⭐🎯🎨🎉🤖👀✨❤👍🙏😍😎🏆👑⚡🌟🌈🐱🐶🦊🐼🦁🐯🐸🍎🍕☕🎲🎸🎮🕹🔑🔒💡📡🛸🚁🚗🚴⛵⚓⏰⏳📦🎁🔔📣💬💭⚙🔧🛡🗡🔮🧿🪐☀🌙🌊🌲🌸';
+		domain =
+			'🚀💎🔥⭐🎯🎨🎉🤖👀✨❤👍🙏😍😎🏆👑⚡🌟🌈🐱🐶🦊🐼🦁🐯🐸🍎🍕☕🎲🎸🎮🕹🔑🔒💡📡🛸🚁🚗🚴⛵⚓⏰⏳📦🎁🔔📣💬💭⚙🔧🛡🗡🔮🧿🪐☀🌙🌊🌲🌸';
 	} else if (cp >= 0x0400 && cp <= 0x04ff) {
 		domain = 'АБВГДЕЖЗИЙКЛМНОПРСТУФХЦЧШЩЪЫЬЭЮЯабвгдежзийклмнопрстуфхцчшщъыьэюя';
-	} else if ((cp >= 0x00c0 && cp <= 0x024f) || 'ÀÁÂÃÄÅÆÇÈÉÊËÌÍÎÏÐÑÒÓÔÕÖØÙÚÛÜÝÞßàáâãäåæçèéêëìíîïðñòóôõöøùúûüýþÿŒœ'.includes(secretChar)) {
+	} else if (
+		(cp >= 0x00c0 && cp <= 0x024f) ||
+		'ÀÁÂÃÄÅÆÇÈÉÊËÌÍÎÏÐÑÒÓÔÕÖØÙÚÛÜÝÞßàáâãäåæçèéêëìíîïðñòóôõöøùúûüýþÿŒœ'.includes(secretChar)
+	) {
 		domain = 'ÀÁÂÃÄÅÆÇÈÉÊËÌÍÎÏÐÑÒÓÔÕÖØÙÚÛÜÝÞßàáâãäåæçèéêëìíîïðñòóôõöøùúûüýþÿŒœ';
 	} else if (cp >= 0x0370 && cp <= 0x03ff) {
 		domain = 'ΑΒΓΔΕΖΗΘΙΚΛΜΝΞΟΠΡΣΤΥΦΧΨΩαβγδεζηθικλμνξοπρστυφχψωΆΈΉΊΌΎΏάέήίόύώΪΫ';
 	}
 
 	const charList = Array.from(domain);
-	// Fisher-Yates shuffle
 	for (let i = charList.length - 1; i > 0; i--) {
 		const j = Math.floor(Math.random() * (i + 1));
 		[charList[i], charList[j]] = [charList[j], charList[i]];
@@ -200,28 +236,22 @@ export function generateMockChallenge(options?: {
 		options?.secretDirection || directions[Math.floor(Math.random() * directions.length)];
 
 	const dirToColor: Record<Direction, keyof ColorBuckets> = {
-		U: 'red',
+		U: 'yellow',
 		D: 'green',
-		L: 'blue',
-		R: 'yellow',
-		S: 'red'
+		R: 'blue',
+		L: 'red',
+		S: 'yellow'
 	};
 
 	const secretBucketName = dirToColor[chosenDirection];
 
-	const redChars = charList.slice(0, 16);
-	const greenChars = charList.slice(16, 32);
-	const blueChars = charList.slice(32, 48);
-	const yellowChars = charList.slice(48, 64);
-
 	const buckets: ColorBuckets = {
-		red: redChars,
-		green: greenChars,
-		blue: blueChars,
-		yellow: yellowChars
+		red: charList.slice(0, 16),
+		green: charList.slice(16, 32),
+		blue: charList.slice(32, 48),
+		yellow: charList.slice(48, 64)
 	};
 
-	// Ensure secretChar is guaranteed present in the chosen secret bucket
 	if (!buckets[secretBucketName].includes(secretChar)) {
 		buckets[secretBucketName][0] = secretChar;
 	}
@@ -240,7 +270,7 @@ export function generateMockChallenge(options?: {
 		expires_in_secs: timeoutSecs,
 		timeout_remaining_secs: timeoutSecs,
 		payload_digest: payloadDigest,
-		key_fingerprint: 'SHA256:d8N7xM9qP4zKv8Lm2Ts1W6yR0cBn5E3uHj9F4pA7o=',
+		key_fingerprint: 'SHA256:bT5+L9uKbDUZSYOoTt3wubfeQz4eGfqPY9xFnClUu5U',
 		created_at: new Date().toISOString(),
 		expected_direction: chosenDirection
 	};
@@ -252,12 +282,86 @@ export function generateMockChallenge(options?: {
 	};
 }
 
+const EVAL_ACTIVE_KEY = 'humbled_eval_active_code';
+const EVAL_BURNED_KEY = 'humbled_eval_burned_codes';
+
+export function issueStandaloneEvalCode(): string {
+	const code = String(Math.floor(100000 + Math.random() * 900000));
+	if (typeof window !== 'undefined') {
+		window.sessionStorage.setItem(
+			EVAL_ACTIVE_KEY,
+			JSON.stringify({ code, issuedAt: Date.now() })
+		);
+	}
+	return code;
+}
+
+export function getActiveStandaloneEvalCode(): string | null {
+	if (typeof window === 'undefined') return null;
+	try {
+		const raw = window.sessionStorage.getItem(EVAL_ACTIVE_KEY);
+		if (!raw) return null;
+		const parsed = JSON.parse(raw) as { code?: string };
+		return parsed.code || null;
+	} catch {
+		return null;
+	}
+}
+
+export function isStandaloneEvalCodeBurned(code: string): boolean {
+	if (typeof window === 'undefined') return false;
+	try {
+		const raw = window.sessionStorage.getItem(EVAL_BURNED_KEY);
+		const burned = raw ? (JSON.parse(raw) as string[]) : [];
+		return burned.includes(code);
+	} catch {
+		return false;
+	}
+}
+
+export function claimStandaloneEvalCode(
+	rawCode: string
+): { ok: true; challenge: ChallengeData; correctDirection: Direction; secretChar: string } | { ok: false; reason: 'consumed' | 'invalid'; error: string } {
+	const clean = rawCode.replace(/[\s-]/g, '');
+	if (!/^\d{6}$/.test(clean)) {
+		return { ok: false, reason: 'invalid', error: 'Invalid 6-digit verification code format.' };
+	}
+	if (isStandaloneEvalCodeBurned(clean)) {
+		return {
+			ok: false,
+			reason: 'consumed',
+			error: 'This one-time device code has already been used or invalidated.'
+		};
+	}
+	const active = getActiveStandaloneEvalCode();
+	if (!active || active !== clean) {
+		return {
+			ok: false,
+			reason: 'invalid',
+			error: 'Unrecognized verification code. Issue a new code from your terminal or preview panel.'
+		};
+	}
+	// Burn immediately on claim
+	if (typeof window !== 'undefined') {
+		window.sessionStorage.removeItem(EVAL_ACTIVE_KEY);
+		const raw = window.sessionStorage.getItem(EVAL_BURNED_KEY);
+		const burned = raw ? (JSON.parse(raw) as string[]) : [];
+		if (!burned.includes(clean)) {
+			burned.push(clean);
+			window.sessionStorage.setItem(EVAL_BURNED_KEY, JSON.stringify(burned));
+		}
+	}
+	const mock = generateMockChallenge({ secretChar: 'K', timeoutSecs: 60 });
+	return { ok: true, ...mock };
+}
+
 export async function startAdminSession(
 	timeoutSecs = 900,
-	apiBase = DEFAULT_API_BASE
-): Promise<ApiResponse<{ session_id: string; expires_at: number; timeout_secs: number }>> {
+	apiBase?: string
+): Promise<ApiResponse<{ session_id: string; device_code?: string; expires_at: number; timeout_secs: number }>> {
+	const base = resolveBase(apiBase);
 	try {
-		const res = await fetch(`${apiBase}/api/admin/login`, {
+		const res = await fetch(`${base}/api/admin/login`, {
 			method: 'POST',
 			headers: { 'Content-Type': 'application/json' },
 			body: JSON.stringify({ timeout_secs: timeoutSecs })
@@ -273,10 +377,11 @@ export async function startAdminSession(
 
 export async function validateAdminSession(
 	token: string,
-	apiBase = DEFAULT_API_BASE
+	apiBase?: string
 ): Promise<ApiResponse<{ valid: boolean; expires_at: number; message: string }>> {
+	const base = resolveBase(apiBase);
 	try {
-		const res = await fetch(`${apiBase}/api/admin/status?token=${encodeURIComponent(token)}`, {
+		const res = await fetch(`${base}/api/admin/status?token=${encodeURIComponent(token)}`, {
 			headers: { Accept: 'application/json' }
 		});
 		return await res.json();
@@ -290,10 +395,11 @@ export async function validateAdminSession(
 
 export async function logoutAdminSession(
 	token: string,
-	apiBase = DEFAULT_API_BASE
+	apiBase?: string
 ): Promise<ApiResponse<{ success: boolean; message: string }>> {
+	const base = resolveBase(apiBase);
 	try {
-		const res = await fetch(`${apiBase}/api/admin/logout`, {
+		const res = await fetch(`${base}/api/admin/logout`, {
 			method: 'POST',
 			headers: { 'Content-Type': 'application/json' },
 			body: JSON.stringify({ token })
@@ -308,10 +414,11 @@ export async function logoutAdminSession(
 }
 
 export async function fetchAdminInfo(
-	apiBase = DEFAULT_API_BASE
+	apiBase?: string
 ): Promise<ApiResponse<{ admin: { mode: string; provider: string; totp_configured: boolean; redacted_summary: string } }>> {
+	const base = resolveBase(apiBase);
 	try {
-		const res = await fetch(`${apiBase}/api/admin/info`, {
+		const res = await fetch(`${base}/api/admin/info`, {
 			headers: { Accept: 'application/json' }
 		});
 		return await res.json();
@@ -325,12 +432,13 @@ export async function fetchAdminInfo(
 
 export async function fetchAdminKeys(
 	token = '',
-	apiBase = DEFAULT_API_BASE
+	apiBase?: string
 ): Promise<ApiResponse<ListKeysResponse>> {
+	const base = resolveBase(apiBase);
 	try {
 		const url = token
-			? `${apiBase}/api/admin/keys?token=${encodeURIComponent(token)}`
-			: `${apiBase}/api/admin/keys`;
+			? `${base}/api/admin/keys?token=${encodeURIComponent(token)}`
+			: `${base}/api/admin/keys`;
 		const headers: Record<string, string> = { Accept: 'application/json' };
 		if (token) {
 			headers['Authorization'] = `Bearer ${token}`;
@@ -348,8 +456,9 @@ export async function fetchAdminKeys(
 export async function generateAdminKey(
 	comment: string,
 	token = '',
-	apiBase = DEFAULT_API_BASE
+	apiBase?: string
 ): Promise<ApiResponse<GenerateKeyResponse>> {
+	const base = resolveBase(apiBase);
 	try {
 		const headers: Record<string, string> = {
 			'Content-Type': 'application/json',
@@ -358,7 +467,7 @@ export async function generateAdminKey(
 		if (token) {
 			headers['Authorization'] = `Bearer ${token}`;
 		}
-		const res = await fetch(`${apiBase}/api/admin/keys/generate`, {
+		const res = await fetch(`${base}/api/admin/keys/generate`, {
 			method: 'POST',
 			headers,
 			body: JSON.stringify({ comment, token })
@@ -375,8 +484,9 @@ export async function generateAdminKey(
 export async function setActiveAdminKey(
 	fingerprint: string,
 	token = '',
-	apiBase = DEFAULT_API_BASE
+	apiBase?: string
 ): Promise<ApiResponse<SetActiveKeyResponse>> {
+	const base = resolveBase(apiBase);
 	try {
 		const headers: Record<string, string> = {
 			'Content-Type': 'application/json',
@@ -385,7 +495,7 @@ export async function setActiveAdminKey(
 		if (token) {
 			headers['Authorization'] = `Bearer ${token}`;
 		}
-		const res = await fetch(`${apiBase}/api/admin/keys/active`, {
+		const res = await fetch(`${base}/api/admin/keys/active`, {
 			method: 'POST',
 			headers,
 			body: JSON.stringify({ fingerprint, token })
@@ -402,8 +512,9 @@ export async function setActiveAdminKey(
 export async function deleteAdminKey(
 	fingerprint: string,
 	token = '',
-	apiBase = DEFAULT_API_BASE
+	apiBase?: string
 ): Promise<ApiResponse<DeleteKeyResponse>> {
+	const base = resolveBase(apiBase);
 	try {
 		const headers: Record<string, string> = {
 			'Content-Type': 'application/json',
@@ -412,7 +523,7 @@ export async function deleteAdminKey(
 		if (token) {
 			headers['Authorization'] = `Bearer ${token}`;
 		}
-		const res = await fetch(`${apiBase}/api/admin/keys/delete`, {
+		const res = await fetch(`${base}/api/admin/keys/delete`, {
 			method: 'POST',
 			headers,
 			body: JSON.stringify({ fingerprint, token })
@@ -427,10 +538,11 @@ export async function deleteAdminKey(
 }
 
 export async function fetchDabaoTelemetry(
-	apiBase = DEFAULT_API_BASE
+	apiBase?: string
 ): Promise<ApiResponse<DabaoSiliconTelemetry>> {
+	const base = resolveBase(apiBase);
 	try {
-		const res = await fetch(`${apiBase}/api/telemetry`, {
+		const res = await fetch(`${base}/api/telemetry`, {
 			headers: { Accept: 'application/json' }
 		});
 		return await res.json();
@@ -445,8 +557,9 @@ export async function fetchDabaoTelemetry(
 export async function triggerTamperSimulation(
 	reason: string,
 	token = '',
-	apiBase = DEFAULT_API_BASE
+	apiBase?: string
 ): Promise<ApiResponse<{ tampered: boolean; message: string }>> {
+	const base = resolveBase(apiBase);
 	try {
 		const headers: Record<string, string> = {
 			'Content-Type': 'application/json',
@@ -455,7 +568,7 @@ export async function triggerTamperSimulation(
 		if (token) {
 			headers['Authorization'] = `Bearer ${token}`;
 		}
-		const res = await fetch(`${apiBase}/api/admin/tamper`, {
+		const res = await fetch(`${base}/api/admin/tamper`, {
 			method: 'POST',
 			headers,
 			body: JSON.stringify({ reason, token })
@@ -472,10 +585,12 @@ export async function triggerTamperSimulation(
 export async function fetchEventLog(
 	correlationId = '',
 	limit = 100,
-	apiBase = DEFAULT_API_BASE
+	apiBase?: string
 ): Promise<ApiResponse<GetEventLogResponse>> {
+	const base = resolveBase(apiBase);
 	try {
-		const url = new URL(`${apiBase}/api/events`, window.location.origin);
+		const origin = typeof window !== 'undefined' ? window.location.origin : 'http://127.0.0.1:9999';
+		const url = new URL(`${base || ''}/api/events`, base || origin);
 		if (correlationId) url.searchParams.set('correlation_id', correlationId);
 		if (limit) url.searchParams.set('limit', String(limit));
 		const res = await fetch(url.toString(), {
@@ -492,8 +607,9 @@ export async function fetchEventLog(
 
 export async function resetEnclave(
 	token = '',
-	apiBase = DEFAULT_API_BASE
+	apiBase?: string
 ): Promise<ApiResponse<ResetEnclaveResponse>> {
+	const base = resolveBase(apiBase);
 	try {
 		const headers: Record<string, string> = {
 			'Content-Type': 'application/json',
@@ -502,7 +618,7 @@ export async function resetEnclave(
 		if (token) {
 			headers['Authorization'] = `Bearer ${token}`;
 		}
-		const res = await fetch(`${apiBase}/api/admin/reset`, {
+		const res = await fetch(`${base}/api/admin/reset`, {
 			method: 'POST',
 			headers,
 			body: JSON.stringify({ token })
@@ -519,8 +635,9 @@ export async function resetEnclave(
 export async function simulateRollback(
 	targetCounter: number,
 	token = '',
-	apiBase = DEFAULT_API_BASE
+	apiBase?: string
 ): Promise<ApiResponse<SimulateRollbackResponse>> {
+	const base = resolveBase(apiBase);
 	try {
 		const headers: Record<string, string> = {
 			'Content-Type': 'application/json',
@@ -529,7 +646,7 @@ export async function simulateRollback(
 		if (token) {
 			headers['Authorization'] = `Bearer ${token}`;
 		}
-		const res = await fetch(`${apiBase}/api/admin/rollback`, {
+		const res = await fetch(`${base}/api/admin/rollback`, {
 			method: 'POST',
 			headers,
 			body: JSON.stringify({ target_counter: targetCounter, token })
@@ -544,10 +661,11 @@ export async function simulateRollback(
 }
 
 export async function fetchSetupConfig(
-	apiBase = DEFAULT_API_BASE
+	apiBase?: string
 ): Promise<ApiResponse<SetupConfigResponse>> {
+	const base = resolveBase(apiBase);
 	try {
-		const res = await fetch(`${apiBase}/api/setup/config`, {
+		const res = await fetch(`${base}/api/setup/config`, {
 			headers: { Accept: 'application/json' }
 		});
 		return await res.json();
@@ -560,10 +678,11 @@ export async function fetchSetupConfig(
 }
 
 export async function fetchDiagnostics(
-	apiBase = DEFAULT_API_BASE
+	apiBase?: string
 ): Promise<ApiResponse<DiagnosticsResponse>> {
+	const base = resolveBase(apiBase);
 	try {
-		const res = await fetch(`${apiBase}/api/diagnostics`, {
+		const res = await fetch(`${base}/api/diagnostics`, {
 			headers: { Accept: 'application/json' }
 		});
 		return await res.json();
@@ -571,6 +690,51 @@ export async function fetchDiagnostics(
 		return {
 			ok: false,
 			error: err instanceof Error ? err.message : 'Network error fetching diagnostics'
+		};
+	}
+}
+
+export async function fetchTransportConfig(
+	apiBase?: string
+): Promise<ApiResponse<TransportConfigInfo>> {
+	const base = resolveBase(apiBase);
+	try {
+		const res = await fetch(`${base}/api/transport`, {
+			headers: { Accept: 'application/json' }
+		});
+		const contentType = res.headers.get('content-type') || '';
+		if (!contentType.includes('application/json')) {
+			return { ok: false, error: 'Transport endpoint unavailable' };
+		}
+		return await res.json();
+	} catch (err) {
+		return {
+			ok: false,
+			error: err instanceof Error ? err.message : 'Network error fetching transport configuration'
+		};
+	}
+}
+
+export async function updateTransportMode(
+	mode: TransportMode,
+	apiBase?: string
+): Promise<ApiResponse<TransportConfigInfo>> {
+	const base = resolveBase(apiBase);
+	try {
+		const res = await fetch(`${base}/api/transport`, {
+			method: 'POST',
+			headers: { 'Content-Type': 'application/json', Accept: 'application/json' },
+			body: JSON.stringify({ mode })
+		});
+		const contentType = res.headers.get('content-type') || '';
+		if (!contentType.includes('application/json')) {
+			return { ok: false, error: 'Hardware relay offline (saved locally)' };
+		}
+		return await res.json();
+	} catch (err) {
+		return {
+			ok: false,
+			error: err instanceof Error ? err.message : 'Network error updating transport mode'
 		};
 	}
 }

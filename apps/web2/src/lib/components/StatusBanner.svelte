@@ -1,170 +1,211 @@
 <script lang="ts">
 	import type { SessionStatus } from '../types/protocol.js';
+	import Icon from './Icon.svelte';
 
 	interface Props {
 		status: SessionStatus;
 		errorMessage?: string | null;
 		adminToken?: string | null;
+		allowReset?: boolean;
 		onReset?: () => void;
 	}
 
-	let { status, errorMessage = null, adminToken = null, onReset }: Props = $props();
+	let {
+		status,
+		errorMessage = null,
+		adminToken = null,
+		allowReset = false,
+		onReset
+	}: Props = $props();
+
+	let copiedToken = $state(false);
+
+	function copyAdminToken() {
+		if (!adminToken) return;
+		navigator.clipboard.writeText(adminToken);
+		copiedToken = true;
+		setTimeout(() => {
+			copiedToken = false;
+		}, 1800);
+	}
 </script>
 
 {#if status === 'Authorized'}
 	<div
-		class="rounded-3xl border border-emerald-500/30 bg-gradient-to-b from-[#062e24]/40 via-[#071d18]/60 to-[#040e0c]/90 p-8 text-center space-y-4 shadow-2xl backdrop-blur-2xl"
+		class="rounded-xl border border-primary/40 bg-surface-container-low p-7 sm:p-8 text-center space-y-5 shadow-2xl"
 		role="alert"
 	>
-		<div class="inline-flex h-14 w-14 items-center justify-center rounded-2xl bg-emerald-500/10 text-emerald-400 border border-emerald-500/30 shadow-lg shadow-emerald-500/10">
-			<svg class="h-7 w-7" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2.5">
-				<path stroke-linecap="round" stroke-linejoin="round" d="M5 13l4 4L19 7" />
-			</svg>
+		<div class="inline-flex h-14 w-14 items-center justify-center rounded-xl bg-primary/10 text-primary border border-primary/30 shadow-[0_0_20px_rgba(34,229,139,0.15)]">
+			<Icon name="verified" class="w-7 h-7" />
 		</div>
 
 		<div class="space-y-1.5">
-			<h2 class="text-xl font-bold tracking-tight text-white">
+			<div class="text-[11px] font-mono font-bold uppercase tracking-[0.2em] text-primary">
 				AUTHENTICATION AUTHORIZED
+			</div>
+			<h2 class="text-xl font-semibold tracking-tight text-on-surface">
+				{adminToken ? 'Administrative Session Active' : 'Device Authorized'}
 			</h2>
-			<p class="text-xs text-zinc-300 max-w-md mx-auto leading-relaxed">
+			<p class="text-sm text-on-surface-variant max-w-md mx-auto leading-relaxed">
 				{#if adminToken}
-					Owner authorization verified. Bounded Administrative Session active (900s TTL).
+					Hardware owner verification succeeded. Bounded administrative access has been granted for 15 minutes.
 				{:else}
-					Cryptographic Ed25519 signature released to the terminal. The microkernel has validated your visual response.
+					Cryptographic Ed25519 signature released to the terminal. You may close this window and return to your SSH session.
 				{/if}
 			</p>
 		</div>
 
 		{#if adminToken}
-			<div class="p-3 bg-black/60 border border-emerald-500/30 rounded-xl max-w-md mx-auto space-y-1">
-				<span class="text-[10px] font-mono uppercase text-zinc-400">Admin Session Token</span>
-				<div class="font-mono text-xs text-emerald-400 break-all select-all">
+			<div class="p-3.5 bg-surface-container-lowest border border-primary/30 rounded-lg max-w-md mx-auto space-y-1.5 text-left">
+				<div class="flex items-center justify-between text-[10px] font-mono uppercase text-outline">
+					<span>Admin Session Token</span>
+					<button
+						type="button"
+						onclick={copyAdminToken}
+						class="text-primary hover:underline cursor-pointer"
+					>
+						{copiedToken ? 'Copied' : 'Copy'}
+					</button>
+				</div>
+				<div class="font-mono text-xs text-primary break-all select-all">
 					{adminToken}
 				</div>
 			</div>
 		{:else}
-			<div class="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-emerald-950/40 border border-emerald-500/30 text-xs font-mono text-emerald-300">
-				<span>✔ Single-Use Authorization Token Consumed</span>
+			<div class="inline-flex items-center gap-2 px-3 py-1 rounded border border-primary/30 bg-primary/10 text-xs font-mono text-primary">
+				<Icon name="check" class="w-3.5 h-3.5" />
+				<span>Single-Use Authorization Token Consumed</span>
 			</div>
 		{/if}
 
-		{#if onReset}
-			<div class="pt-2">
+		{#if allowReset && onReset}
+			<div class="pt-1">
 				<button
 					type="button"
 					onclick={onReset}
-					class="px-5 py-2.5 rounded-xl bg-white text-black text-xs font-semibold hover:bg-zinc-200 transition-all cursor-pointer shadow-lg"
+					class="px-5 py-2.5 rounded-lg bg-primary-container hover:bg-primary text-on-primary-container text-xs font-mono font-semibold transition-all cursor-pointer"
 				>
-					Return to Dashboard
+					Run Another Simulation
 				</button>
 			</div>
 		{/if}
 	</div>
 {:else if status === 'Failed'}
 	<div
-		class="rounded-3xl border border-red-500/30 bg-gradient-to-b from-[#3b0d0d]/40 via-[#220707]/60 to-[#0a0303]/90 p-8 text-center space-y-4 shadow-2xl backdrop-blur-2xl"
+		class="rounded-xl border border-error/40 bg-surface-container-low p-7 sm:p-8 text-center space-y-5 shadow-2xl"
 		role="alert"
 	>
-		<div class="inline-flex h-14 w-14 items-center justify-center rounded-2xl bg-red-500/10 text-red-400 border border-red-500/30 shadow-lg shadow-red-500/10">
-			<svg class="h-7 w-7" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2.5">
-				<path stroke-linecap="round" stroke-linejoin="round" d="M6 18L18 6M6 6l12 12" />
-			</svg>
+		<div class="inline-flex h-14 w-14 items-center justify-center rounded-xl bg-error/10 text-error border border-error/30">
+			<Icon name="close" class="w-7 h-7" />
 		</div>
 
 		<div class="space-y-1.5">
-			<h2 class="text-xl font-bold tracking-tight text-white">
+			<div class="text-[11px] font-mono font-bold uppercase tracking-[0.2em] text-error">
 				AUTHENTICATION REFUSED
+			</div>
+			<h2 class="text-xl font-semibold tracking-tight text-on-surface">
+				Verification Failed
 			</h2>
-			<p class="text-xs text-zinc-300 max-w-md mx-auto leading-relaxed">
+			<p class="text-sm text-on-surface-variant max-w-md mx-auto leading-relaxed">
 				Incorrect directional mapping submitted. The secure microkernel has refused signing authorization.
 			</p>
 			{#if errorMessage}
-				<p class="text-xs font-mono text-red-400 pt-1">
+				<p class="text-xs font-mono text-error pt-1">
 					{errorMessage}
 				</p>
 			{/if}
 		</div>
 
-		<div class="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-red-950/40 border border-red-500/30 text-xs font-mono text-red-300">
-			<span>✖ Signature Request Denied by Hardware Signer</span>
+		<div class="inline-flex items-center gap-2 px-3 py-1 rounded border border-error/30 bg-error/10 text-xs font-mono text-error">
+			<span>Signature Request Denied • One-Time Code Burned</span>
 		</div>
 
-		{#if onReset}
-			<div class="pt-2">
+		{#if !allowReset}
+			<p class="text-xs font-mono text-outline">
+				Start a new <code class="text-on-surface">ssh</code> request in your terminal to obtain a fresh 6-digit code.
+			</p>
+		{:else if onReset}
+			<div class="pt-1">
 				<button
 					type="button"
 					onclick={onReset}
-					class="px-5 py-2.5 rounded-xl bg-white text-black text-xs font-semibold hover:bg-zinc-200 transition-all cursor-pointer shadow-lg"
+					class="px-5 py-2.5 rounded-lg bg-surface-container-high hover:bg-surface-bright text-on-surface border border-outline-variant/60 text-xs font-mono font-semibold transition-all cursor-pointer"
 				>
-					Try Again / Reset
+					Reset Simulation
 				</button>
 			</div>
 		{/if}
 	</div>
 {:else if status === 'Expired'}
 	<div
-		class="rounded-3xl border border-amber-500/30 bg-gradient-to-b from-[#382307]/40 via-[#1f1304]/60 to-[#0a0601]/90 p-8 text-center space-y-4 shadow-2xl backdrop-blur-2xl"
+		class="rounded-xl border border-amber-500/40 bg-surface-container-low p-7 sm:p-8 text-center space-y-5 shadow-2xl"
 		role="alert"
 	>
-		<div class="inline-flex h-14 w-14 items-center justify-center rounded-2xl bg-amber-500/10 text-amber-400 border border-amber-500/30 shadow-lg shadow-amber-500/10">
-			<svg class="h-7 w-7" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2.5">
-				<path stroke-linecap="round" stroke-linejoin="round" d="M12 8v4l3 3m6-3a9 9 0 11-18 0 9 9 0 0118 0z" />
-			</svg>
+		<div class="inline-flex h-14 w-14 items-center justify-center rounded-xl bg-amber-500/10 text-amber-300 border border-amber-500/30">
+			<Icon name="warning" class="w-7 h-7" />
 		</div>
 
 		<div class="space-y-1.5">
-			<h2 class="text-xl font-bold tracking-tight text-white">
+			<div class="text-[11px] font-mono font-bold uppercase tracking-[0.2em] text-amber-300">
 				AUTHORIZATION WINDOW EXPIRED
+			</div>
+			<h2 class="text-xl font-semibold tracking-tight text-on-surface">
+				Verification Timed Out
 			</h2>
-			<p class="text-xs text-zinc-300 max-w-md mx-auto leading-relaxed">
-				The 60-second signing challenge window has elapsed. The ephemeral session was invalidated.
+			<p class="text-sm text-on-surface-variant max-w-md mx-auto leading-relaxed">
+				The signing challenge window has elapsed. This one-time code and session have been permanently invalidated.
 			</p>
 		</div>
 
-		<div class="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-amber-950/40 border border-amber-500/30 text-xs font-mono text-amber-300">
-			<span>⏳ Session Atomically Burned</span>
+		<div class="inline-flex items-center gap-2 px-3 py-1 rounded border border-amber-500/30 bg-amber-500/10 text-xs font-mono text-amber-300">
+			<span>Session Atomically Burned</span>
 		</div>
 
-		{#if onReset}
-			<div class="pt-2">
+		{#if !allowReset}
+			<p class="text-xs font-mono text-outline">
+				Re-run <code class="text-on-surface">ssh</code> in your terminal to receive a new verification code.
+			</p>
+		{:else if onReset}
+			<div class="pt-1">
 				<button
 					type="button"
 					onclick={onReset}
-					class="px-5 py-2.5 rounded-xl bg-white text-black text-xs font-semibold hover:bg-zinc-200 transition-all cursor-pointer shadow-lg"
+					class="px-5 py-2.5 rounded-lg bg-surface-container-high hover:bg-surface-bright text-on-surface border border-outline-variant/60 text-xs font-mono font-semibold transition-all cursor-pointer"
 				>
-					Start New SSH Request
+					Restart Simulation
 				</button>
 			</div>
 		{/if}
 	</div>
 {:else if status === 'Cancelled'}
 	<div
-		class="rounded-3xl border border-white/[0.08] bg-[#0c0e15]/90 p-8 text-center space-y-4 shadow-2xl backdrop-blur-2xl"
+		class="rounded-xl border border-outline-variant/60 bg-surface-container-low p-7 sm:p-8 text-center space-y-5 shadow-2xl"
 		role="alert"
 	>
-		<div class="inline-flex h-14 w-14 items-center justify-center rounded-2xl bg-white/[0.04] text-zinc-400 border border-white/10">
-			<svg class="h-7 w-7" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2">
-				<path stroke-linecap="round" stroke-linejoin="round" d="M18.364 18.364A9 9 0 005.636 5.636m12.728 12.728A9 9 0 015.636 5.636m12.728 12.728L5.636 5.636" />
-			</svg>
+		<div class="inline-flex h-14 w-14 items-center justify-center rounded-xl bg-surface-container text-on-surface-variant border border-outline-variant/60">
+			<Icon name="close" class="w-7 h-7" />
 		</div>
 
 		<div class="space-y-1.5">
-			<h2 class="text-xl font-bold tracking-tight text-white">
+			<div class="text-[11px] font-mono font-bold uppercase tracking-[0.2em] text-outline">
 				REQUEST CANCELLED
+			</div>
+			<h2 class="text-xl font-semibold tracking-tight text-on-surface">
+				Authorization Cancelled
 			</h2>
-			<p class="text-xs text-zinc-400 max-w-md mx-auto leading-relaxed">
-				The signing authorization operation was cancelled. No cryptographic signature was issued.
+			<p class="text-sm text-on-surface-variant max-w-md mx-auto leading-relaxed">
+				The signing request was cancelled. No cryptographic signature was issued and the code cannot be reused.
 			</p>
 		</div>
 
-		{#if onReset}
-			<div class="pt-2">
+		{#if allowReset && onReset}
+			<div class="pt-1">
 				<button
 					type="button"
 					onclick={onReset}
-					class="px-5 py-2.5 rounded-xl bg-white/[0.08] hover:bg-white/[0.12] text-white text-xs font-semibold transition-all cursor-pointer border border-white/10"
+					class="px-5 py-2.5 rounded-lg bg-surface-container-high hover:bg-surface-bright text-on-surface border border-outline-variant/60 text-xs font-mono font-semibold transition-all cursor-pointer"
 				>
-					Back to Dashboard
+					Reset Simulation
 				</button>
 			</div>
 		{/if}

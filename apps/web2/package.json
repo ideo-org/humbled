@@ -24,6 +24,8 @@
 		"test": "npm run test:e2e"
 	},
 	"devDependencies": {
+		"@fontsource/geist": "^5.3.0",
+		"@fontsource/jetbrains-mono": "^5.3.0",
 		"@mdsvex/plugin-anchors": "^0.1.0",
 		"@mdsvex/plugin-callouts": "^0.1.0",
 		"@mdsvex/plugin-citations": "^0.1.0",
