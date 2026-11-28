@@ -1,0 +1,11 @@
+#:schema ./node_modules/wrangler/config-schema.json
+name = "landing"
+compatibility_date = "2026-11-27"
+compatibility_flags = ["nodejs_als"]
+main = ".svelte-kit/cloudflare/_worker.js"
+workers_dev = true
+preview_urls = true
+
+[assets]
+binding = "ASSETS"
+directory = ".svelte-kit/cloudflare"
