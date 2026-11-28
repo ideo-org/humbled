@@ -21,6 +21,14 @@ pre-commit:
       glob: "apps/web2/**/*.{svelte,ts,js,json,html,css}"
       run: bun run --cwd apps/web2 build
 
+    # Landing page (apps/landing) checks & build verification
+    landing-check:
+      glob: "apps/landing/**/*.{svelte,ts,js,json,html}"
+      run: bun run --cwd apps/landing check
+    landing-build:
+      glob: "apps/landing/**/*.{svelte,ts,js,json,html,css}"
+      run: bun run --cwd apps/landing build
+
 post-commit:
   parallel: false
   commands:

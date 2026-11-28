@@ -1,0 +1,22 @@
+{
+	"configured": false,
+	"publicUrl": "https://docs.google.com/forms/d/1w3fddabpo5EknlFCv4UIANIQfVcoTPqVsBdKTaLgn_w/viewform",
+	"embedUrl": "https://docs.google.com/forms/d/1w3fddabpo5EknlFCv4UIANIQfVcoTPqVsBdKTaLgn_w/viewform?embedded=true",
+	"sourceValue": "landing-page",
+	"entryIds": {
+		"fullName": "",
+		"workEmail": "",
+		"company": "",
+		"role": "",
+		"companySize": "",
+		"unitsNeeded": "",
+		"primaryUse": "",
+		"operatingSystems": "",
+		"timeline": "",
+		"complianceNeeds": "",
+		"budgetRange": "",
+		"anythingElse": "",
+		"source": "",
+		"consent": ""
+	}
+}

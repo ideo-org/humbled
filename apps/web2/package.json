@@ -9,11 +9,16 @@
 	},
 	"scripts": {
 		"dev": "vite dev",
-		"build": "vite build",
+		"build": "vite build && vite build --mode cloudflare",
+		"build:static": "vite build",
+		"build:cf": "vite build --mode cloudflare",
+		"deploy": "bun run build:cf && wrangler deploy",
 		"preview": "vite preview",
+		"preview:cf": "wrangler dev",
 		"prepare": "svelte-kit sync || echo ''",
 		"check": "svelte-kit sync && svelte-check --tsconfig ./tsconfig.json",
 		"check:watch": "svelte-kit sync && svelte-check --tsconfig ./tsconfig.json --watch",
+		"gen": "wrangler types",
 		"test:e2e": "playwright install && playwright test",
 		"test:e2e:ci": "playwright test",
 		"test": "npm run test:e2e"
@@ -37,6 +42,7 @@
 		"@mdsvex/plugin-tabs": "^0.1.0",
 		"@mdsvex/plugin-toc": "^0.1.0",
 		"@playwright/test": "^1.65.1",
+		"@sveltejs/adapter-cloudflare": "^9.0.1",
 		"@sveltejs/adapter-static": "^4.0.1",
 		"@sveltejs/enhanced-img": "^1.0.1",
 		"@sveltejs/kit": "^3.2.0",
@@ -54,6 +60,7 @@
 		"svelte-check": "^4.7.8",
 		"tailwindcss": "^4.3.5",
 		"typescript": "^6.0.3",
-		"vite": "^8.3.8"
+		"vite": "^8.3.8",
+		"wrangler": "^4.169.0"
 	}
 }

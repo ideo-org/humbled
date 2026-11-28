@@ -1,0 +1,6 @@
+#:schema ./node_modules/wrangler/config-schema.json
+name = "web2"
+compatibility_date = "2026-11-27"
+compatibility_flags = ["nodejs_als"]
+workers_dev = true
+preview_urls = true
