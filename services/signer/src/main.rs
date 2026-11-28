@@ -6,7 +6,7 @@ use std::sync::Arc;
 use std::thread;
 
 use humbled_protocol::*;
-use humbled_signer::SignerService;
+use humbled_signer::{DabaoSerialHardware, SignerService};
 
 fn handle_client(stream: TcpStream, signer: Arc<SignerService>) -> io::Result<()> {
     let peer = stream
@@ -91,6 +91,7 @@ fn main() -> io::Result<()> {
     let mut direct_totp_seed: Option<String> = None;
     let mut replay_state_path_override: Option<PathBuf> = None;
     let mut disable_totp = false;
+    let mut serial_port: Option<String> = None;
 
     let mut i = 1;
     while i < args.len() {
@@ -175,6 +176,15 @@ fn main() -> io::Result<()> {
             "--no-auto-generate" => {
                 key_mode = KeyMode::None;
             }
+            "--serial" => {
+                if i + 1 < args.len() {
+                    serial_port = Some(args[i + 1].clone());
+                    i += 1;
+                }
+            }
+            "--hardware" => {
+                serial_port = Some("auto".to_string());
+            }
             "--help" | "-h" => {
                 println!("Usage: humbled-signer [OPTIONS]");
                 println!("Options:");
@@ -200,6 +210,8 @@ fn main() -> io::Result<()> {
                 println!("  --rounds, -r <ROUNDS>    Set number of challenge rounds (default: 1 or 2 with password)");
                 println!("  --unprotected-v01-bypass Legacy bypass mode: sign automatically without visual challenge");
                 println!("  --comment, -c <COMMENT>  Comment for ephemeral identity");
+                println!("  --serial <PORT>          Connect to physical Baochip Dabao USB serial port");
+                println!("  --hardware               Auto-detect physical Baochip Dabao USB serial port");
                 println!("  --no-auto-generate       Do not load or generate identity on start");
                 println!("  --help, -h               Show this help message");
                 return Ok(());
@@ -377,6 +389,48 @@ fn main() -> io::Result<()> {
         },
         KeyMode::None => {
             println!("[INFO] Running without initial identity. Waiting for GenerateEphemeralIdentity request.");
+        }
+    }
+
+    if let Some(ref port_spec) = serial_port {
+        let resolved_port = if port_spec == "auto" {
+            DabaoSerialHardware::autodetect_port().ok_or_else(|| {
+                io::Error::new(
+                    io::ErrorKind::NotFound,
+                    "No physical Baochip Dabao USB serial device found under /dev/cu.usbmodem* or /dev/ttyACM*",
+                )
+            })?
+        } else {
+            port_spec.clone()
+        };
+
+        println!(
+            "[INFO] Connecting to physical Baochip Dabao silicon on {}...",
+            resolved_port
+        );
+        match DabaoSerialHardware::connect(&resolved_port) {
+            Ok((hw, info)) => match signer.attach_hardware_serial(hw, &info) {
+                Ok(pubkey) => {
+                    println!(
+                        "[REAL HARDWARE SILICON] Physical Baochip Dabao attached ({}, {})!",
+                        info.chip, info.os
+                    );
+                    println!("       OWC Counter: {} | TRNG Sample: 0x{}", info.owc, info.trng_hex);
+                    println!("       Fingerprint: {}", pubkey.fingerprint);
+                    println!(
+                        "       Authorized Keys Line:\n       {}",
+                        pubkey.authorized_keys_line
+                    );
+                }
+                Err(e) => {
+                    eprintln!("[ERROR] Failed to attach Dabao hardware identity: {e}");
+                    std::process::exit(1);
+                }
+            },
+            Err(e) => {
+                eprintln!("[ERROR] Failed to connect to physical Dabao hardware: {e}");
+                std::process::exit(1);
+            }
         }
     }
 

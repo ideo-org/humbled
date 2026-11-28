@@ -9,6 +9,91 @@ use std::io::{self, Cursor, Read, Write};
 use std::sync::Arc;
 use thiserror::Error;
 
+thread_local! {
+    static CURRENT_CLIENT_TTY: std::cell::RefCell<Option<String>> = const { std::cell::RefCell::new(None) };
+}
+
+/// Sets the controlling TTY device path (e.g. `/dev/ttys003`) for the current agent connection thread.
+pub fn set_current_client_tty(tty: Option<String>) {
+    CURRENT_CLIENT_TTY.with(|cell| {
+        *cell.borrow_mut() = tty;
+    });
+}
+
+/// Resolves the controlling `/dev/<tty>` of a connected Unix domain socket peer, if available.
+#[cfg(unix)]
+pub fn resolve_unix_peer_tty(stream: &std::os::unix::net::UnixStream) -> Option<String> {
+    let pid = get_unix_peer_pid(stream)?;
+    resolve_tty_for_pid(pid)
+}
+
+#[cfg(target_os = "macos")]
+fn get_unix_peer_pid(stream: &std::os::unix::net::UnixStream) -> Option<i32> {
+    use std::os::unix::io::AsRawFd;
+    const SOL_LOCAL: i32 = 0;
+    const LOCAL_PEERPID: i32 = 0x002;
+    extern "C" {
+        fn getsockopt(
+            socket: i32,
+            level: i32,
+            option_name: i32,
+            option_value: *mut std::ffi::c_void,
+            option_len: *mut u32,
+        ) -> i32;
+    }
+    let mut pid: i32 = 0;
+    let mut len: u32 = std::mem::size_of::<i32>() as u32;
+    let rc = unsafe {
+        getsockopt(
+            stream.as_raw_fd(),
+            SOL_LOCAL,
+            LOCAL_PEERPID,
+            (&mut pid as *mut i32).cast::<std::ffi::c_void>(),
+            &mut len,
+        )
+    };
+    if rc == 0 && pid > 0 {
+        Some(pid)
+    } else {
+        None
+    }
+}
+
+#[cfg(all(unix, not(target_os = "macos")))]
+fn get_unix_peer_pid(_stream: &std::os::unix::net::UnixStream) -> Option<i32> {
+    None
+}
+
+#[cfg(unix)]
+fn resolve_tty_for_pid(mut pid: i32) -> Option<String> {
+    for _ in 0..4 {
+        let out = std::process::Command::new("ps")
+            .args(["-o", "tty=,ppid=", "-p", &pid.to_string()])
+            .output()
+            .ok()?;
+        if !out.status.success() {
+            return None;
+        }
+        let text = String::from_utf8_lossy(&out.stdout);
+        let parts: Vec<&str> = text.split_whitespace().collect();
+        if let Some(&tty) = parts.first() {
+            if !tty.is_empty() && tty != "??" && tty != "?" {
+                return Some(if tty.starts_with("/dev/") {
+                    tty.to_string()
+                } else {
+                    format!("/dev/{tty}")
+                });
+            }
+        }
+        let ppid = parts.get(1).and_then(|s| s.parse::<i32>().ok())?;
+        if ppid <= 1 || ppid == pid {
+            return None;
+        }
+        pid = ppid;
+    }
+    None
+}
+
 use ed25519_dalek::{Signer, SigningKey};
 use humbled_protocol::*;
 use humbled_xous_bridge::HumbledClient;
@@ -295,6 +380,18 @@ impl AgentBackend for HostedBackend {
             "================================================================================"
         );
 
+        CURRENT_CLIENT_TTY.with(|cell| {
+            if let Some(ref tty_path) = *cell.borrow() {
+                if let Ok(mut tty) = std::fs::OpenOptions::new().write(true).open(tty_path) {
+                    let _ = writeln!(
+                        tty,
+                        "\n[HUMBLED AUTH] Complete authorization in your browser:\n  ==> {}",
+                        auth_url
+                    );
+                }
+            }
+        });
+
         #[cfg(target_os = "windows")]
         {
             // Direct ShellExecute via explorer.exe (immune to CMD syntax and quoting issues)
@@ -308,7 +405,13 @@ impl AgentBackend for HostedBackend {
                     .spawn();
             }
         }
-        #[cfg(not(target_os = "windows"))]
+        #[cfg(target_os = "macos")]
+        {
+            let _ = std::process::Command::new("open")
+                .arg(&auth_url)
+                .spawn();
+        }
+        #[cfg(all(not(target_os = "windows"), not(target_os = "macos")))]
         {
             let _ = std::process::Command::new("xdg-open")
                 .arg(&auth_url)

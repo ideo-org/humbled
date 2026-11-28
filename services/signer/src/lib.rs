@@ -25,6 +25,9 @@ pub use authorization::*;
 pub mod dabao_enclave;
 pub use dabao_enclave::*;
 
+pub mod dabao_serial;
+pub use dabao_serial::*;
+
 pub const SIGNER_NAME: &str = "humbled-signer";
 pub const SIGNER_VERSION: &str = "0.5.0";
 
@@ -130,6 +133,8 @@ struct SignerInner {
     throttle: BackendThrottle,
     admin_manager: AdminSessionManager,
     enclave: DabaoEnclave,
+    hardware: Option<Arc<DabaoSerialHardware>>,
+    hardware_pubkey_raw: Option<[u8; 32]>,
     events: std::collections::VecDeque<EventRecord>,
     next_event_id: u64,
 }
@@ -227,6 +232,8 @@ impl SignerService {
                 throttle: BackendThrottle::default(),
                 admin_manager: AdminSessionManager::new(),
                 enclave: DabaoEnclave::new(),
+                hardware: None,
+                hardware_pubkey_raw: None,
                 events: std::collections::VecDeque::new(),
                 next_event_id: 1,
             })),
@@ -261,6 +268,8 @@ impl SignerService {
                 throttle: BackendThrottle::default(),
                 admin_manager: AdminSessionManager::new(),
                 enclave: DabaoEnclave::new(),
+                hardware: None,
+                hardware_pubkey_raw: None,
                 events: std::collections::VecDeque::new(),
                 next_event_id: 1,
             })),
@@ -420,6 +429,70 @@ impl SignerService {
         Ok(pubkey_info)
     }
 
+    /// Attaches a physical Baochip Dabao hardware enclave over USB CDC-ACM serial.
+    pub fn attach_hardware_serial(
+        &self,
+        hw: DabaoSerialHardware,
+        info: &DabaoHardwareInfo,
+    ) -> Result<PublicKeyInfo, SignerError> {
+        let verifying_key = VerifyingKey::from_bytes(&info.public_key)
+            .map_err(|e| SignerError::Internal(format!("Invalid hardware public key: {e}")))?;
+        let raw_bytes = verifying_key.to_bytes();
+        let ssh_wire_blob = encode_ed25519_public_wire(&raw_bytes);
+        let fingerprint = calculate_fingerprint(&ssh_wire_blob);
+        let comment = "dabao@humbled-chip";
+        let authorized_keys_line = format!(
+            "{} {} {}",
+            SSH_KEY_TYPE,
+            base64_encode(&ssh_wire_blob),
+            comment
+        );
+        let pubkey_info = PublicKeyInfo {
+            algorithm: SSH_KEY_TYPE.to_string(),
+            public_key_raw: raw_bytes.to_vec(),
+            ssh_wire_blob,
+            authorized_keys_line,
+            fingerprint,
+        };
+
+        // Dummy placeholder SigningKey (never used when `hardware` is attached for this key)
+        let dummy_sk = SigningKey::from_bytes(&[0u8; 32]);
+        let hw_managed = ManagedKey {
+            signing_key: dummy_sk,
+            verifying_key,
+            comment: comment.to_string(),
+            pubkey_info: pubkey_info.clone(),
+            is_hardcoded: true,
+            created_at: current_timestamp_secs(),
+        };
+
+        let mut lock = self
+            .inner
+            .lock()
+            .map_err(|e| SignerError::Internal(e.to_string()))?;
+        let port = hw.port_path().to_string();
+        lock.hardware = Some(Arc::new(hw));
+        lock.hardware_pubkey_raw = Some(info.public_key);
+        lock.keys.clear();
+        lock.keys.push(hw_managed);
+        lock.active_key_index = 0;
+        lock.enclave.owc.reset(info.owc);
+        lock.record_event(
+            "hw-init",
+            "[REAL HARDWARE EVENT]",
+            "DABAO_SILICON_ATTACHED",
+            &format!(
+                "Attached physical Baochip Dabao ({}, {}) on {}",
+                info.chip, info.os, port
+            ),
+            Some(&format!(
+                "owc={}, trng_sample=0x{}, fp={}",
+                info.owc, info.trng_hex, pubkey_info.fingerprint
+            )),
+        );
+        Ok(pubkey_info)
+    }
+
     /// Service version metadata.
     pub fn get_version(&self) -> VersionInfo {
         VersionInfo {
@@ -432,10 +505,15 @@ impl SignerService {
 
     /// Service capabilities metadata.
     pub fn get_capabilities(&self) -> CapabilitiesInfo {
+        let hw_active = self
+            .inner
+            .lock()
+            .map(|l| l.hardware.is_some())
+            .unwrap_or(false);
         CapabilitiesInfo {
             algorithms: vec![SSH_KEY_TYPE.to_string()],
             max_payload_len: MAX_PAYLOAD_LEN,
-            hardware_key_protection: false,
+            hardware_key_protection: hw_active,
         }
     }
 
@@ -1385,28 +1463,71 @@ impl SignerService {
             None,
         );
 
-        let key = if let Some(fp) = key_fingerprint {
-            lock.keys
-                .iter()
-                .find(|k| k.pubkey_info.fingerprint == fp)
-                .ok_or_else(|| SignerError::KeyNotFound(fp.to_string()))?
-        } else {
-            lock.keys
-                .get(lock.active_key_index)
-                .ok_or(SignerError::NoIdentity)?
+        let key_pub_raw = {
+            let key = if let Some(fp) = key_fingerprint {
+                lock.keys
+                    .iter()
+                    .find(|k| k.pubkey_info.fingerprint == fp)
+                    .ok_or_else(|| SignerError::KeyNotFound(fp.to_string()))?
+            } else {
+                lock.keys
+                    .get(lock.active_key_index)
+                    .ok_or(SignerError::NoIdentity)?
+            };
+            key.pubkey_info.public_key_raw.clone()
         };
 
-        let sig = key.signing_key.sign(payload);
-        let sig_bytes = sig.to_bytes();
-        let ssh_signature_blob = encode_ed25519_signature_wire(&sig_bytes);
+        let hw_match = lock
+            .hardware
+            .as_ref()
+            .filter(|_| {
+                lock.hardware_pubkey_raw
+                    .map(|pk| pk.as_slice() == key_pub_raw.as_slice())
+                    .unwrap_or(false)
+            })
+            .cloned();
 
-        lock.record_event(
-            &corr_id,
-            "[APPLICATION EVENT]",
-            "SIGNATURE_GENERATED",
-            "Ed25519 signature generated in Dabao secure enclave",
-            Some(&format!("algorithm={}", SSH_KEY_TYPE)),
-        );
+        let sig_bytes: [u8; 64] = if let Some(hw) = hw_match {
+            let hw_res = hw
+                .sign(payload)
+                .map_err(|e| SignerError::Internal(format!("Dabao hardware sign error: {e}")))?;
+            lock.enclave.owc.reset(hw_res.owc);
+            lock.record_event(
+                &corr_id,
+                "[REAL HARDWARE EVENT]",
+                "DABAO_SILICON_SIGN",
+                &format!(
+                    "Ed25519 signature generated on physical Baochip Dabao ({})",
+                    hw.port_path()
+                ),
+                Some(&format!(
+                    "owc={}, trng_sample=0x{}, algorithm={}",
+                    hw_res.owc, hw_res.trng_hex, SSH_KEY_TYPE
+                )),
+            );
+            hw_res.signature
+        } else {
+            let key = if let Some(fp) = key_fingerprint {
+                lock.keys
+                    .iter()
+                    .find(|k| k.pubkey_info.fingerprint == fp)
+                    .ok_or_else(|| SignerError::KeyNotFound(fp.to_string()))?
+            } else {
+                lock.keys
+                    .get(lock.active_key_index)
+                    .ok_or(SignerError::NoIdentity)?
+            };
+            let sig = key.signing_key.sign(payload);
+            lock.record_event(
+                &corr_id,
+                "[APPLICATION EVENT]",
+                "SIGNATURE_GENERATED",
+                "Ed25519 signature generated in Dabao secure enclave",
+                Some(&format!("algorithm={}", SSH_KEY_TYPE)),
+            );
+            sig.to_bytes()
+        };
+        let ssh_signature_blob = encode_ed25519_signature_wire(&sig_bytes);
 
         Ok(SignResponsePayload {
             algorithm: SSH_KEY_TYPE.to_string(),
@@ -1758,6 +1879,9 @@ impl SignerService {
     /// Simulates hardware tamper (active mesh breach, glitch attack) triggering instant zeroization.
     pub fn trigger_hardware_tamper(&self, reason: &str) {
         if let Ok(mut lock) = self.inner.lock() {
+            if let Some(ref hw) = lock.hardware {
+                let _ = hw.trigger_tamper();
+            }
             lock.enclave.tamper.trigger_tamper(reason);
             // Zeroize private key material and active sessions
             lock.keys.clear();
@@ -1787,6 +1911,12 @@ impl SignerService {
             .inner
             .lock()
             .map_err(|e| SignerError::Internal(e.to_string()))?;
+        if let Some(ref hw) = lock.hardware {
+            let _ = hw.reset_enclave();
+            if let Ok(info) = hw.query_info() {
+                lock.hardware_pubkey_raw = Some(info.public_key);
+            }
+        }
         lock.enclave.tamper.reset();
         lock.enclave.owc.reset(0);
         lock.keys.clear();
