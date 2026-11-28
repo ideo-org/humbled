@@ -210,8 +210,12 @@ fn main() -> io::Result<()> {
                 println!("  --rounds, -r <ROUNDS>    Set number of challenge rounds (default: 1 or 2 with password)");
                 println!("  --unprotected-v01-bypass Legacy bypass mode: sign automatically without visual challenge");
                 println!("  --comment, -c <COMMENT>  Comment for ephemeral identity");
-                println!("  --serial <PORT>          Connect to physical Baochip Dabao USB serial port");
-                println!("  --hardware               Auto-detect physical Baochip Dabao USB serial port");
+                println!(
+                    "  --serial <PORT>          Connect to physical Baochip Dabao USB serial port"
+                );
+                println!(
+                    "  --hardware               Auto-detect physical Baochip Dabao USB serial port"
+                );
                 println!("  --no-auto-generate       Do not load or generate identity on start");
                 println!("  --help, -h               Show this help message");
                 return Ok(());
@@ -415,7 +419,10 @@ fn main() -> io::Result<()> {
                         "[REAL HARDWARE SILICON] Physical Baochip Dabao attached ({}, {})!",
                         info.chip, info.os
                     );
-                    println!("       OWC Counter: {} | TRNG Sample: 0x{}", info.owc, info.trng_hex);
+                    println!(
+                        "       OWC Counter: {} | TRNG Sample: 0x{}",
+                        info.owc, info.trng_hex
+                    );
                     println!("       Fingerprint: {}", pubkey.fingerprint);
                     println!(
                         "       Authorized Keys Line:\n       {}",

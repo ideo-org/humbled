@@ -57,6 +57,10 @@ pub enum SignerError {
     PayloadMismatch,
     #[error("Unknown or invalid session: {0}")]
     InvalidSession(String),
+    #[error("Invalid or unrecognized 6-digit device code")]
+    InvalidDeviceCode,
+    #[error("This one-time device code has already been used or invalidated")]
+    DeviceCodeConsumed,
     #[error("Verification throttled: must wait at least 2 seconds between attempts (FR-12)")]
     RateLimited,
     #[error("Session purpose mismatch: operation not permitted for this session type")]
@@ -105,6 +109,8 @@ pub type KeyState = ManagedKey;
 pub struct ActiveSession {
     pub session_id: String,
     pub challenge_id: String,
+    pub device_code: String,
+    pub device_code_claimed: bool,
     pub payload_digest: String,
     pub payload_len: usize,
     pub created_at: u64,
@@ -117,6 +123,28 @@ pub struct ActiveSession {
     pub challenge_data: ChallengeData,
     pub purpose: SessionPurpose,
     pub correlation_id: String,
+}
+
+fn normalize_device_code(raw: &str) -> Option<String> {
+    let digits: String = raw
+        .chars()
+        .filter(|c| !c.is_whitespace() && *c != '-')
+        .collect();
+    if digits.len() == 6 && digits.chars().all(|c| c.is_ascii_digit()) {
+        Some(digits)
+    } else {
+        None
+    }
+}
+
+fn generate_unique_device_code(trng: &DabaoTrng, owc: &DabaoOwc) -> String {
+    for _ in 0..64 {
+        let candidate = format!("{:06}", trng.next_u32_hardware() % 1_000_000);
+        if !owc.is_token_consumed(&format!("devcode:{candidate}")) {
+            return candidate;
+        }
+    }
+    format!("{:06}", trng.next_u32_hardware() % 1_000_000)
 }
 
 struct SignerInner {
@@ -686,6 +714,7 @@ impl SignerService {
         }
 
         // Enforce single active pending request rule
+        let mut expired_code_to_burn: Option<String> = None;
         if let Some(ref session) = lock.active_session {
             let is_terminal = matches!(
                 session.state,
@@ -696,11 +725,16 @@ impl SignerService {
             );
             if !is_terminal {
                 if now >= session.expires_at {
-                    // Session expired in place
+                    expired_code_to_burn = Some(session.device_code.clone());
                 } else {
                     return Err(SignerError::Busy);
                 }
             }
+        }
+        if let Some(old_code) = expired_code_to_burn {
+            lock.enclave
+                .owc
+                .consume_token(&format!("devcode:{old_code}"));
         }
 
         let correlation_id = req.correlation_id.clone().unwrap_or_else(|| {
@@ -712,6 +746,7 @@ impl SignerService {
         let challenge_num = lock.enclave.trng.next_u32_hardware();
         let session_id = format!("sess-{session_num:08x}");
         let challenge_id = format!("chal-{challenge_num:08x}");
+        let device_code = generate_unique_device_code(&lock.enclave.trng, &lock.enclave.owc);
 
         let password = lock.password.clone();
         let total_rounds = if lock.min_rounds == lock.max_rounds {
@@ -768,6 +803,13 @@ impl SignerService {
         );
         lock.record_event(
             &correlation_id,
+            "[APPLICATION EVENT]",
+            "DEVICE_CODE_ISSUED",
+            "One-time 6-digit device authorization PIN issued",
+            None,
+        );
+        lock.record_event(
+            &correlation_id,
             "[SIMULATED HARDWARE EVENT]",
             "TRNG_ENTROPY",
             "Hardware TRNG seeded session and challenge parameters",
@@ -777,6 +819,8 @@ impl SignerService {
         let session = ActiveSession {
             session_id: session_id.clone(),
             challenge_id: challenge_id.clone(),
+            device_code: device_code.clone(),
+            device_code_claimed: false,
             payload_digest: req.payload_digest.clone(),
             payload_len: req.payload_len,
             created_at: now,
@@ -799,6 +843,7 @@ impl SignerService {
             expires_at,
             timeout_secs: timeout,
             correlation_id: Some(correlation_id),
+            device_code,
         })
     }
 
@@ -825,6 +870,7 @@ impl SignerService {
         }
 
         // Enforce max 1 pending session across clients and purposes (FR-12)
+        let mut expired_code_to_burn: Option<String> = None;
         if let Some(ref sess) = lock.active_session {
             if now < sess.expires_at
                 && (sess.state == SessionState::Pending
@@ -833,6 +879,14 @@ impl SignerService {
             {
                 return Err(SignerError::Busy);
             }
+            if now >= sess.expires_at {
+                expired_code_to_burn = Some(sess.device_code.clone());
+            }
+        }
+        if let Some(old_code) = expired_code_to_burn {
+            lock.enclave
+                .owc
+                .consume_token(&format!("devcode:{old_code}"));
         }
 
         let session_num = lock.enclave.trng.next_u32_hardware();
@@ -840,6 +894,7 @@ impl SignerService {
         let session_id = format!("sess-adm-{session_num:08x}");
         let challenge_id = format!("chal-{challenge_num:08x}");
         let correlation_id = format!("admin-{session_num:08x}");
+        let device_code = generate_unique_device_code(&lock.enclave.trng, &lock.enclave.owc);
 
         let timeout = if timeout_secs == 0 { 60 } else { timeout_secs };
         let expires_at = now + timeout;
@@ -892,6 +947,8 @@ impl SignerService {
         let session = ActiveSession {
             session_id: session_id.clone(),
             challenge_id: challenge_id.clone(),
+            device_code: device_code.clone(),
+            device_code_claimed: false,
             payload_digest: "ADMIN_SESSION_LOGIN".to_string(),
             payload_len: 0,
             created_at: now,
@@ -913,7 +970,94 @@ impl SignerService {
             challenge_id,
             expires_at,
             timeout_secs: timeout,
+            device_code,
         })
+    }
+
+    /// Atomically claims and permanently burns a one-time 6-digit device PIN in Dabao OWC.
+    pub fn claim_device_code(&self, raw_code: &str) -> Result<ChallengeData, SignerError> {
+        let mut lock = self
+            .inner
+            .lock()
+            .map_err(|e| SignerError::Internal(e.to_string()))?;
+
+        if lock.enclave.tamper.is_tampered() {
+            return Err(SignerError::HardwareTamperDetected(
+                "hardware tamper active: device code claim rejected".to_string(),
+            ));
+        }
+
+        if lock.keys.is_empty() {
+            return Err(SignerError::NoIdentity);
+        }
+
+        let normalized = normalize_device_code(raw_code).ok_or(SignerError::InvalidDeviceCode)?;
+        let token_key = format!("devcode:{normalized}");
+
+        if lock.enclave.owc.is_token_consumed(&token_key) {
+            return Err(SignerError::DeviceCodeConsumed);
+        }
+
+        let now = current_timestamp_secs();
+        let (challenge_data, correlation_id, expired, already_used) = {
+            let session = lock
+                .active_session
+                .as_mut()
+                .ok_or(SignerError::InvalidDeviceCode)?;
+
+            if session.device_code != normalized {
+                return Err(SignerError::InvalidDeviceCode);
+            }
+
+            if now >= session.expires_at {
+                session.state = SessionState::Expired;
+                (
+                    session.challenge_data.clone(),
+                    session.correlation_id.clone(),
+                    true,
+                    false,
+                )
+            } else if session.device_code_claimed
+                || !matches!(
+                    session.state,
+                    SessionState::Pending | SessionState::Challenging
+                )
+            {
+                (
+                    session.challenge_data.clone(),
+                    session.correlation_id.clone(),
+                    false,
+                    true,
+                )
+            } else {
+                session.device_code_claimed = true;
+                if session.state == SessionState::Pending {
+                    session.state = SessionState::Challenging;
+                }
+                let mut data = session.challenge_data.clone();
+                data.timeout_remaining_secs = session.expires_at.saturating_sub(now);
+                (data, session.correlation_id.clone(), false, false)
+            }
+        };
+
+        if expired {
+            lock.enclave.owc.consume_token(&token_key);
+            return Err(SignerError::SessionExpired);
+        }
+
+        if already_used || !lock.enclave.owc.consume_token(&token_key) {
+            return Err(SignerError::DeviceCodeConsumed);
+        }
+
+        lock.record_event(
+            &correlation_id,
+            "[SIMULATED HARDWARE EVENT]",
+            "DEVICE_CODE_CLAIMED",
+            "One-time 6-digit device code claimed and burned in Dabao OWC",
+            None,
+        );
+
+        Ok(challenge_data)
     }
 
     /// Validates an active administrative session token.
@@ -979,6 +1123,10 @@ impl SignerService {
 
         if now >= session.expires_at {
             session.state = SessionState::Expired;
+            let expired_code = session.device_code.clone();
+            lock.enclave
+                .owc
+                .consume_token(&format!("devcode:{expired_code}"));
             return Err(SignerError::SessionExpired);
         }
 
@@ -1309,7 +1457,16 @@ impl SignerService {
             .lock()
             .map_err(|e| SignerError::Internal(e.to_string()))?;
 
-        let (sess_id, state, payload_digest, created_at, expires_at, purpose, correlation_id) = {
+        let (
+            sess_id,
+            state,
+            payload_digest,
+            created_at,
+            expires_at,
+            purpose,
+            correlation_id,
+            device_code,
+        ) = {
             let session = lock
                 .active_session
                 .as_mut()
@@ -1331,8 +1488,13 @@ impl SignerService {
                 session.expires_at,
                 session.purpose,
                 session.correlation_id.clone(),
+                session.device_code.clone(),
             )
         };
+
+        lock.enclave
+            .owc
+            .consume_token(&format!("devcode:{device_code}"));
 
         let key_fp = lock
             .keys
@@ -1861,6 +2023,24 @@ impl SignerService {
                     Err(e) => Response::error(
                         request.req_id,
                         &format!("Invalid simulate rollback json: {e}"),
+                    ),
+                }
+            }
+            Opcode::ClaimDeviceCode => {
+                let req_payload: Result<ClaimDeviceCodePayload, _> =
+                    serde_json::from_slice(&request.payload);
+                match req_payload {
+                    Ok(p) => match self.claim_device_code(&p.code) {
+                        Ok(resp) => {
+                            let payload = serde_json::to_vec(&resp).unwrap_or_default();
+                            Response::ok(request.req_id, payload)
+                                .unwrap_or_else(|e| Response::error(request.req_id, &e.to_string()))
+                        }
+                        Err(e) => Response::error(request.req_id, &e.to_string()),
+                    },
+                    Err(e) => Response::error(
+                        request.req_id,
+                        &format!("Invalid claim device code json: {e}"),
                     ),
                 }
             }
@@ -2884,5 +3064,81 @@ mod tests {
             .events
             .iter()
             .any(|e| e.provenance == "[SIMULATED HARDWARE EVENT]"));
+    }
+
+    #[test]
+    fn test_device_code_single_use_and_burn() {
+        let signer = SignerService::dabao_static();
+        signer.set_throttle_min_interval(Duration::ZERO);
+
+        let payload = b"ssh-oauth-device-payload";
+        let digest = hex::encode(Sha256::digest(payload));
+
+        let begin = signer
+            .begin_signing_request(&BeginSigningRequestPayload::new(digest, payload.len(), 60))
+            .unwrap();
+        assert_eq!(begin.device_code.len(), 6);
+        assert!(begin.device_code.chars().all(|c| c.is_ascii_digit()));
+
+        // Invalid format rejected
+        assert_eq!(
+            signer.claim_device_code("abc").unwrap_err(),
+            SignerError::InvalidDeviceCode
+        );
+
+        // Wrong 6-digit PIN rejected
+        let wrong_code = if begin.device_code == "000000" {
+            "999999"
+        } else {
+            "000000"
+        };
+        assert_eq!(
+            signer.claim_device_code(wrong_code).unwrap_err(),
+            SignerError::InvalidDeviceCode
+        );
+
+        // Hyphenated formatting (XXX-XXX) works once and burns the code in Dabao OWC
+        let formatted = format!("{}-{}", &begin.device_code[..3], &begin.device_code[3..]);
+        let chal = signer.claim_device_code(&formatted).unwrap();
+        assert_eq!(chal.session_id, begin.session_id);
+
+        // Second claim with exact same code MUST fail closed
+        assert_eq!(
+            signer.claim_device_code(&begin.device_code).unwrap_err(),
+            SignerError::DeviceCodeConsumed
+        );
+
+        // Dispatch via HMBL wire opcode 23 also rejects consumed code
+        let req = Request::new(
+            Opcode::ClaimDeviceCode,
+            77,
+            serde_json::to_vec(&ClaimDeviceCodePayload {
+                code: begin.device_code.clone(),
+            })
+            .unwrap(),
+        )
+        .unwrap();
+        let resp = signer.dispatch(&req);
+        assert_eq!(resp.status, StatusCode::Error);
+    }
+
+    #[test]
+    fn test_cancelled_session_burns_unclaimed_device_code() {
+        let signer = SignerService::dabao_static();
+        let begin = signer
+            .begin_signing_request(&BeginSigningRequestPayload::new(
+                "00112233445566778899aabbccddeeff00112233445566778899aabbccddeeff",
+                32,
+                60,
+            ))
+            .unwrap();
+
+        signer.cancel_request(&begin.session_id).unwrap();
+
+        // Attempting to claim a cancelled session's PIN must fail closed
+        assert_eq!(
+            signer.claim_device_code(&begin.device_code).unwrap_err(),
+            SignerError::DeviceCodeConsumed
+        );
     }
 }

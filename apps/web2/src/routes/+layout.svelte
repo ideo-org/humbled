@@ -1,83 +1,178 @@
 <script lang="ts">
+	import '@fontsource/geist/latin-400.css';
+	import '@fontsource/geist/latin-500.css';
+	import '@fontsource/geist/latin-600.css';
+	import '@fontsource/geist/latin-700.css';
+	import '@fontsource/jetbrains-mono/latin-400.css';
+	import '@fontsource/jetbrains-mono/latin-500.css';
+	import '@fontsource/jetbrains-mono/latin-600.css';
+	import '@fontsource/jetbrains-mono/latin-700.css';
 	import './layout.css';
+	import { onMount } from 'svelte';
+	import { page } from '$app/state';
 	import logo from '#lib/assets/logo.png';
+	import Icon from '#lib/components/Icon.svelte';
+	import { fetchSignerInfo } from '#lib/stores/api.js';
+	import { relayStore } from '#lib/stores/relay.svelte.js';
 	import type { LayoutProps } from './$types.js';
 
 	let { children }: LayoutProps = $props();
+
+	let mobileMenuOpen = $state(false);
+	let isEnclaveOnline = $state<boolean | null>(null);
+
+	const navItems = [
+		{ href: '/', label: 'Overview', match: (p: string) => p === '/' },
+		{
+			href: '/oauth/device',
+			label: 'Device Auth',
+			match: (p: string) => p.startsWith('/oauth/device') || p.startsWith('/auth/device')
+		},
+		{
+			href: '/usb',
+			label: 'USB',
+			match: (p: string) => p.startsWith('/usb')
+		},
+		{
+			href: '/esp32',
+			label: 'ESP32',
+			match: (p: string) => p.startsWith('/esp32')
+		},
+		{
+			href: '/settings',
+			label: 'Settings',
+			match: (p: string) => p.startsWith('/settings') || p.startsWith('/configuration')
+		},
+		{
+			href: '/sandbox',
+			label: 'Sandbox',
+			match: (p: string) => p.startsWith('/sandbox') || p.startsWith('/playground')
+		}
+	];
+
+	onMount(async () => {
+		const res = await fetchSignerInfo();
+		isEnclaveOnline = Boolean(res.ok && res.data);
+	});
 </script>
 
 <svelte:head>
-	<title>Humbled — Visual SSH Authorization</title>
-	<meta name="description" content="Hardware-enforced SSH signing challenge and authorization interface" />
+	<title>Humbled — Hardware-Enforced SSH Authentication</title>
+	<meta
+		name="description"
+		content="Zero-trust hardware enclave SSH signing and one-time device authorization"
+	/>
 	<link rel="icon" type="image/png" href={logo} />
 </svelte:head>
 
-<div class="min-h-screen bg-[#06070a] text-zinc-100 flex flex-col items-center justify-between selection:bg-white/20 selection:text-white font-sans antialiased">
-	<!-- Atmospheric Minimalist Radial Glow -->
+<div class="min-h-screen bg-[#0d0f0e] text-on-surface flex flex-col selection:bg-primary/25 selection:text-primary font-sans antialiased">
+	<!-- Subtle Cryptographic Obsidian Backdrop -->
 	<div class="fixed inset-0 pointer-events-none overflow-hidden z-0">
-		<div class="absolute -top-48 left-1/2 -translate-x-1/2 w-[800px] h-[400px] bg-gradient-to-b from-white/[0.04] to-transparent blur-[140px] rounded-full"></div>
-		<div class="absolute bottom-0 right-1/4 w-[500px] h-[300px] bg-sky-500/[0.02] blur-[150px] rounded-full"></div>
+		<div class="absolute -top-48 left-1/2 -translate-x-1/2 w-[820px] h-[380px] bg-primary/[0.06] blur-[150px] rounded-full"></div>
 	</div>
 
-	<!-- Top Luxury Brand Header -->
-	<header class="w-full max-w-3xl px-4 pt-7 pb-2 relative z-10">
-		<div class="flex items-center justify-between border-b border-white/[0.08] pb-5">
-			<a href="/" class="flex items-center gap-3.5 group text-left">
-				<div class="h-10 w-10 rounded-2xl bg-white/[0.03] border border-white/10 p-1 shadow-2xl group-hover:border-white/30 transition-all flex items-center justify-center overflow-hidden">
-					<img src={logo} alt="Humbled Logo" class="h-full w-full object-contain filter brightness-110 drop-shadow-[0_0_8px_rgba(255,255,255,0.2)] group-hover:scale-105 transition-transform" />
-				</div>
-				<div>
-					<div class="flex items-center gap-2">
-						<h1 class="text-lg font-black tracking-[0.2em] text-white">
-							HUMBLED
-						</h1>
-						<span class="text-[9px] font-mono px-1.5 py-0.5 rounded bg-white/[0.06] border border-white/[0.1] text-zinc-400 font-semibold tracking-wider">
-							v0.3 ENCLAVE
-						</span>
+	<!-- Enterprise MPA Top Navigation Bar -->
+	<header class="sticky top-0 z-40 w-full bg-surface-container-lowest/85 backdrop-blur-xl border-b border-outline-variant/40">
+		<div class="max-w-6xl mx-auto px-4 sm:px-6 h-16 flex items-center justify-between gap-4">
+			<div class="flex items-center gap-3 shrink-0">
+				<a href="/" class="flex items-center gap-3 group">
+					<div class="h-9 w-9 rounded-lg bg-surface-container-low border border-outline-variant/60 p-1.5 flex items-center justify-center group-hover:border-primary/40 transition-colors">
+						<img src={logo} alt="Humbled Logo" class="h-full w-full object-contain brightness-110" />
 					</div>
-					<p class="text-xs text-zinc-400 tracking-wide font-mono mt-0.5">
-						Your laptop can ask. The chip decides.
-					</p>
-				</div>
-			</a>
+					<div>
+						<div class="flex items-center gap-2">
+							<h1 class="text-sm font-bold tracking-[0.2em] text-on-surface font-mono">
+								HUMBLED
+							</h1>
+							<span class="hidden sm:inline-flex items-center gap-1.5 text-[10px] font-mono px-2 py-0.5 rounded border border-outline-variant/50 bg-surface-container-low text-on-surface-variant uppercase tracking-wider">
+								<span
+									class="h-1.5 w-1.5 rounded-full {isEnclaveOnline === true
+										? 'bg-primary'
+										: isEnclaveOnline === false
+											? 'bg-outline'
+											: 'bg-secondary animate-pulse'}"
+								></span>
+								<span>{isEnclaveOnline ? 'Enclave Online' : isEnclaveOnline === false ? 'Standalone' : 'Checking'}</span>
+							</span>
+						</div>
+						<p class="hidden sm:block text-[11px] text-on-surface-variant font-mono">
+							Your laptop can ask. The chip decides.
+						</p>
+					</div>
+				</a>
+			</div>
 
-			<nav class="flex items-center gap-2 font-mono">
-				<a
-					href="/sandbox"
-					class="px-3 py-1.5 rounded-xl text-xs font-semibold bg-white/[0.04] hover:bg-white/[0.08] text-zinc-300 border border-white/[0.08] hover:border-white/20 transition-all flex items-center gap-1.5"
-				>
-					<span class="inline-block h-1.5 w-1.5 rounded-full bg-emerald-400 animate-pulse"></span>
-					<span>Sandbox</span>
-				</a>
-				<a
-					href="/"
-					class="px-3 py-1.5 rounded-xl text-xs font-semibold bg-white/[0.02] hover:bg-white/[0.06] text-zinc-400 hover:text-zinc-200 border border-white/[0.06] hover:border-white/15 transition-all"
-				>
-					Dashboard
-				</a>
+			<!-- Desktop MPA Links -->
+			<nav class="hidden md:flex items-center gap-1.5 font-mono text-xs" aria-label="Primary navigation">
+				{#each navItems as item (item.href)}
+					{@const active = item.match(page.url.pathname)}
+					<a
+						href={item.href}
+						aria-current={active ? 'page' : undefined}
+						class="px-3 py-1.5 rounded-lg transition-all border {active
+							? 'bg-primary/10 text-primary border-primary/40 font-semibold shadow-[0_0_12px_rgba(34,229,139,0.12)]'
+							: 'text-on-surface-variant border-transparent hover:text-on-surface hover:bg-surface-container-low'}"
+					>
+						{item.label}
+					</a>
+				{/each}
 			</nav>
+
+			<!-- Mobile Nav Toggle -->
+			<button
+				type="button"
+				onclick={() => (mobileMenuOpen = !mobileMenuOpen)}
+				class="md:hidden inline-flex items-center justify-center w-9 h-9 rounded-lg border border-outline-variant/60 bg-surface-container-low text-on-surface hover:border-primary/40 hover:text-primary transition-colors cursor-pointer"
+				aria-label={mobileMenuOpen ? 'Close menu' : 'Open menu'}
+				aria-expanded={mobileMenuOpen}
+			>
+				<Icon name={mobileMenuOpen ? 'close' : 'menu'} class="w-5 h-5" />
+			</button>
 		</div>
 
-		<!-- Protocol Mode Banner -->
-		<div class="mt-3.5 py-1.5 px-3 rounded-xl bg-white/[0.02] border border-white/[0.06] text-zinc-400 text-[10px] font-mono tracking-[0.18em] text-center uppercase">
-			DEVELOPMENT MODE — CHALLENGE-GATED SIGNING (PRD v0.2)
-		</div>
+		{#if mobileMenuOpen}
+			<div class="md:hidden border-t border-outline-variant/40 bg-surface-container-lowest/95 px-4 py-3">
+				<nav class="flex flex-col gap-1.5 font-mono text-xs" aria-label="Mobile navigation">
+					{#each navItems as item (item.href)}
+						{@const active = item.match(page.url.pathname)}
+						<a
+							href={item.href}
+							onclick={() => (mobileMenuOpen = false)}
+							aria-current={active ? 'page' : undefined}
+							class="px-3 py-2 rounded-lg border transition-colors {active
+								? 'bg-primary/10 text-primary border-primary/40 font-semibold'
+								: 'text-on-surface-variant border-transparent hover:text-on-surface hover:bg-surface-container-low'}"
+						>
+							{item.label}
+						</a>
+					{/each}
+				</nav>
+			</div>
+		{/if}
 	</header>
 
-	<!-- Main Body Layout -->
-	<main class="w-full max-w-3xl px-4 py-4 relative z-10 flex-1">
+	<!-- Main Content -->
+	<main class="w-full max-w-6xl mx-auto px-4 sm:px-6 py-6 sm:py-8 relative z-10 flex-1">
 		{@render children()}
 	</main>
 
-	<!-- Footer -->
-	<footer class="w-full max-w-3xl px-4 py-6 border-t border-white/[0.06] text-center space-y-1 relative z-10 text-xs text-zinc-400 font-mono">
-		<div class="flex items-center justify-center gap-2 text-zinc-400">
-			<span>Humbled v2 (SvelteKit + Svelte 5)</span>
-			<span>•</span>
-			<span>Hardware Enclave Relay: 127.0.0.1:44555</span>
+	<!-- Clean Enterprise Footer -->
+	<footer class="w-full border-t border-outline-variant/40 bg-surface-container-lowest/60 relative z-10">
+		<div class="max-w-6xl mx-auto px-4 sm:px-6 py-5 flex flex-col sm:flex-row items-center justify-between gap-2 text-xs font-mono text-on-surface-variant">
+			<div class="flex items-center gap-2">
+				<span class="text-on-surface font-semibold">Humbled</span>
+				<span class="text-outline">•</span>
+				<span>Hardware-Enforced SSH Authentication</span>
+			</div>
+			<div class="flex items-center gap-3 text-[11px] text-outline">
+				<a href="/usb" class="hover:text-primary transition-colors">
+					Channel: {relayStore.transportMode === 'usb' ? 'USB Only' : relayStore.transportMode === 'esp32' ? 'ESP32 Only' : 'ESP32 + USB'}
+				</a>
+				<span>•</span>
+				<a href="/settings" class="hover:text-primary transition-colors">
+					Relay: {relayStore.displayEndpoint}
+				</a>
+			</div>
 		</div>
-		<p class="text-[11px] text-zinc-400">
-			Zero-trust local signing protocol. SSH private keys never cross the microkernel bus.
-		</p>
 	</footer>
 </div>

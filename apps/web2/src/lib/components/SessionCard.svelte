@@ -10,6 +10,7 @@
 		round?: number;
 		totalRounds?: number;
 		status?: SessionStatus;
+		deviceCode?: string;
 	}
 
 	let {
@@ -20,7 +21,8 @@
 		urgency,
 		round = 1,
 		totalRounds = 1,
-		status = 'Challenging'
+		status = 'Challenging',
+		deviceCode = ''
 	}: Props = $props();
 
 	let copiedField = $state<string | null>(null);
@@ -35,116 +37,124 @@
 			}
 		}, 1500);
 	}
+
+	const formattedCode = $derived(
+		deviceCode && deviceCode.length === 6
+			? `${deviceCode.slice(0, 3)}-${deviceCode.slice(3)}`
+			: deviceCode
+	);
 </script>
 
-<div class="rounded-3xl border border-white/[0.08] bg-gradient-to-b from-[#0e1017]/90 to-[#090b10]/95 p-5 sm:p-6 backdrop-blur-2xl shadow-2xl space-y-4">
-	<!-- Top Metadata Grid -->
+<div class="rounded-xl border border-outline-variant/60 bg-surface-container-low p-5 sm:p-6 shadow-2xl space-y-4">
 	<div class="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
-		<!-- Session ID -->
 		<div class="space-y-1.5">
-			<div class="flex items-center justify-between text-[11px] font-mono uppercase tracking-[0.15em] text-zinc-400">
-				<span>Session Identifier</span>
+			<div class="flex items-center justify-between text-[11px] font-mono uppercase tracking-wider text-on-surface-variant">
+				<span>{formattedCode ? 'Verified Session' : 'Session Identifier'}</span>
 				{#if sessionId}
 					<button
 						type="button"
-						class="text-zinc-500 hover:text-white transition-colors cursor-pointer"
+						class="text-outline hover:text-primary transition-colors cursor-pointer"
 						onclick={() => copyToClipboard(sessionId, 'session')}
 					>
-						{copiedField === 'session' ? '✓ Copied' : 'Copy'}
+						{copiedField === 'session' ? 'Copied' : 'Copy'}
 					</button>
 				{/if}
 			</div>
 			<div
-				class="font-mono text-xs text-zinc-200 bg-black/50 px-3 py-2 rounded-xl border border-white/[0.06] truncate flex items-center justify-between"
+				class="font-mono text-xs text-on-surface bg-surface-container-lowest px-3 py-2 rounded-lg border border-outline-variant/40 truncate flex items-center justify-between gap-2"
 				title={sessionId}
 			>
-				<span class="truncate">{sessionId || 'Awaiting session token...'}</span>
-				<span class="text-[10px] text-zinc-400 font-mono px-1.5 py-0.5 rounded bg-white/[0.06] border border-white/[0.08] ml-2 shrink-0">
-					R{round}{totalRounds > 1 ? `/${totalRounds}` : ''}
-				</span>
+				<span class="truncate">{sessionId || 'Awaiting session...'}</span>
+				<div class="flex items-center gap-1.5 shrink-0">
+					{#if formattedCode}
+						<span class="text-[10px] font-mono px-1.5 py-0.5 rounded bg-primary/10 text-primary border border-primary/30">
+							{formattedCode}
+						</span>
+					{/if}
+					<span class="text-[10px] text-on-surface-variant font-mono px-1.5 py-0.5 rounded bg-surface-container border border-outline-variant/40">
+						R{round}{totalRounds > 1 ? `/${totalRounds}` : ''}
+					</span>
+				</div>
 			</div>
 		</div>
 
-		<!-- Key Fingerprint -->
 		<div class="space-y-1.5">
-			<div class="flex items-center justify-between text-[11px] font-mono uppercase tracking-[0.15em] text-zinc-400">
-				<span>Key Fingerprint (Ed25519)</span>
+			<div class="flex items-center justify-between text-[11px] font-mono uppercase tracking-wider text-on-surface-variant">
+				<span>Signing Key (Ed25519)</span>
 				{#if fingerprint}
 					<button
 						type="button"
-						class="text-zinc-500 hover:text-white transition-colors cursor-pointer"
+						class="text-outline hover:text-primary transition-colors cursor-pointer"
 						onclick={() => copyToClipboard(fingerprint, 'fingerprint')}
 					>
-						{copiedField === 'fingerprint' ? '✓ Copied' : 'Copy'}
+						{copiedField === 'fingerprint' ? 'Copied' : 'Copy'}
 					</button>
 				{/if}
 			</div>
 			<div
-				class="font-mono text-xs text-emerald-400 bg-black/50 px-3 py-2 rounded-xl border border-white/[0.06] truncate"
+				class="font-mono text-xs text-primary bg-surface-container-lowest px-3 py-2 rounded-lg border border-outline-variant/40 truncate"
 				title={fingerprint}
 			>
-				{fingerprint || 'Resolving on-chip public key...'}
+				{fingerprint || 'Resolving enclave public key...'}
 			</div>
 		</div>
 	</div>
 
-	<!-- Challenge Payload Digest SHA-256 -->
 	<div class="space-y-1.5">
-		<div class="flex items-center justify-between text-[11px] font-mono uppercase tracking-[0.15em] text-zinc-400">
-			<span>Challenge Payload Digest (SHA256)</span>
+		<div class="flex items-center justify-between text-[11px] font-mono uppercase tracking-wider text-on-surface-variant">
+			<span>Payload Digest (SHA-256)</span>
 			{#if digest}
 				<button
 					type="button"
-					class="text-zinc-500 hover:text-white transition-colors cursor-pointer"
+					class="text-outline hover:text-primary transition-colors cursor-pointer"
 					onclick={() => copyToClipboard(digest, 'digest')}
 				>
-					{copiedField === 'digest' ? '✓ Copied' : 'Copy'}
+					{copiedField === 'digest' ? 'Copied' : 'Copy'}
 				</button>
 			{/if}
 		</div>
 		<div
-			class="font-mono text-[11px] text-zinc-400 bg-black/50 px-3 py-2 rounded-xl border border-white/[0.06] truncate tracking-wider"
+			class="font-mono text-[11px] text-on-surface-variant bg-surface-container-lowest px-3 py-2 rounded-lg border border-outline-variant/40 truncate tracking-wide"
 			title={digest}
 		>
-			{digest || 'No challenge payload digest registered'}
+			{digest || 'No payload digest bound'}
 		</div>
 	</div>
 
-	<!-- Reactive Authorization Window Timer -->
 	<div
-		class="flex items-center justify-between px-4 py-3 rounded-2xl border transition-all duration-300
+		class="flex items-center justify-between px-4 py-3 rounded-lg border transition-all duration-300
 		{urgency === 'critical'
-			? 'bg-red-950/20 border-red-500/40 text-red-200'
+			? 'bg-error/10 border-error/40 text-error'
 			: urgency === 'warning'
-				? 'bg-amber-950/20 border-amber-500/40 text-amber-200'
-				: 'bg-white/[0.02] border-white/[0.08] text-zinc-300'}"
+				? 'bg-amber-500/10 border-amber-500/40 text-amber-200'
+				: 'bg-surface-container-lowest border-outline-variant/40 text-on-surface'}"
 	>
 		<div class="flex items-center gap-2.5">
 			<span
 				class="h-2 w-2 rounded-full
 				{urgency === 'critical'
-					? 'bg-red-400 animate-ping'
+					? 'bg-error animate-ping'
 					: urgency === 'warning'
 						? 'bg-amber-400 animate-pulse'
-						: 'bg-emerald-400 animate-pulse'}"
+						: 'bg-primary animate-pulse'}"
 			></span>
-			<span class="text-xs uppercase font-mono tracking-wider text-zinc-400">
-				Authorization Window
+			<span class="text-xs uppercase font-mono tracking-wider text-on-surface-variant">
+				Authorization Window {status !== 'Challenging' ? `(${status})` : ''}
 			</span>
 		</div>
 
 		<div class="flex items-baseline gap-1.5 font-mono">
 			<span
-				class="text-xl sm:text-2xl font-black tabular-nums tracking-tight
+				class="text-xl sm:text-2xl font-bold tabular-nums tracking-tight
 				{urgency === 'critical'
-					? 'text-red-400 animate-pulse'
+					? 'text-error animate-pulse'
 					: urgency === 'warning'
-						? 'text-amber-400'
-						: 'text-white'}"
+						? 'text-amber-300'
+						: 'text-primary'}"
 			>
 				{remainingSeconds}
 			</span>
-			<span class="text-xs text-zinc-500 font-semibold">seconds</span>
+			<span class="text-xs text-outline font-medium">s</span>
 		</div>
 	</div>
 </div>

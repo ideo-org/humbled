@@ -10,6 +10,8 @@ export type SessionStatus =
 	| 'Cancelled'
 	| 'Error';
 
+export type DeviceCodeErrorReason = 'invalid' | 'consumed' | 'expired' | 'offline' | null;
+
 export interface ColorBuckets {
 	red: string[];
 	green: string[];
@@ -19,6 +21,7 @@ export interface ColorBuckets {
 
 export interface ChallengeData {
 	session_id: string;
+	challenge_id?: string;
 	round: number;
 	total_rounds?: number;
 	buckets?: ColorBuckets;
@@ -27,20 +30,44 @@ export interface ChallengeData {
 	timeout_remaining_secs?: number;
 	payload_digest: string;
 	key_fingerprint?: string;
+	correlation_id?: string;
 	created_at?: string;
-	expected_direction?: Direction; // Developer sandbox mock metadata
+	expected_direction?: Direction; // Sandbox simulation metadata
+}
+
+export type TransportMode = 'both' | 'usb' | 'esp32';
+
+export interface TransportConfigInfo {
+	mode: TransportMode;
+	usb_enabled: boolean;
+	esp32_enabled: boolean;
+	locked?: boolean;
+	hardware_serial_attached?: boolean;
+	available_routes?: string[];
+}
+
+export interface SignerAuthInfo {
+	mode: string;
+	provider: string;
+	totp_augmented: boolean;
 }
 
 export interface SignerInfo {
 	version?: {
-		protocol: number;
-		implementation: string;
+		name?: string;
+		version?: string;
+		tagline?: string;
+		banner?: string;
+		protocol?: number;
+		implementation?: string;
 	};
 	public_key?: {
 		algorithm: string;
 		authorized_keys_line: string;
 		fingerprint: string;
 	};
+	auth?: SignerAuthInfo;
+	transport?: TransportConfigInfo;
 }
 
 export interface ApiResponse<T = unknown> {
@@ -50,6 +77,7 @@ export interface ApiResponse<T = unknown> {
 	raw?: string;
 	version?: SignerInfo['version'];
 	public_key?: SignerInfo['public_key'];
+	auth?: SignerAuthInfo;
 }
 
 export interface SubmitResponsePayload {
@@ -73,6 +101,7 @@ export interface AdminSessionStartResponse {
 	challenge_id: string;
 	expires_at: number;
 	timeout_secs: number;
+	device_code?: string;
 }
 
 export interface AdminValidateResponse {

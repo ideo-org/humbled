@@ -43,6 +43,7 @@ OP_GET_CHALLENGE = 7
 OP_SUBMIT_RESPONSE = 8
 OP_GET_SESSION_STATUS = 9
 OP_CANCEL_REQUEST = 10
+OP_CLAIM_DEVICE_CODE = 23
 
 
 def call_signer(signer_addr: str, opcode: int, payload_dict=None) -> dict:
@@ -103,12 +104,24 @@ class Esp32SimHandler(BaseHTTPRequestHandler):
     device_model = "ESP32-WROOM-32"
     flash_size = "4MB (1.5MB SPIFFS)"
 
+    def _send_cors_headers(self):
+        self.send_header("Access-Control-Allow-Origin", "*")
+        self.send_header("Access-Control-Allow-Methods", "GET, POST, DELETE, OPTIONS")
+        self.send_header("Access-Control-Allow-Headers", "Content-Type, Authorization")
+        self.send_header("Access-Control-Allow-Private-Network", "true")
+
+    def do_OPTIONS(self):
+        self.send_response(204)
+        self._send_cors_headers()
+        self.send_header("Content-Length", "0")
+        self.end_headers()
+
     def _send_json(self, status_code: int, data: dict):
         body = json.dumps(data).encode("utf-8")
         self.send_response(status_code)
         self.send_header("Content-Type", "application/json; charset=utf-8")
         self.send_header("Content-Length", str(len(body)))
-        self.send_header("Access-Control-Allow-Origin", "*")
+        self._send_cors_headers()
         self.send_header("Cache-Control", "no-cache, no-store, must-revalidate")
         self.send_header("X-ESP32-Simulation", "true")
         self.send_header("X-ESP32-Device", self.device_model)
@@ -139,7 +152,7 @@ class Esp32SimHandler(BaseHTTPRequestHandler):
         self.send_header("X-ESP32-Simulation", "true")
         self.send_header("X-ESP32-Device", self.device_model)
         self.send_header("X-Humbled-Client", "web2")
-        self.send_header("Access-Control-Allow-Origin", "*")
+        self._send_cors_headers()
         self.end_headers()
         self.wfile.write(content)
 
@@ -252,6 +265,15 @@ class Esp32SimHandler(BaseHTTPRequestHandler):
             body = json.loads(body_bytes.decode("utf-8"))
         except json.JSONDecodeError:
             self._send_json(400, {"ok": False, "error": "Malformed JSON payload"})
+            return
+
+        if path == "/api/device/claim" or path == "/api/oauth/device/claim":
+            code = str(body.get("code", "")).strip()
+            if not code:
+                self._send_json(400, {"ok": False, "error": "6-digit device code is required"})
+                return
+            res = call_signer(self.signer_addr, OP_CLAIM_DEVICE_CODE, {"code": code})
+            self._send_json(200 if res.get("ok") else 400, res)
             return
 
         if path == "/api/response":

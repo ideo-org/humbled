@@ -43,6 +43,7 @@ pub enum Opcode {
     ResetEnclave = 20,
     GetEventLog = 21,
     SimulateRollback = 22,
+    ClaimDeviceCode = 23,
 }
 
 impl TryFrom<u8> for Opcode {
@@ -73,6 +74,7 @@ impl TryFrom<u8> for Opcode {
             20 => Ok(Opcode::ResetEnclave),
             21 => Ok(Opcode::GetEventLog),
             22 => Ok(Opcode::SimulateRollback),
+            23 => Ok(Opcode::ClaimDeviceCode),
             other => Err(ProtocolError::UnsupportedOpcode(other)),
         }
     }
@@ -499,6 +501,13 @@ pub struct BeginSigningResponsePayload {
     pub timeout_secs: u64,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub correlation_id: Option<String>,
+    #[serde(default)]
+    pub device_code: String,
+}
+
+#[derive(serde::Serialize, serde::Deserialize, Debug, Clone, PartialEq, Eq)]
+pub struct ClaimDeviceCodePayload {
+    pub code: String,
 }
 
 #[derive(serde::Serialize, serde::Deserialize, Debug, Clone, PartialEq, Eq)]
@@ -625,6 +634,8 @@ pub struct BeginAdminSessionResponse {
     pub challenge_id: String,
     pub expires_at: u64,
     pub timeout_secs: u64,
+    #[serde(default)]
+    pub device_code: String,
 }
 
 #[derive(serde::Serialize, serde::Deserialize, Debug, Clone, PartialEq, Eq)]
@@ -2076,6 +2087,14 @@ Eagp7/dv/A6/Qyk8noDDgO4fO5RNSIRGh0vPbbt3g8BJf+Ub2mqVCiFoDUhbC3YVYqmMqm\n\
         assert_eq!(Opcode::try_from(20).unwrap(), Opcode::ResetEnclave);
         assert_eq!(Opcode::try_from(21).unwrap(), Opcode::GetEventLog);
         assert_eq!(Opcode::try_from(22).unwrap(), Opcode::SimulateRollback);
+        assert_eq!(Opcode::try_from(23).unwrap(), Opcode::ClaimDeviceCode);
+
+        let claim = ClaimDeviceCodePayload {
+            code: "482910".to_string(),
+        };
+        let ser_claim = serde_json::to_string(&claim).unwrap();
+        let de_claim: ClaimDeviceCodePayload = serde_json::from_str(&ser_claim).unwrap();
+        assert_eq!(de_claim.code, "482910");
 
         let evt = EventRecord {
             id: 1,

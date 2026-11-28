@@ -1,48 +1,46 @@
-# Humbled Web2 Client Development & Architecture (v0.3)
+# Humbled Web2 Enterprise MPA Architecture
 
 **Application:** `apps/web2`  
-**Framework:** SvelteKit 5 + `@sveltejs/adapter-static`  
-**Purpose:** Responsive, static single-page interface for visual challenge authorization.
+**Framework:** SvelteKit 5 + `@sveltejs/adapter-static` & `@sveltejs/adapter-cloudflare`  
+**Purpose:** Multi-page enterprise interface for single-use device PIN authorization, direct USB & ESP32 transport management, key configuration, and sandbox evaluation.
 
 ---
 
-## 1. Overview & Principles
+## 1. Overview & Routes
 
-`apps/web2` is Humbled's second official client interface:
-- **Zero Server Runtime Dependency:** Pre-rendered to 100% static HTML, JavaScript, and CSS. Runs identically when served by Node, Bun, Python loopback, or an ESP32 microcontroller with 1.5MB SPIFFS flash.
-- **Responsive Design:** Optimized for both desktop displays and narrow mobile viewports ($320\text{px}+$) in portrait and landscape orientations.
-- **Physical & Visual D-Pad:** Large touch/click buttons for Up, Down, Left, Right, and Skip, with keyboard arrow-key navigation.
-- **Strict Separation of Authority:** Does NOT perform challenge verification, store private keys, or maintain signing authority. All verification is handled by the backend microkernel.
+`apps/web2` serves cleanly from `humbled-agent --http-listen`, the ESP32 SPIFFS flash partition (`<= 1.5 MB`), `apps/web/server.py`, or Cloudflare Pages:
+- `/` — Enterprise overview, enclave key status, and quick PIN launcher.
+- `/oauth/device` (`/auth/device` alias) — Clean 6-digit OAuth-style device confirmation (`Connect & Authorize` burns single-use PIN atomically via `POST /api/device/claim` in Dabao OWC memory).
+- `/usb` — Direct USB-C CDC-ACM hardware workflow (`/dev/cu.usbmodem*` on macOS, `/dev/ttyACM*` on Linux, zero ESP32 LCD required) and USB-only security policy toggle.
+- `/esp32` — ESP32 SPIFFS & wireless bridge management (automatically locked out when `USB Direct Only` mode is active).
+- `/settings` (`/configuration` alias) — Relay URL, transport mode policy (`both` / `usb` / `esp32`), on-chip SSH Key Manager, TOTP policy, and OpenSSH diagnostics wizard.
+- `/sandbox` (`/playground` alias) — Offline challenge simulator, glitch sensors, fault-injection attack console, and correlated event log.
 
 ---
 
 ## 2. Directory Structure
 
-```
+```text
 apps/web2/
-├── package.json               # SvelteKit + adapter-static configuration
-├── svelte.config.js           # Static adapter prerender setup
-├── vite.config.ts             # Vite build pipeline
+├── package.json
+├── vite.config.ts             # Dual Cloudflare + static adapter
 ├── src/
-│   ├── app.html               # Minimal HTML5 shell
 │   ├── routes/
-│   │   ├── +layout.svelte     # Application layout, branding, and status footer
-│   │   ├── +page.svelte       # Active authorization session view
-│   │   └── sandbox/
-│   │       └── +page.svelte   # Developer sandbox (offline mock challenge generator)
+│   │   ├── +layout.svelte     # Enterprise Obsidian shell & MPA navigation
+│   │   ├── +page.svelte       # Overview & quick PIN launcher
+│   │   ├── oauth/device/      # Single-use 6-digit PIN click-to-claim flow
+│   │   ├── usb/               # Direct USB Serial host hub (Mac/Linux USB-C)
+│   │   ├── esp32/             # ESP32 SPIFFS bridge configuration
+│   │   ├── settings/          # Relay endpoint, transport policy, keys & wizard
+│   │   └── sandbox/           # Simulator, glitch sensors & attack console
 │   └── lib/
-│       ├── types/
-│       │   └── protocol.ts    # Unified contract types
+│       ├── types/protocol.ts  # Unified contract & transport types
 │       ├── stores/
-│       │   ├── api.ts         # REST API fetch client & mock generator
-│       │   └── challenge.svelte.ts # Svelte 5 reactive challenge state
+│       │   ├── api.ts         # REST client & standalone evaluation store
+│       │   ├── relay.svelte.ts# Dynamic relay URL & transport mode store
+│       │   └── challenge.svelte.ts
 │       └── components/
-│           ├── ChallengeGrid.svelte  # Scrambled letter/color group display
-│           ├── DirectionPad.svelte   # Up/Down/Left/Right/Skip controls
-│           ├── StatusBanner.svelte   # Lifecycle state badge
-│           ├── SessionCard.svelte    # Session digest, fingerprint, and timer
-│           └── KeyInfoModal.svelte   # Public key inspector modal
-└── build/                     # Production static build output (~230 KB total)
+└── build/                     # Production static bundle (~790 KB total, < 1.5 MB SPIFFS)
 ```
 
 ---

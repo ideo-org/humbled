@@ -19,10 +19,11 @@
 
 | Deployment Profile | Client UI | Static Hosting Target | Authoritative Backend | Status |
 |---|---|---|---|---|
-| **A: Host Web2 Console (Default)** | `apps/web2` (SvelteKit 5) | Coordinator (`apps/web/server.py` on `127.0.0.1:9999`) | Hosted Xous / Dabao Enclave (`127.0.0.1:44555`) | **Primary (v0.7)** |
-| **B: Legacy Web UI** | `apps/web` (Vanilla JS) | Coordinator (`apps/web/server.py --client web --port 9999`) | Hosted Xous / Dabao Enclave (`127.0.0.1:44555`) | Supported (Baseline) |
-| **C: Simulated ESP32 Bridge** | `apps/web2` (SvelteKit 5) | `sim/esp32/runner.py` (`434 KB / 1.5 MB SPIFFS`) | Hosted Xous / Dabao Enclave (`127.0.0.1:44555`) | **CI Verified** |
-| **D: Physical ESP32 Board** | `apps/web2` (SvelteKit 5) | ESP32-WROOM-32 (`firmware/esp32-web-bridge/`) | Physical Baochip-1x / Dabao Silicon | Hardware Pending |
+| **A: Host USB Direct + Built-in Bridge (Recommended Hardware-Light)** | `apps/web2` (SvelteKit 5) | `humbled-agent --http-listen 127.0.0.1:9999 --transport usb` | Physical Dabao USB Serial (`--hardware`) | **Supported (macOS / Linux)** |
+| **B: Host Coordinator (Hybrid `/usb` + `/esp32`)** | `apps/web2` (SvelteKit 5) | `humbled-agent --http-listen` or `apps/web/server.py` on `127.0.0.1:9999` | Hosted Xous / Dabao Enclave (`127.0.0.1:44555`) | **Primary (Default)** |
+| **C: Simulated ESP32 Bridge** | `apps/web2` (SvelteKit 5) | `sim/esp32/runner.py` (`< 1.5 MB SPIFFS`) | Hosted Xous / Dabao Enclave (`127.0.0.1:44555`) | **CI Verified** |
+| **D: Physical ESP32 Board** | `apps/web2` (SvelteKit 5) | ESP32-WROOM-32 (`firmware/esp32-web-bridge/`) | Physical Baochip-1x / Dabao Silicon | Hardware Optional |
+| **E: Legacy Web UI (Deprecated)** | `apps/web` (Vanilla JS) | Coordinator (`apps/web/server.py --client web --port 9999`) | Hosted Xous / Dabao Enclave (`127.0.0.1:44555`) | Deprecated |
 
 ---
 

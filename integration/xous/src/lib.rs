@@ -180,6 +180,16 @@ impl HumbledClient {
         Ok(chal_resp)
     }
 
+    /// Atomically claim and burn a one-time 6-digit device code to obtain its challenge.
+    pub fn claim_device_code(&mut self, code: &str) -> Result<ChallengeData, BridgeError> {
+        let req_payload = serde_json::to_vec(&ClaimDeviceCodePayload {
+            code: code.to_string(),
+        })?;
+        let resp = self.call(Opcode::ClaimDeviceCode, req_payload)?;
+        let chal_resp: ChallengeData = serde_json::from_slice(&resp.payload)?;
+        Ok(chal_resp)
+    }
+
     /// Submit a user challenge response (v0.2).
     pub fn submit_response(
         &mut self,

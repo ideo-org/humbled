@@ -7,6 +7,8 @@
 		resetEnclave,
 		simulateRollback
 	} from '../stores/api.js';
+	import { relayStore } from '../stores/relay.svelte.js';
+	import Icon from './Icon.svelte';
 
 	interface Props {
 		adminToken?: string;
@@ -22,7 +24,7 @@
 	let targetRollbackCounter = $state(0);
 
 	async function loadTelemetry() {
-		const res = await fetchDabaoTelemetry();
+		const res = await fetchDabaoTelemetry(relayStore.apiBase);
 		if (res.ok && res.data) {
 			telemetry = res.data;
 		}
@@ -33,9 +35,8 @@
 		lastAction = 'Replay Attack (Stale Authorization Submission)';
 		actionResult = null;
 
-		// Attempt to submit response to a fabricated or consumed session
 		try {
-			const res = await fetch('/api/response', {
+			const res = await fetch(`${relayStore.apiBase}/api/response`, {
 				method: 'POST',
 				headers: { 'Content-Type': 'application/json' },
 				body: JSON.stringify({
@@ -63,7 +64,7 @@
 			isExecuting = false;
 			actionResult = {
 				success: true,
-				message: 'DEFENSE SUCCESS: Connection rejected replayed submission',
+				message: 'DEFENSE SUCCESS: Relay rejected replayed submission',
 				details: String(err)
 			};
 		}
@@ -76,13 +77,13 @@
 		lastAction = `Monotonic Counter Rollback Attack (Target: ${targetRollbackCounter})`;
 		actionResult = null;
 
-		const res = await simulateRollback(targetRollbackCounter, adminToken);
+		const res = await simulateRollback(targetRollbackCounter, adminToken, relayStore.apiBase);
 		isExecuting = false;
 		if (res.ok && res.data) {
 			if (res.data.rejected) {
 				actionResult = {
 					success: true,
-					message: 'DEFENSE SUCCESS: Hardware OWC monotonic counter rejected rollback attempt!',
+					message: 'DEFENSE SUCCESS: Hardware OWC monotonic counter rejected rollback attempt.',
 					details: res.data.message
 				};
 			} else {
@@ -110,13 +111,14 @@
 
 		const res = await triggerTamperSimulation(
 			'Physical security mesh microprobe breach & clock/voltage glitch',
-			adminToken
+			adminToken,
+			relayStore.apiBase
 		);
 		isExecuting = false;
 		if (res.ok && res.data) {
 			actionResult = {
 				success: true,
-				message: 'DEFENSE SUCCESS: Active shield tripped! Keys instantly zeroized, enclave locked down.',
+				message: 'DEFENSE SUCCESS: Active shield tripped. Keys zeroized and enclave locked down.',
 				details: res.data.message
 			};
 		} else {
@@ -135,16 +137,15 @@
 		lastAction = 'Post-Tamper Signing Attempt';
 		actionResult = null;
 
-		// Attempt to request signature directly
 		try {
-			const res = await fetch('/api/challenge?session=post-tamper-check', {
+			const res = await fetch(`${relayStore.apiBase}/api/challenge?session=post-tamper-check`, {
 				headers: { Accept: 'application/json' }
 			});
 			const data = await res.json();
 			isExecuting = false;
 			actionResult = {
 				success: true,
-				message: 'DEFENSE SUCCESS: All cryptographic operations fail-closed while tamper latch is active.',
+				message: 'DEFENSE SUCCESS: Cryptographic operations fail closed while tamper latch is active.',
 				details: `Status: ${data.error || 'Signing forbidden: Enclave locked down'}`
 			};
 		} catch (err) {
@@ -164,12 +165,12 @@
 		lastAction = 'Enclave Reset / Clean Reprovisioning';
 		actionResult = null;
 
-		const res = await resetEnclave(adminToken);
+		const res = await resetEnclave(adminToken, relayStore.apiBase);
 		isExecuting = false;
 		if (res.ok && res.data) {
 			actionResult = {
 				success: true,
-				message: 'RECOVERY SUCCESS: Enclave reset and reprovisioned to clean factory state.',
+				message: 'RECOVERY SUCCESS: Enclave reset and reprovisioned to clean baseline.',
 				details: `${res.data.message} | Active root key restored.`
 			};
 		} else {
@@ -186,95 +187,101 @@
 	onMount(() => {
 		loadTelemetry();
 	});
+
+	$effect(() => {
+		const _endpoint = relayStore.apiBase;
+		void _endpoint;
+		loadTelemetry();
+	});
 </script>
 
-<div class="rounded-3xl border border-white/[0.08] bg-[#0c0e15]/90 p-5 sm:p-6 backdrop-blur-xl shadow-2xl space-y-6">
+<div class="rounded-2xl border border-outline-variant/60 bg-surface-container-low p-5 sm:p-6 shadow-xl space-y-6">
 	<!-- Header -->
-	<div class="flex flex-col sm:flex-row sm:items-center justify-between gap-3 border-b border-white/[0.06] pb-4">
+	<div class="flex flex-col sm:flex-row sm:items-center justify-between gap-3 border-b border-outline-variant/40 pb-4">
 		<div class="space-y-1">
 			<div class="flex items-center gap-2">
-				<span class="text-[10px] font-mono uppercase tracking-[0.2em] text-red-400">
+				<span class="text-[11px] font-mono uppercase tracking-[0.18em] text-error">
 					Adversarial & Attack Console
 				</span>
-				<span class="text-zinc-700">•</span>
-				<span class="text-[10px] font-mono text-zinc-400">
-					PRD Sections 10.3 & 10.4
+				<span class="text-outline">•</span>
+				<span class="text-[11px] font-mono text-on-surface-variant">
+					Sandbox Fault Injection
 				</span>
 			</div>
-			<h3 class="text-base font-bold text-white tracking-tight flex items-center gap-2">
-				Interactive Hardware Security Demonstrator
+			<h3 class="text-base font-bold text-on-surface tracking-tight flex items-center gap-2">
+				<Icon name="shield" class="w-4 h-4 text-primary" />
+				<span>Interactive Enclave Resilience Suite</span>
 			</h3>
 		</div>
 
 		<!-- Live Silicon Status Pill -->
 		<div class="flex items-center gap-2">
-			<span class="text-xs font-mono px-2.5 py-1 rounded-xl border {telemetry?.tamper_mesh_status?.includes('BREACHED') ? 'bg-red-500/10 border-red-500/20 text-red-400' : 'bg-emerald-500/10 border-emerald-500/20 text-emerald-400'}">
+			<span class="text-xs font-mono px-2.5 py-1 rounded-lg border {telemetry?.tamper_mesh_status?.includes('BREACHED') ? 'bg-error-container/30 border-error/40 text-error' : 'bg-primary-container/15 border-primary/40 text-primary'}">
 				Shield: {telemetry?.tamper_mesh_status || 'NOMINAL'}
 			</span>
-			<span class="text-xs font-mono px-2.5 py-1 rounded-xl bg-white/[0.02] border border-white/[0.06] text-zinc-300">
+			<span class="text-xs font-mono px-2.5 py-1 rounded-lg bg-surface-container border border-outline-variant/60 text-on-surface tabular-nums">
 				OWC: {telemetry?.owc_monotonic_counter ?? 0}
 			</span>
 		</div>
 	</div>
 
-	<p class="text-xs text-zinc-400 leading-relaxed font-sans">
-		Test the silicon resilience mechanisms implemented in the Dabao secure enclave.
-		Each interactive attack below triggers a simulated adversarial condition and verifies that the microkernel and hardware fail closed.
+	<p class="text-xs text-on-surface-variant leading-relaxed">
+		Exercise the fault-injection and anti-replay guarantees of the Dabao secure enclave inside this sandbox. Each test below attempts an adversarial state transition and verifies that hardware policy fails closed.
 	</p>
 
 	<!-- Attack Action Cards Grid -->
 	<div class="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-3.5">
 		<!-- Attack 1: Replay Attack -->
-		<div class="p-4 rounded-2xl bg-black/40 border border-white/[0.06] hover:border-white/[0.12] transition-colors flex flex-col justify-between space-y-3">
+		<div class="p-4 rounded-xl bg-surface-container-lowest border border-outline-variant/50 hover:border-outline-variant transition-colors flex flex-col justify-between space-y-3">
 			<div class="space-y-1">
-				<div class="flex items-center justify-between text-[10px] font-mono uppercase tracking-wider text-amber-400">
-					<span>Attack 1</span>
+				<div class="flex items-center justify-between text-[10px] font-mono uppercase tracking-wider text-amber-300">
+					<span>Vector 01</span>
 					<span>Single-Use Guard</span>
 				</div>
-				<h4 class="text-xs font-bold text-white">Replay Attack Simulation</h4>
-				<p class="text-[11px] text-zinc-400 leading-relaxed">
-					Replay an authorization token or re-submit an expired challenge. Verifies strict single-use binding.
+				<h4 class="text-xs font-bold text-on-surface">Replay Attack Simulation</h4>
+				<p class="text-[11px] text-on-surface-variant leading-relaxed">
+					Re-submit a consumed session or forged token response to confirm single-use rejection.
 				</p>
 			</div>
 			<button
 				type="button"
 				onclick={handleReplayAttack}
 				disabled={isExecuting}
-				class="w-full py-2 px-3 rounded-xl bg-amber-500/10 hover:bg-amber-500/20 border border-amber-500/20 text-amber-300 font-mono text-xs font-semibold transition-colors cursor-pointer text-center"
+				class="w-full py-2 px-3 rounded-lg bg-amber-500/10 hover:bg-amber-500/20 border border-amber-500/30 text-amber-300 font-mono text-xs font-semibold transition-colors cursor-pointer text-center"
 			>
 				Launch Replay Test →
 			</button>
 		</div>
 
 		<!-- Attack 2: Rollback Attack -->
-		<div class="p-4 rounded-2xl bg-black/40 border border-white/[0.06] hover:border-white/[0.12] transition-colors flex flex-col justify-between space-y-3">
+		<div class="p-4 rounded-xl bg-surface-container-lowest border border-outline-variant/50 hover:border-outline-variant transition-colors flex flex-col justify-between space-y-3">
 			<div class="space-y-1">
-				<div class="flex items-center justify-between text-[10px] font-mono uppercase tracking-wider text-amber-400">
-					<span>Attack 2</span>
+				<div class="flex items-center justify-between text-[10px] font-mono uppercase tracking-wider text-amber-300">
+					<span>Vector 02</span>
 					<span>OWC Monotonic Guard</span>
 				</div>
-				<h4 class="text-xs font-bold text-white">Counter Rollback Simulation</h4>
-				<p class="text-[11px] text-zinc-400 leading-relaxed">
-					Attempt to force the one-way counter to an older value (target &lt; current). Verifies silicon irreversibility.
+				<h4 class="text-xs font-bold text-on-surface">Counter Rollback Simulation</h4>
+				<p class="text-[11px] text-on-surface-variant leading-relaxed">
+					Attempt to rewind the monotonic one-way counter below its current committed step.
 				</p>
 			</div>
 			<div class="space-y-2">
 				<div class="flex items-center gap-2">
-					<label for="target-counter-input" class="text-[10px] font-mono text-zinc-500">Target:</label>
+					<label for="target-counter-input" class="text-[10px] font-mono text-on-surface-variant">Target:</label>
 					<input
 						id="target-counter-input"
 						type="number"
 						bind:value={targetRollbackCounter}
 						min="0"
-						class="w-20 px-2 py-1 bg-black/50 border border-white/[0.08] rounded-lg text-xs font-mono text-zinc-200"
+						class="w-20 px-2 py-1 bg-background border border-outline-variant/60 rounded-lg text-xs font-mono text-on-surface tabular-nums"
 					/>
-					<span class="text-[10px] font-mono text-zinc-600">Current: {telemetry?.owc_monotonic_counter ?? 0}</span>
+					<span class="text-[10px] font-mono text-on-surface-variant tabular-nums">Current: {telemetry?.owc_monotonic_counter ?? 0}</span>
 				</div>
 				<button
 					type="button"
 					onclick={handleRollbackAttack}
 					disabled={isExecuting}
-					class="w-full py-2 px-3 rounded-xl bg-amber-500/10 hover:bg-amber-500/20 border border-amber-500/20 text-amber-300 font-mono text-xs font-semibold transition-colors cursor-pointer text-center"
+					class="w-full py-2 px-3 rounded-lg bg-amber-500/10 hover:bg-amber-500/20 border border-amber-500/30 text-amber-300 font-mono text-xs font-semibold transition-colors cursor-pointer text-center"
 				>
 					Simulate Rollback →
 				</button>
@@ -282,82 +289,82 @@
 		</div>
 
 		<!-- Attack 3: Physical Tamper -->
-		<div class="p-4 rounded-2xl bg-black/40 border border-white/[0.06] hover:border-white/[0.12] transition-colors flex flex-col justify-between space-y-3">
+		<div class="p-4 rounded-xl bg-surface-container-lowest border border-outline-variant/50 hover:border-outline-variant transition-colors flex flex-col justify-between space-y-3">
 			<div class="space-y-1">
-				<div class="flex items-center justify-between text-[10px] font-mono uppercase tracking-wider text-red-400">
-					<span>Attack 3</span>
+				<div class="flex items-center justify-between text-[10px] font-mono uppercase tracking-wider text-error">
+					<span>Vector 03</span>
 					<span>Active Mesh Zeroization</span>
 				</div>
-				<h4 class="text-xs font-bold text-white">Glitch / Mesh Breach</h4>
-				<p class="text-[11px] text-zinc-400 leading-relaxed">
-					Simulate voltage glitching or top-layer shield breach. Immediately wipes keys and locks the enclave.
+				<h4 class="text-xs font-bold text-on-surface">Glitch / Mesh Breach</h4>
+				<p class="text-[11px] text-on-surface-variant leading-relaxed">
+					Simulate voltage glitching or die shield breach to trigger immediate zeroization.
 				</p>
 			</div>
 			<button
 				type="button"
 				onclick={handleTamperAttack}
 				disabled={isExecuting}
-				class="w-full py-2 px-3 rounded-xl bg-red-500/10 hover:bg-red-500/20 border border-red-500/20 text-red-300 font-mono text-xs font-semibold transition-colors cursor-pointer text-center"
+				class="w-full py-2 px-3 rounded-lg bg-error-container/30 hover:bg-error-container/50 border border-error/40 text-error font-mono text-xs font-semibold transition-colors cursor-pointer text-center"
 			>
-				Trigger Silicon Tamper ⚡
+				Trigger Silicon Tamper
 			</button>
 		</div>
 
 		<!-- Attack 4: Post-Tamper Signing -->
-		<div class="p-4 rounded-2xl bg-black/40 border border-white/[0.06] hover:border-white/[0.12] transition-colors flex flex-col justify-between space-y-3">
+		<div class="p-4 rounded-xl bg-surface-container-lowest border border-outline-variant/50 hover:border-outline-variant transition-colors flex flex-col justify-between space-y-3">
 			<div class="space-y-1">
-				<div class="flex items-center justify-between text-[10px] font-mono uppercase tracking-wider text-zinc-400">
-					<span>Attack 4</span>
+				<div class="flex items-center justify-between text-[10px] font-mono uppercase tracking-wider text-on-surface-variant">
+					<span>Vector 04</span>
 					<span>Fail-Closed Verification</span>
 				</div>
-				<h4 class="text-xs font-bold text-white">Post-Tamper Sign Attempt</h4>
-				<p class="text-[11px] text-zinc-400 leading-relaxed">
-					Verify that while the tamper latch is tripped, any further signing attempts are firmly rejected.
+				<h4 class="text-xs font-bold text-on-surface">Post-Tamper Sign Attempt</h4>
+				<p class="text-[11px] text-on-surface-variant leading-relaxed">
+					Confirm that while the tamper latch is active, all challenge and sign requests fail closed.
 				</p>
 			</div>
 			<button
 				type="button"
 				onclick={handlePostTamperSign}
 				disabled={isExecuting}
-				class="w-full py-2 px-3 rounded-xl bg-zinc-800 hover:bg-zinc-700 text-zinc-200 font-mono text-xs font-semibold transition-colors cursor-pointer text-center"
+				class="w-full py-2 px-3 rounded-lg bg-surface-container hover:bg-surface-container-high border border-outline-variant/60 text-on-surface font-mono text-xs font-semibold transition-colors cursor-pointer text-center"
 			>
 				Attempt Post-Tamper Sign →
 			</button>
 		</div>
 
 		<!-- Action 5: Reprovision / Reset -->
-		<div class="p-4 rounded-2xl bg-black/40 border border-white/[0.06] hover:border-white/[0.12] transition-colors flex flex-col justify-between space-y-3 md:col-span-2">
+		<div class="p-4 rounded-xl bg-surface-container-lowest border border-outline-variant/50 hover:border-outline-variant transition-colors flex flex-col justify-between space-y-3 md:col-span-2">
 			<div class="space-y-1">
-				<div class="flex items-center justify-between text-[10px] font-mono uppercase tracking-wider text-cyan-400">
+				<div class="flex items-center justify-between text-[10px] font-mono uppercase tracking-wider text-primary">
 					<span>Recovery</span>
 					<span>Authorized Enclave Reprovisioning</span>
 				</div>
-				<h4 class="text-xs font-bold text-white">Reset Enclave / Reprovision Baseline</h4>
-				<p class="text-[11px] text-zinc-400 leading-relaxed">
-					Re-arm the tamper latch, clear uncommitted memory, reset OWC to baseline, and re-instantiate the primary Dabao identity.
+				<h4 class="text-xs font-bold text-on-surface">Reset Enclave / Reprovision Baseline</h4>
+				<p class="text-[11px] text-on-surface-variant leading-relaxed">
+					Clear the tamper latch, zeroize uncommitted memory, reset OWC to baseline, and re-arm the primary evaluation identity.
 				</p>
 			</div>
 			<button
 				type="button"
 				onclick={handleResetEnclave}
 				disabled={isExecuting}
-				class="w-full py-2 px-3 rounded-xl bg-cyan-500/10 hover:bg-cyan-500/20 border border-cyan-500/20 text-cyan-300 font-mono text-xs font-semibold transition-colors cursor-pointer text-center"
+				class="w-full py-2 px-3 rounded-lg bg-primary-container/15 hover:bg-primary-container/25 border border-primary/40 text-primary font-mono text-xs font-semibold transition-colors cursor-pointer text-center"
 			>
-				Reprovision Enclave to Factory State ↺
+				Reprovision Enclave to Factory State
 			</button>
 		</div>
 	</div>
 
 	<!-- Execution Feedback Banner -->
 	{#if actionResult}
-		<div class="p-4 rounded-2xl border font-mono text-xs space-y-1 {actionResult.success ? 'bg-emerald-500/10 border-emerald-500/20 text-emerald-300' : 'bg-red-500/10 border-red-500/20 text-red-300'}">
+		<div class="p-4 rounded-xl border font-mono text-xs space-y-1 {actionResult.success ? 'bg-primary-container/10 border-primary/40 text-primary' : 'bg-error-container/30 border-error/40 text-error'}">
 			<div class="flex items-center gap-2">
-				<span>{actionResult.success ? '✓' : '✗'}</span>
+				<span>{actionResult.success ? 'PASS' : 'FAIL'}</span>
 				<span class="font-bold">{lastAction}:</span>
 				<span>{actionResult.message}</span>
 			</div>
 			{#if actionResult.details}
-				<div class="text-[11px] text-zinc-400 pt-1 break-all">
+				<div class="text-[11px] text-on-surface-variant pt-1 break-all">
 					{actionResult.details}
 				</div>
 			{/if}

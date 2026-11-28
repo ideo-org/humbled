@@ -101,6 +101,7 @@ use rand::rngs::OsRng;
 
 pub mod authentication;
 pub use authentication::*;
+pub mod http_bridge;
 
 // OpenSSH Agent Protocol Message Numbers
 pub const SSH_AGENT_FAILURE: u8 = 5;
@@ -359,22 +360,67 @@ impl AgentBackend for HostedBackend {
             .map_err(|e| AgentError::SigningFailed(format!("Failed to initiate challenge: {e}")))?;
 
         let session_id = begin_resp.session_id;
+        let device_code = begin_resp.device_code;
         let session_timeout_secs = begin_resp.timeout_secs.max(60);
-        let auth_url = format!("{}/?session={}", self.web_ui_url, session_id);
+        let base_web_url = self.web_ui_url.trim_end_matches('/');
+        let device_url = format!("{}/oauth/device", base_web_url);
+        let auth_url = if device_code.is_empty() {
+            format!("{}/?session={}", base_web_url, session_id)
+        } else {
+            format!("{}?code={}", device_url, device_code)
+        };
+        let formatted_code = if device_code.len() == 6 {
+            format!("{}-{}", &device_code[..3], &device_code[3..])
+        } else {
+            device_code.clone()
+        };
 
         let active_info = serde_json::json!({
             "session_id": session_id,
-            "correlation_id": correlation_id,
+            "device_code": device_code,
+            "formatted_code": formatted_code,
+            "device_url": device_url,
             "auth_url": auth_url,
+            "correlation_id": correlation_id,
             "payload_digest": payload_digest,
             "key_fingerprint": key_fingerprint,
+            "key_comment": matching_key.comment,
+            "timeout_secs": session_timeout_secs,
+            "expires_at": begin_resp.expires_at,
+            "status": "pending",
             "timestamp": std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_secs()).unwrap_or(0),
         });
         let _ = std::fs::create_dir_all(".ai");
         let _ = std::fs::write(".ai/humbled_active_session.json", active_info.to_string());
 
+        let home_session_path = std::env::var("USERPROFILE")
+            .or_else(|_| std::env::var("HOME"))
+            .ok()
+            .map(|h| {
+                std::path::PathBuf::from(h)
+                    .join(".humbled")
+                    .join("active_session.json")
+            });
+        if let Some(ref p) = home_session_path {
+            if let Some(parent) = p.parent() {
+                let _ = std::fs::create_dir_all(parent);
+            }
+            let _ = std::fs::write(p, active_info.to_string());
+        }
+
         println!("[HUMBLED AUTH] Active Session: {}", session_id);
-        println!("[HUMBLED AUTH] Please open in your browser to complete authorization:");
+        if !device_code.is_empty() {
+            println!(
+                "[HUMBLED AUTH] One-Time Device Code: {} (single-use, expires in {}s)",
+                formatted_code, session_timeout_secs
+            );
+            println!(
+                "[HUMBLED AUTH] Open {} and enter code, or visit:",
+                device_url
+            );
+        } else {
+            println!("[HUMBLED AUTH] Please open in your browser to complete authorization:");
+        }
         println!("               ==> {}", auth_url);
         println!(
             "================================================================================"
@@ -407,9 +453,7 @@ impl AgentBackend for HostedBackend {
         }
         #[cfg(target_os = "macos")]
         {
-            let _ = std::process::Command::new("open")
-                .arg(&auth_url)
-                .spawn();
+            let _ = std::process::Command::new("open").arg(&auth_url).spawn();
         }
         #[cfg(all(not(target_os = "windows"), not(target_os = "macos")))]
         {
@@ -486,6 +530,22 @@ impl AgentBackend for HostedBackend {
         // AG-08: Abandoned/disconnected connection handling — cancel backend session if failed
         if signing_result.is_err() {
             let _ = client.cancel_request(&session_id);
+        }
+
+        let final_status = if signing_result.is_ok() {
+            "authorized"
+        } else {
+            "denied"
+        };
+        let done_info = serde_json::json!({
+            "session_id": session_id,
+            "device_code": device_code,
+            "status": final_status,
+            "timestamp": std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_secs()).unwrap_or(0),
+        });
+        let _ = std::fs::write(".ai/humbled_active_session.json", done_info.to_string());
+        if let Some(ref p) = home_session_path {
+            let _ = std::fs::write(p, done_info.to_string());
         }
 
         signing_result
