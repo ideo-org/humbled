@@ -33,6 +33,7 @@ fn spawn_live_test_signer(
         while r_clone.load(std::sync::atomic::Ordering::SeqCst) {
             match listener.accept() {
                 Ok((mut stream, _)) => {
+                    let _ = stream.set_nonblocking(false);
                     let s = Arc::clone(&s_clone);
                     thread::spawn(move || {
                         while let Ok(req) = Request::read_from(&mut stream) {
@@ -55,18 +56,47 @@ fn spawn_live_test_signer(
     (handle, running, actual_addr)
 }
 
-fn solve_v02_challenge(challenge: &ChallengeData, secret_char: char) -> &'static str {
+fn solve_v02_challenge(challenge: &ChallengeData, secret_char: char) -> String {
     let s = secret_char.to_string();
-    if challenge.color_groups.yellow.contains(&s) {
-        "U"
+    let color = if challenge.color_groups.yellow.contains(&s) {
+        Some("yellow")
     } else if challenge.color_groups.green.contains(&s) {
-        "D"
+        Some("green")
     } else if challenge.color_groups.blue.contains(&s) {
-        "R"
+        Some("blue")
     } else if challenge.color_groups.red.contains(&s) {
-        "L"
+        Some("red")
     } else {
-        "S"
+        None
+    };
+    match color {
+        Some(c) => challenge
+            .legend
+            .get(c)
+            .cloned()
+            .unwrap_or_else(|| "S".to_string()),
+        None => "S".to_string(),
+    }
+}
+
+fn complete_v02_rounds(
+    signer: &SignerService,
+    session_id: &str,
+    secret_char: char,
+) -> SubmitResponseResult {
+    loop {
+        let challenge = signer.get_challenge(session_id).expect("Get challenge");
+        let expected = solve_v02_challenge(&challenge, secret_char);
+        let res = signer
+            .submit_response(&SubmitResponsePayload::new(
+                session_id.to_string(),
+                challenge.round,
+                expected,
+            ))
+            .expect("Submit response");
+        if res.status != SessionState::Challenging {
+            return res;
+        }
     }
 }
 
@@ -100,6 +130,7 @@ fn test_acc_01_existing_signer_regression() {
 #[test]
 fn test_acc_02_correct_challenge_response_yields_one_signature() {
     let signer = SignerService::dabao_static();
+    signer.set_throttle_min_interval(std::time::Duration::ZERO);
     let payload = b"Test 2 challenge payload";
     let digest = hex::encode(Sha256::digest(payload));
 
@@ -126,16 +157,8 @@ fn test_acc_02_correct_challenge_response_yields_one_signature() {
         .expect("Status");
     assert_eq!(status_before.state, SessionState::Challenging);
 
-    // Submitting expected answer
-    let expected = solve_v02_challenge(&challenge, DEFAULT_SECRET_CHAR);
-
-    let sub_res = signer
-        .submit_response(&SubmitResponsePayload::new(
-            begin.session_id.clone(),
-            1,
-            expected.to_string(),
-        ))
-        .expect("Submit response");
+    // Submitting expected answers across all 1P* rounds
+    let sub_res = complete_v02_rounds(&signer, &begin.session_id, DEFAULT_SECRET_CHAR);
     assert_eq!(sub_res.status, SessionState::Authorized);
 
     // Signing must now succeed
@@ -314,6 +337,7 @@ fn test_acc_08_out_of_order_response_rejected() {
 #[test]
 fn test_acc_09_replayed_completed_session_fails() {
     let signer = SignerService::dabao_static();
+    signer.set_throttle_min_interval(std::time::Duration::ZERO);
     let payload = b"Test 9 single-use payload";
     let digest = hex::encode(Sha256::digest(payload));
 
@@ -328,16 +352,7 @@ fn test_acc_09_replayed_completed_session_fails() {
         })
         .expect("Begin request");
 
-    let challenge = signer.get_challenge(&begin.session_id).expect("Challenge");
-    let expected = solve_v02_challenge(&challenge, DEFAULT_SECRET_CHAR);
-
-    signer
-        .submit_response(&SubmitResponsePayload::new(
-            begin.session_id,
-            1,
-            expected.to_string(),
-        ))
-        .expect("Submit response");
+    complete_v02_rounds(&signer, &begin.session_id, DEFAULT_SECRET_CHAR);
 
     // First sign consumes authorization
     let sig1 = signer.sign(payload);
@@ -370,25 +385,16 @@ fn test_acc_10_duplicate_final_submission_at_most_one_signing() {
         })
         .expect("Begin request");
 
-    let challenge = signer.get_challenge(&begin.session_id).expect("Challenge");
-    let expected = solve_v02_challenge(&challenge, DEFAULT_SECRET_CHAR);
-
-    // First submission
-    let res1 = signer
-        .submit_response(&SubmitResponsePayload::new(
-            begin.session_id.clone(),
-            1,
-            expected.to_string(),
-        ))
-        .expect("First submission");
+    // Complete all rounds
+    let res1 = complete_v02_rounds(&signer, &begin.session_id, DEFAULT_SECRET_CHAR);
     assert_eq!(res1.status, SessionState::Authorized);
 
-    // Duplicate submission
+    // Duplicate final submission
     let res2 = signer
         .submit_response(&SubmitResponsePayload::new(
             begin.session_id,
             1,
-            expected.to_string(),
+            "U".to_string(),
         ))
         .expect("Duplicate submission");
     assert_eq!(res2.status, SessionState::Authorized);
@@ -448,6 +454,7 @@ fn test_acc_11_second_concurrent_signing_request_busy() {
 #[test]
 fn test_acc_12_payload_changed_after_challenge_creation_rejected() {
     let signer = SignerService::dabao_static();
+    signer.set_throttle_min_interval(std::time::Duration::ZERO);
     let payload_original = b"Original uncorrupted payload";
     let digest_original = hex::encode(Sha256::digest(payload_original));
 
@@ -462,16 +469,7 @@ fn test_acc_12_payload_changed_after_challenge_creation_rejected() {
         })
         .expect("Begin request");
 
-    let challenge = signer.get_challenge(&begin.session_id).expect("Challenge");
-    let expected = solve_v02_challenge(&challenge, DEFAULT_SECRET_CHAR);
-
-    signer
-        .submit_response(&SubmitResponsePayload::new(
-            begin.session_id,
-            1,
-            expected.to_string(),
-        ))
-        .expect("Submit response");
+    complete_v02_rounds(&signer, &begin.session_id, DEFAULT_SECRET_CHAR);
 
     // Attempt to sign a substituted payload
     let substituted = b"Attacker-substituted malicious payload";

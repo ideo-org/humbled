@@ -3,19 +3,23 @@
 	import { goto } from '$app/navigation';
 	import Icon from '#lib/components/Icon.svelte';
 	import KeyInfoModal from '#lib/components/KeyInfoModal.svelte';
-	import SSHKeyManager from '#lib/components/SSHKeyManager.svelte';
+	// SOFT-DISABLED: Multi-key CRUD and ongoing host settings are hidden in the enterprise single-key flow
+	// in favor of one-time /onboarding. Kept intact here for potential future multi-key expansion.
+	// import SSHKeyManager from '#lib/components/SSHKeyManager.svelte';
 	import SetupWizard from '#lib/components/SetupWizard.svelte';
 	import {
 		fetchAdminInfo,
+		fetchAuthPolicy,
 		fetchSignerInfo,
 		fetchTransportConfig,
 		logoutAdminSession,
 		startAdminSession,
+		updateAuthPolicy,
 		updateTransportMode,
 		validateAdminSession
 	} from '#lib/stores/api.js';
 	import { relayStore } from '#lib/stores/relay.svelte.js';
-	import type { SignerInfo, TransportConfigInfo, TransportMode } from '#lib/types/protocol.js';
+	import type { AuthPolicyInfo, SignerInfo, TransportConfigInfo, TransportMode } from '#lib/types/protocol.js';
 
 	let relayInput = $state(relayStore.apiBase);
 	let relaySavedFeedback = $state<string | null>(null);
@@ -38,13 +42,22 @@
 	let adminActionError = $state<string | null>(null);
 	let adminActionStatus = $state<string | null>(null);
 	let isStartingAdmin = $state(false);
+	let authPolicy = $state<AuthPolicyInfo | null>(null);
+	let policySshRounds = $state<number>(3);
+	let policyAdminRounds = $state<number>(6);
+	let policyDecoysEnabled = $state<boolean>(true);
+	let policyNewPassword = $state<string>('');
+	let isSavingPolicy = $state<boolean>(false);
+	let policyFeedback = $state<string | null>(null);
+	let policyError = $state<string | null>(null);
 
 	async function probeRelay() {
 		isCheckingRelay = true;
-		const [infoRes, adminInfoRes, transportRes] = await Promise.all([
+		const [infoRes, adminInfoRes, transportRes, policyRes] = await Promise.all([
 			fetchSignerInfo(relayStore.apiBase),
 			fetchAdminInfo(relayStore.apiBase),
-			fetchTransportConfig(relayStore.apiBase)
+			fetchTransportConfig(relayStore.apiBase),
+			fetchAuthPolicy(relayStore.apiBase)
 		]);
 		isCheckingRelay = false;
 
@@ -69,6 +82,43 @@
 			adminMeta = adminInfoRes.data.admin;
 		} else {
 			adminMeta = null;
+		}
+
+		const loadedPolicy = policyRes.ok && policyRes.data ? policyRes.data : adminInfoRes.data?.policy ?? null;
+		if (loadedPolicy) {
+			authPolicy = loadedPolicy;
+			policySshRounds = loadedPolicy.ssh_min_rounds;
+			policyAdminRounds = loadedPolicy.admin_min_rounds;
+			policyDecoysEnabled = loadedPolicy.decoy_rounds_enabled;
+		}
+	}
+
+	async function handleSavePolicy(e: SubmitEvent) {
+		e.preventDefault();
+		policyFeedback = null;
+		policyError = null;
+		if (!adminValid || !adminToken.trim()) {
+			policyError = 'Authorize a privileged admin session above (6+ 1P* rounds) before modifying protocol settings.';
+			return;
+		}
+		isSavingPolicy = true;
+		const res = await updateAuthPolicy(
+			{
+				token: adminToken.trim(),
+				ssh_min_rounds: policySshRounds,
+				admin_min_rounds: policyAdminRounds,
+				decoy_rounds_enabled: policyDecoysEnabled,
+				new_password: policyNewPassword.trim() ? policyNewPassword.trim() : undefined
+			},
+			relayStore.apiBase
+		);
+		isSavingPolicy = false;
+		if (res.ok && res.data) {
+			authPolicy = res.data;
+			policyNewPassword = '';
+			policyFeedback = `1P* policy updated (SSH min=${res.data.ssh_min_rounds}, Admin min=${res.data.admin_min_rounds}).`;
+		} else {
+			policyError = res.error || 'Failed to update 1P* policy (admin token required).';
 		}
 	}
 
@@ -398,6 +448,131 @@
 		</section>
 	</div>
 
+	<!-- 1P* Protocol & Adaptive Difficulty Authorization -->
+	<section class="rounded-2xl border border-outline-variant/60 bg-surface-container-low p-5 sm:p-6 shadow-xl space-y-5">
+		<div class="flex flex-col sm:flex-row sm:items-center justify-between gap-3 border-b border-outline-variant/40 pb-4">
+			<div class="space-y-1">
+				<span class="text-[11px] font-mono uppercase tracking-[0.18em] text-primary">
+					1P* Hardened Protocol
+				</span>
+				<h3 class="text-base font-bold text-on-surface">
+					Adaptive Difficulty, Rotating Legend &amp; Config Authorization
+				</h3>
+			</div>
+			<span class="px-2.5 py-1 rounded-full text-[11px] font-mono border {adminValid ? 'bg-primary-container/15 text-primary border-primary/40' : 'bg-surface-container text-on-surface-variant border-outline-variant/60'}">
+				{adminValid ? 'Config Unlocked (Admin)' : 'Config Locked (Requires Admin 1P*)'}
+			</span>
+		</div>
+
+		<div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3 font-mono text-xs">
+			<div class="p-3.5 rounded-xl bg-surface-container-lowest border border-outline-variant/50 space-y-1">
+				<span class="text-[10px] uppercase text-on-surface-variant">Protocol &amp; Legend</span>
+				<p class="text-primary font-semibold">
+					{authPolicy?.protocol || '1P*'} • Per-Round TRNG
+				</p>
+			</div>
+			<div class="p-3.5 rounded-xl bg-surface-container-lowest border border-outline-variant/50 space-y-1">
+				<span class="text-[10px] uppercase text-on-surface-variant">SSH Effective Rounds</span>
+				<p class="text-on-surface font-semibold">
+					{authPolicy?.ssh_effective_rounds ?? 3} rounds
+					{#if (authPolicy?.ssh_recent_failures ?? 0) > 0}
+						<span class="text-amber-400 ml-1">(+{authPolicy?.ssh_recent_failures} escalated)</span>
+					{/if}
+				</p>
+			</div>
+			<div class="p-3.5 rounded-xl bg-surface-container-lowest border border-outline-variant/50 space-y-1">
+				<span class="text-[10px] uppercase text-on-surface-variant">Admin / Config Rounds</span>
+				<p class="text-primary font-semibold">
+					{authPolicy?.admin_effective_rounds ?? 6} rounds (Hardened)
+				</p>
+			</div>
+			<div class="p-3.5 rounded-xl bg-surface-container-lowest border border-outline-variant/50 space-y-1">
+				<span class="text-[10px] uppercase text-on-surface-variant">Decoy Skip Rounds</span>
+				<p class="text-on-surface font-semibold">
+					{authPolicy ? (authPolicy.decoy_rounds_enabled ? 'Active (Length Masked)' : 'Disabled') : 'Active'}
+				</p>
+			</div>
+		</div>
+
+		<form onsubmit={handleSavePolicy} class="space-y-4 pt-2 border-t border-outline-variant/40">
+			<div class="grid grid-cols-1 sm:grid-cols-3 gap-3 font-mono text-xs">
+				<div class="space-y-1">
+					<label for="ssh-rounds-input" class="block text-[10px] uppercase text-on-surface-variant">
+						SSH Min Rounds (1–15)
+					</label>
+					<input
+						id="ssh-rounds-input"
+						type="number"
+						min={1}
+						max={15}
+						disabled={!adminValid || isSavingPolicy}
+						bind:value={policySshRounds}
+						class="w-full px-3 py-2 rounded-lg bg-surface-container-lowest border border-outline-variant/60 text-on-surface disabled:opacity-50"
+					/>
+				</div>
+				<div class="space-y-1">
+					<label for="admin-rounds-input" class="block text-[10px] uppercase text-on-surface-variant">
+						Admin Min Rounds (3–15)
+					</label>
+					<input
+						id="admin-rounds-input"
+						type="number"
+						min={3}
+						max={15}
+						disabled={!adminValid || isSavingPolicy}
+						bind:value={policyAdminRounds}
+						class="w-full px-3 py-2 rounded-lg bg-surface-container-lowest border border-outline-variant/60 text-on-surface disabled:opacity-50"
+					/>
+				</div>
+				<div class="space-y-1">
+					<label for="new-1p-password" class="block text-[10px] uppercase text-on-surface-variant">
+						Rotate 1P* Password (Optional)
+					</label>
+					<input
+						id="new-1p-password"
+						type="password"
+						maxlength={64}
+						disabled={!adminValid || isSavingPolicy}
+						bind:value={policyNewPassword}
+						placeholder="1–64 UTF-8 chars"
+						class="w-full px-3 py-2 rounded-lg bg-surface-container-lowest border border-outline-variant/60 text-on-surface placeholder:text-outline disabled:opacity-50"
+					/>
+				</div>
+			</div>
+
+			<div class="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+				<label class="inline-flex items-center gap-2 text-xs font-mono text-on-surface-variant cursor-pointer">
+					<input
+						type="checkbox"
+						disabled={!adminValid || isSavingPolicy}
+						bind:checked={policyDecoysEnabled}
+						class="rounded border-outline-variant/60 bg-surface-container-lowest text-primary"
+					/>
+					<span>Insert cyclic decoy Skip rounds to conceal password length</span>
+				</label>
+
+				<button
+					type="submit"
+					disabled={!adminValid || isSavingPolicy || !isRelayOnline}
+					class="px-4 py-2 rounded-lg bg-primary-container hover:bg-primary disabled:opacity-45 text-on-primary-container font-mono text-xs font-semibold transition-colors cursor-pointer"
+				>
+					{isSavingPolicy ? 'Updating 1P* Policy...' : 'Save 1P* Configuration'}
+				</button>
+			</div>
+
+			{#if policyError}
+				<div class="p-3 rounded-xl bg-error-container/30 border border-error/40 text-error text-xs font-mono">
+					{policyError}
+				</div>
+			{/if}
+			{#if policyFeedback}
+				<div class="p-3 rounded-xl bg-primary-container/10 border border-primary/40 text-primary text-xs font-mono">
+					{policyFeedback}
+				</div>
+			{/if}
+		</form>
+	</section>
+
 	<!-- Communication Channels & Security Policy (/usb & /esp32) -->
 	<section class="rounded-2xl border border-outline-variant/60 bg-surface-container-low p-5 sm:p-6 shadow-xl space-y-4">
 		<div class="flex flex-col sm:flex-row sm:items-center justify-between gap-3 border-b border-outline-variant/40 pb-4">
@@ -469,12 +644,30 @@
 		{/if}
 	</section>
 
-	<!-- On-Chip SSH Key Manager -->
+	<!-- SOFT-DISABLED: Enterprise policy uses one immutable hardware Ed25519 key provisioned during
+	     one-time /onboarding rather than ongoing multi-key creation/switching/deletion.
+	     Kept commented out for potential future multi-key support.
 	<SSHKeyManager
 		adminToken={adminValid ? adminToken.trim() : null}
 		isSignerOnline={isRelayOnline}
 		onKeyChanged={probeRelay}
 	/>
+	-->
+	<section class="rounded-2xl border border-outline-variant/50 bg-surface-container-lowest p-5 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+		<div class="space-y-1">
+			<span class="text-[11px] font-mono uppercase tracking-[0.18em] text-primary">Single Immutable Identity Active</span>
+			<h3 class="text-sm font-bold text-on-surface">Multi-Key Management Disabled</h3>
+			<p class="text-xs text-on-surface-variant">
+				Humbled provisions one immutable Ed25519 SSH key during one-time onboarding for clean enterprise compliance.
+			</p>
+		</div>
+		<a
+			href="/onboarding"
+			class="px-4 py-2 rounded-lg bg-primary-container hover:bg-primary text-on-primary-container font-mono text-xs font-semibold shrink-0 transition-colors"
+		>
+			Open /onboarding →
+		</a>
+	</section>
 
 	<!-- Guided Setup & Diagnostics Wizard -->
 	<SetupWizard />

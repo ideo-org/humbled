@@ -153,48 +153,51 @@ def main():
         # Wait for the challenge grid and pinpoint input
         page.wait_for_selector('input[placeholder="Pinpoint character..."]', timeout=8000)
 
-        # Type the secret character '1' into pinpoint input
-        print("      Locating secret character '1' in matrix...")
-        pinpoint_input = page.locator('input[placeholder="Pinpoint character..."]')
-        pinpoint_input.fill("1")
-        time.sleep(0.5)
+        for round_idx in range(1, 16):
+            print(f"      Locating secret character '1' in matrix (Round {round_idx})...")
+            pinpoint_input = page.locator('input[placeholder="Pinpoint character..."]')
+            pinpoint_input.fill("1")
+            time.sleep(0.4)
 
-        # Wait for the match indicator banner
-        page.wait_for_selector('text="Located in"', timeout=5000)
-        located_banner = page.locator('text="Located in"').locator("xpath=..").inner_text()
-        print(f"      [DOM MATCH] {located_banner}")
+            page.wait_for_selector('text="Located in"', timeout=5000)
+            located_banner = page.locator('text="Located in"').locator("xpath=..").inner_text()
+            print(f"      [DOM MATCH] {located_banner}")
 
-        # Capture pinpoint highlight screenshot
-        highlight_ss = SCREENSHOT_DIR / "2_pinpoint_highlight.png"
-        page.screenshot(path=str(highlight_ss))
-        print(f"      [SCREENSHOT] Saved pinpoint highlight: {highlight_ss}")
+            if round_idx == 1:
+                highlight_ss = SCREENSHOT_DIR / "2_pinpoint_highlight.png"
+                page.screenshot(path=str(highlight_ss))
+                print(f"      [SCREENSHOT] Saved pinpoint highlight: {highlight_ss}")
 
-        # Determine which direction to click
-        banner_text = page.locator('div:has-text("Direction:")').last.inner_text()
-        print(f"      [INDICATOR] {banner_text.strip()}")
+            banner_text = page.locator('div:has-text("Direction:")').last.inner_text()
+            print(f"      [INDICATOR] {banner_text.strip()}")
 
-        target_dir = "Up"
-        if "Down" in banner_text:
-            target_dir = "Down"
-        elif "Right" in banner_text:
-            target_dir = "Right"
-        elif "Left" in banner_text:
-            target_dir = "Left"
-        elif "Up" in banner_text:
-            target_dir = "Up"
+            target_dir = "Skip"
+            for candidate in ("Down", "Right", "Left", "Up", "Skip"):
+                if candidate in banner_text:
+                    target_dir = candidate
+                    break
 
-        print(f"      Clicking hardware direction: {target_dir}...")
-        dir_button = page.locator(f'button[aria-label*="Direction {target_dir}"]')
-        dir_button.click()
-        time.sleep(0.3)
+            print(f"      Clicking hardware direction: {target_dir}...")
+            dir_button = page.locator(f'button[aria-label*="Direction {target_dir}"]')
+            dir_button.click()
+            time.sleep(0.2)
 
-        # Click "Authorize Cryptographic Signature"
-        print("      Submitting authorization to microkernel...")
-        submit_btn = page.locator('button:has-text("Authorize Cryptographic Signature")')
-        submit_btn.click()
+            print("      Submitting authorization to microkernel...")
+            submit_btn = page.locator('button:has-text("Authorize Cryptographic Signature")')
+            submit_btn.click()
+
+            auth_banner = page.get_by_text("AUTHENTICATION AUTHORIZED")
+            for _ in range(30):
+                if auth_banner.count() > 0 and auth_banner.first.is_visible():
+                    break
+                time.sleep(0.15)
+            if auth_banner.count() > 0 and auth_banner.first.is_visible():
+                break
+            pinpoint_input.wait_for(state="visible", timeout=5000)
+            pinpoint_input.fill("")
 
         # Wait for verification
-        time.sleep(1)
+        time.sleep(0.5)
         authorized_ss = SCREENSHOT_DIR / "3_authorized_signature.png"
         page.screenshot(path=str(authorized_ss))
         print(f"      [SCREENSHOT] Saved authorized signature: {authorized_ss}")

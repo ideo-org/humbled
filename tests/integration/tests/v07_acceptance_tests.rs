@@ -14,18 +14,26 @@ use humbled_signer::{SignerError, SignerService};
 use sha2::Digest;
 use std::io::Cursor;
 
-fn solve_challenge(challenge: &ChallengeData, secret_char: char) -> &'static str {
+fn solve_challenge(challenge: &ChallengeData, secret_char: char) -> String {
     let s = secret_char.to_string();
-    if challenge.color_groups.yellow.contains(&s) {
-        "U"
+    let color = if challenge.color_groups.yellow.contains(&s) {
+        Some("yellow")
     } else if challenge.color_groups.green.contains(&s) {
-        "D"
+        Some("green")
     } else if challenge.color_groups.blue.contains(&s) {
-        "R"
+        Some("blue")
     } else if challenge.color_groups.red.contains(&s) {
-        "L"
+        Some("red")
     } else {
-        "S"
+        None
+    };
+    match color {
+        Some(c) => challenge
+            .legend
+            .get(c)
+            .cloned()
+            .unwrap_or_else(|| "S".to_string()),
+        None => "S".to_string(),
     }
 }
 
@@ -112,19 +120,25 @@ fn test_v07_adversarial_replay_attack_rejected() {
         })
         .unwrap();
 
-    // Verify round
-    let challenge = signer.get_challenge(&begin.session_id).unwrap();
-    let expected_dir = solve_challenge(&challenge, DEFAULT_SECRET_CHAR);
+    // Verify all 1P* rounds
+    signer.set_throttle_min_interval(std::time::Duration::ZERO);
+    loop {
+        let challenge = signer.get_challenge(&begin.session_id).unwrap();
+        let expected_dir = solve_challenge(&challenge, DEFAULT_SECRET_CHAR);
 
-    let submit = signer
-        .submit_response(&SubmitResponsePayload {
-            session_id: begin.session_id.clone(),
-            round: challenge.round,
-            response: expected_dir.to_string(),
-            totp: None,
-        })
-        .unwrap();
-    assert_eq!(submit.status, SessionState::Authorized);
+        let submit = signer
+            .submit_response(&SubmitResponsePayload {
+                session_id: begin.session_id.clone(),
+                round: challenge.round,
+                response: expected_dir,
+                totp: None,
+            })
+            .unwrap();
+        if submit.status != SessionState::Challenging {
+            assert_eq!(submit.status, SessionState::Authorized);
+            break;
+        }
+    }
 
     // First sign consumes authorization
     let sig1 = signer.sign(payload);

@@ -16,6 +16,7 @@ import {
 	isStandaloneEvalCodeBurned,
 	submitDirectionResponse
 } from './api.js';
+import { paletteStore } from './palette.svelte.js';
 
 export class ChallengeStore {
 	sessionId = $state<string>('');
@@ -31,6 +32,7 @@ export class ChallengeStore {
 		blue: [],
 		yellow: []
 	});
+	legend = $state<Record<string, Direction> | null>(null);
 	remainingSeconds = $state<number>(60);
 	selectedDirection = $state<Direction | null>(null);
 	isSubmitting = $state<boolean>(false);
@@ -134,6 +136,10 @@ export class ChallengeStore {
 				blue: [...(buckets.blue || [])],
 				yellow: [...(buckets.yellow || [])]
 			};
+		}
+		this.legend = data.legend ? { ...data.legend } : null;
+		if (!this.isMock && data.colors) {
+			paletteStore.applyServerHexMap(data.colors);
 		}
 
 		this.remainingSeconds = data.timeout_remaining_secs ?? data.expires_in_secs ?? 60;
@@ -322,8 +328,19 @@ export class ChallengeStore {
 					this.status = 'Failed';
 				}
 			} else {
-				this.errorMessage = res.error || 'Submission rejected by enclave';
-				this.status = 'Failed';
+				const err = res.error || 'Submission rejected by enclave';
+				this.errorMessage = err;
+				const lower = err.toLowerCase();
+				if (lower.includes('throttl') || lower.includes('wait') || lower.includes('rate')) {
+					// Keep Challenging state active during exponential backoff cooldown
+					this.status = 'Challenging';
+					this.startCountdown();
+					this.startPolling();
+				} else if (lower.includes('locked out')) {
+					this.status = 'Error';
+				} else {
+					this.status = 'Failed';
+				}
 			}
 		} catch (err) {
 			this.isSubmitting = false;
@@ -357,6 +374,7 @@ export class ChallengeStore {
 		this.digest = '';
 		this.errorMessage = null;
 		this.adminToken = null;
+		this.legend = null;
 		this.isSubmitting = false;
 		this.isMock = false;
 	}

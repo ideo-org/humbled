@@ -24,30 +24,22 @@
 	const navItems = [
 		{ href: '/', label: 'Overview', match: (p: string) => p === '/' },
 		{
+			href: '/onboarding',
+			label: 'Onboarding',
+			match: (p: string) => p.startsWith('/onboarding')
+		},
+		{
 			href: '/oauth/device',
 			label: 'Device Auth',
 			match: (p: string) => p.startsWith('/oauth/device') || p.startsWith('/auth/device')
-		},
-		{
-			href: '/usb',
-			label: 'USB',
-			match: (p: string) => p.startsWith('/usb')
-		},
-		{
-			href: '/esp32',
-			label: 'ESP32',
-			match: (p: string) => p.startsWith('/esp32')
-		},
-		{
-			href: '/settings',
-			label: 'Settings',
-			match: (p: string) => p.startsWith('/settings') || p.startsWith('/configuration')
 		},
 		{
 			href: '/sandbox',
 			label: 'Sandbox',
 			match: (p: string) => p.startsWith('/sandbox') || p.startsWith('/playground')
 		}
+		// SOFT-DISABLED ROUTES: Multi-key & ongoing host configuration routes (/settings, /usb, /esp32)
+		// remain on disk for future expansion, unmounted in favor of one-time /onboarding + single SSH key.
 	];
 
 	onMount(async () => {
@@ -165,12 +157,21 @@
 				<span>Hardware-Enforced SSH Authentication</span>
 			</div>
 			<div class="flex items-center gap-3 text-[11px] text-outline">
-				<a href="/usb" class="hover:text-primary transition-colors">
-					Channel: {relayStore.transportMode === 'usb' ? 'USB Only' : relayStore.transportMode === 'esp32' ? 'ESP32 Only' : 'ESP32 + USB'}
+				<a
+					href="https://humbled.ideomind.org"
+					target="_blank"
+					rel="noopener noreferrer"
+					class="hover:text-primary transition-colors"
+				>
+					humbled.ideomind.org
 				</a>
 				<span>•</span>
-				<a href="/settings" class="hover:text-primary transition-colors">
-					Relay: {relayStore.displayEndpoint}
+				<a href="/onboarding" class="hover:text-primary transition-colors">
+					Onboarding
+				</a>
+				<span>•</span>
+				<a href="/sandbox" class="hover:text-primary transition-colors">
+					Sandbox
 				</a>
 			</div>
 		</div>

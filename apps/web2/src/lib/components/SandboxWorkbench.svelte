@@ -233,7 +233,7 @@
 					{/if}
 				</div>
 
-				<ChallengeGrid buckets={store.buckets} secretChar={store.secretChar} />
+				<ChallengeGrid buckets={store.buckets} legend={store.legend} secretChar={store.secretChar} />
 
 				<div class="pt-5 border-t border-outline-variant/40">
 					<DirectionPad

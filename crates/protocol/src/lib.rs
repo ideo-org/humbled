@@ -44,6 +44,9 @@ pub enum Opcode {
     GetEventLog = 21,
     SimulateRollback = 22,
     ClaimDeviceCode = 23,
+    GetAuthPolicy = 24,
+    UpdateAuthPolicy = 25,
+    CompleteOnboarding = 26,
 }
 
 impl TryFrom<u8> for Opcode {
@@ -75,6 +78,9 @@ impl TryFrom<u8> for Opcode {
             21 => Ok(Opcode::GetEventLog),
             22 => Ok(Opcode::SimulateRollback),
             23 => Ok(Opcode::ClaimDeviceCode),
+            24 => Ok(Opcode::GetAuthPolicy),
+            25 => Ok(Opcode::UpdateAuthPolicy),
+            26 => Ok(Opcode::CompleteOnboarding),
             other => Err(ProtocolError::UnsupportedOpcode(other)),
         }
     }
@@ -537,6 +543,8 @@ pub struct ChallengeData {
     pub grid: String,
     pub color_groups: ChallengeColorGroups,
     pub colors: std::collections::HashMap<String, String>,
+    #[serde(default = "default_direction_legend")]
+    pub legend: std::collections::HashMap<String, String>,
     pub directions: Vec<String>,
     pub timeout_remaining_secs: u64,
     pub payload_digest: String,
@@ -659,6 +667,86 @@ pub struct AdminLogoutPayload {
 pub struct AdminLogoutResponse {
     pub success: bool,
     pub message: String,
+}
+
+#[derive(serde::Serialize, serde::Deserialize, Debug, Clone, PartialEq, Eq)]
+pub struct AuthPolicyInfo {
+    pub protocol: String,
+    pub legend_rotation: String,
+    pub ssh_min_rounds: u32,
+    pub admin_min_rounds: u32,
+    pub ssh_recent_failures: u32,
+    pub admin_recent_failures: u32,
+    pub ssh_effective_rounds: u32,
+    pub admin_effective_rounds: u32,
+    pub ssh_lockout_remaining_secs: u64,
+    pub admin_lockout_remaining_secs: u64,
+    pub decoy_rounds_enabled: bool,
+    pub password_configured: bool,
+    #[serde(default)]
+    pub onboarded: bool,
+    #[serde(default = "default_color_hex_map")]
+    pub palette_colors: std::collections::HashMap<String, String>,
+}
+
+#[derive(serde::Serialize, serde::Deserialize, Debug, Clone, PartialEq, Eq)]
+pub struct UpdateAuthPolicyPayload {
+    pub token: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub ssh_min_rounds: Option<u32>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub admin_min_rounds: Option<u32>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub decoy_rounds_enabled: Option<bool>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub new_password: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub palette_colors: Option<std::collections::HashMap<String, String>>,
+}
+
+#[derive(serde::Serialize, serde::Deserialize, Debug, Clone, PartialEq, Eq)]
+pub struct CompleteOnboardingPayload {
+    pub password: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub ssh_min_rounds: Option<u32>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub decoy_rounds_enabled: Option<bool>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub key_comment: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub palette_colors: Option<std::collections::HashMap<String, String>>,
+}
+
+#[derive(serde::Serialize, serde::Deserialize, Debug, Clone, PartialEq, Eq)]
+pub struct CompleteOnboardingResponse {
+    pub onboarded: bool,
+    pub public_key: PublicKeyInfo,
+    pub policy: AuthPolicyInfo,
+    pub message: String,
+}
+
+/// Validates and merges custom hex colors onto the four 1P* challenge slots (`red`, `green`, `blue`, `yellow`).
+pub fn merge_palette_colors(
+    base: &std::collections::HashMap<String, String>,
+    updates: &std::collections::HashMap<String, String>,
+) -> Result<std::collections::HashMap<String, String>, String> {
+    let mut merged = base.clone();
+    for (slot, hex) in updates {
+        if !matches!(slot.as_str(), "red" | "green" | "blue" | "yellow") {
+            return Err(format!("Unsupported 1P* palette slot '{slot}'"));
+        }
+        let trimmed = hex.trim();
+        let valid_hex = trimmed.len() == 7
+            && trimmed.starts_with('#')
+            && trimmed[1..].chars().all(|c| c.is_ascii_hexdigit());
+        if !valid_hex {
+            return Err(format!(
+                "Invalid hex color '{trimmed}' for slot '{slot}' (expected #RRGGBB)"
+            ));
+        }
+        merged.insert(slot.clone(), trimmed.to_ascii_uppercase());
+    }
+    Ok(merged)
 }
 
 // ---------------------------------------------------------------------------
@@ -1099,6 +1187,112 @@ pub fn default_direction_legend() -> std::collections::HashMap<String, String> {
     map
 }
 
+/// 1P* per-round legend rotation: generates a fresh random permutation of 4 colors to 4 directions.
+/// Defeats CCTV / shoulder-surfing 1:1 bijection attacks.
+pub fn generate_rotated_legend<R: rand::Rng>(
+    rng: &mut R,
+) -> std::collections::HashMap<String, String> {
+    use rand::seq::SliceRandom;
+    let colors = ["yellow", "green", "blue", "red"];
+    let mut directions = ["U", "D", "L", "R"];
+    directions.shuffle(rng);
+
+    let mut legend = std::collections::HashMap::with_capacity(5);
+    for (color, dir) in colors.iter().zip(directions.iter()) {
+        legend.insert((*color).to_string(), (*dir).to_string());
+    }
+    legend.insert("skip".to_string(), "S".to_string());
+    legend
+}
+
+/// 1P* per-purpose difficulty profile governing minimum rounds, failure escalation, and lockout thresholds.
+#[derive(serde::Serialize, serde::Deserialize, Debug, Clone, Copy, PartialEq, Eq)]
+pub struct DifficultyProfile {
+    pub min_rounds: u32,
+    pub round_multiplier: u32,
+    pub throttle_base_secs: u64,
+    pub lockout_threshold: u32,
+    pub lockout_duration_secs: u64,
+    pub max_rounds: u32,
+}
+
+impl DifficultyProfile {
+    pub const SSH_SIGNING: Self = Self {
+        min_rounds: 3,
+        round_multiplier: 1,
+        throttle_base_secs: 2,
+        lockout_threshold: 10,
+        lockout_duration_secs: 900,
+        max_rounds: 15,
+    };
+
+    pub const ADMIN_CONFIG: Self = Self {
+        min_rounds: 6,
+        round_multiplier: 2,
+        throttle_base_secs: 4,
+        lockout_threshold: 5,
+        lockout_duration_secs: 1800,
+        max_rounds: 15,
+    };
+
+    pub const KEY_MANAGEMENT: Self = Self {
+        min_rounds: 8,
+        round_multiplier: 3,
+        throttle_base_secs: 4,
+        lockout_threshold: 3,
+        lockout_duration_secs: 3600,
+        max_rounds: 15,
+    };
+
+    /// Computes effective round count based on password length and recent failures within the sliding window.
+    pub fn compute_rounds(&self, password_len: usize, recent_failures: u32) -> u32 {
+        let len_u32 = (password_len.max(1)) as u32;
+        let base = self
+            .min_rounds
+            .max(len_u32.saturating_mul(self.round_multiplier));
+        base.saturating_add(recent_failures)
+            .clamp(1, self.max_rounds.max(1))
+    }
+}
+
+/// A single scheduled round in a 1P* authentication session.
+/// Cyclic indexing ensures round `r` always targets `password[(r - 1) % password.len()]`.
+/// When `is_decoy` is true, the target character is omitted from the grid and Skip (`"S"`) is expected.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct RoundSpec {
+    pub target_char: char,
+    pub is_decoy: bool,
+}
+
+/// Generates a 1P* round schedule with cyclic password indexing and optional decoy Skip rounds.
+pub fn generate_round_schedule<R: rand::Rng>(
+    password: &[char],
+    total_rounds: u32,
+    max_decoys: u32,
+    rng: &mut R,
+) -> Vec<RoundSpec> {
+    assert!(!password.is_empty(), "Password cannot be empty");
+    let count = total_rounds.max(1) as usize;
+    let mut specs: Vec<RoundSpec> = (1..=count)
+        .map(|r| RoundSpec {
+            target_char: get_cyclic_target_char(password, r as u32),
+            is_decoy: false,
+        })
+        .collect();
+
+    if max_decoys > 0 && count >= 3 {
+        use rand::seq::SliceRandom;
+        let decoy_cap = (max_decoys as usize).min(count / 3);
+        let mut indices: Vec<usize> = (0..count).collect();
+        indices.shuffle(rng);
+        for idx in indices.into_iter().take(decoy_cap) {
+            specs[idx].is_decoy = true;
+        }
+    }
+
+    specs
+}
+
 /// Returns the target character for round `round` (1-indexed) given a multi-character password,
 /// using cyclic / modular indexing so password length is never leaked or deducible from round count.
 pub fn get_cyclic_target_char(password: &[char], round: u32) -> char {
@@ -1116,6 +1310,7 @@ fn generate_multip_challenge_from_pool<R: rand::Rng>(
     key_fingerprint: &str,
     timeout_remaining_secs: u64,
     target_char: char,
+    is_decoy: bool,
     round: u32,
     total_rounds: u32,
     mut grid_chars: Vec<char>,
@@ -1131,7 +1326,18 @@ fn generate_multip_challenge_from_pool<R: rand::Rng>(
     use rand::seq::SliceRandom;
     grid_chars.shuffle(rng);
 
-    if !grid_chars.contains(&target_char) {
+    if is_decoy {
+        // Ensure target_char is strictly absent from the grid so Skip ("S") is the unique valid answer
+        if let Some(pos) = grid_chars.iter().position(|&c| c == target_char) {
+            let replacement = DOMAIN_ALPHANUMERIC
+                .chars()
+                .chain(DOMAIN_SYMBOLS.chars())
+                .chain(DOMAIN_GREEK.chars())
+                .find(|&c| c != target_char && !grid_chars.contains(&c))
+                .unwrap_or('?');
+            grid_chars[pos] = replacement;
+        }
+    } else if !grid_chars.contains(&target_char) {
         let idx = rng.gen_range(0..grid_chars.len());
         grid_chars[idx] = target_char;
     }
@@ -1158,15 +1364,19 @@ fn generate_multip_challenge_from_pool<R: rand::Rng>(
                 "yellow"
             }
         };
-        if ch == target_char {
+        if !is_decoy && ch == target_char {
             secret_color = color.to_string();
         }
     }
 
-    let expected = legend
-        .get(&secret_color)
-        .cloned()
-        .unwrap_or_else(|| "S".to_string());
+    let expected = if is_decoy {
+        "S".to_string()
+    } else {
+        legend
+            .get(&secret_color)
+            .cloned()
+            .unwrap_or_else(|| "S".to_string())
+    };
     let grid_str: String = grid_chars.into_iter().collect();
 
     let data = ChallengeData {
@@ -1177,6 +1387,7 @@ fn generate_multip_challenge_from_pool<R: rand::Rng>(
         grid: grid_str,
         color_groups,
         colors: default_color_hex_map(),
+        legend: legend.clone(),
         directions: vec![
             "U".to_string(),
             "D".to_string(),
@@ -1220,6 +1431,39 @@ pub fn generate_multip_challenge_with_preset<R: rand::Rng>(
         key_fingerprint,
         timeout_remaining_secs,
         target_char,
+        false,
+        round,
+        total_rounds,
+        grid_chars,
+        legend,
+        rng,
+    )
+}
+
+/// Generates a visual Multi-P / 1P* challenge with optional decoy round (target omitted -> Skip expected).
+#[allow(clippy::too_many_arguments)]
+pub fn generate_multip_challenge_with_decoy<R: rand::Rng>(
+    session_id: &str,
+    challenge_id: &str,
+    payload_digest: &str,
+    key_fingerprint: &str,
+    timeout_remaining_secs: u64,
+    target_char: char,
+    is_decoy: bool,
+    round: u32,
+    total_rounds: u32,
+    legend: &std::collections::HashMap<String, String>,
+    rng: &mut R,
+) -> (ChallengeData, String) {
+    let grid_chars = resolve_domain_for_char(target_char);
+    generate_multip_challenge_from_pool(
+        session_id,
+        challenge_id,
+        payload_digest,
+        key_fingerprint,
+        timeout_remaining_secs,
+        target_char,
+        is_decoy,
         round,
         total_rounds,
         grid_chars,
@@ -1243,17 +1487,16 @@ pub fn generate_multip_challenge<R: rand::Rng>(
     legend: &std::collections::HashMap<String, String>,
     rng: &mut R,
 ) -> (ChallengeData, String) {
-    let grid_chars = resolve_domain_for_char(target_char);
-    generate_multip_challenge_from_pool(
+    generate_multip_challenge_with_decoy(
         session_id,
         challenge_id,
         payload_digest,
         key_fingerprint,
         timeout_remaining_secs,
         target_char,
+        false,
         round,
         total_rounds,
-        grid_chars,
         legend,
         rng,
     )
@@ -2117,5 +2360,83 @@ Eagp7/dv/A6/Qyk8noDDgO4fO5RNSIRGh0vPbbt3g8BJf+Ub2mqVCiFoDUhbC3YVYqmMqm\n\
         let ser_rb = serde_json::to_string(&rb).unwrap();
         let de_rb: SimulateRollbackPayload = serde_json::from_str(&ser_rb).unwrap();
         assert_eq!(de_rb.target_counter, 999);
+
+        assert_eq!(Opcode::try_from(24).unwrap(), Opcode::GetAuthPolicy);
+        assert_eq!(Opcode::try_from(25).unwrap(), Opcode::UpdateAuthPolicy);
+    }
+
+    #[test]
+    fn test_1p_star_rotated_legend_is_bijection() {
+        let mut rng = rand::thread_rng();
+        let mut seen_yellow_dirs = std::collections::HashSet::new();
+
+        for _ in 0..32 {
+            let legend = generate_rotated_legend(&mut rng);
+            assert_eq!(legend.get("skip").map(String::as_str), Some("S"));
+
+            let dirs: std::collections::HashSet<&str> = ["yellow", "green", "blue", "red"]
+                .iter()
+                .map(|c| legend.get(*c).expect("color present").as_str())
+                .collect();
+            assert_eq!(dirs, ["U", "D", "L", "R"].into_iter().collect());
+            seen_yellow_dirs.insert(legend["yellow"].clone());
+        }
+
+        // Over 32 random permutations, yellow must take more than 1 direction
+        assert!(seen_yellow_dirs.len() > 1);
+    }
+
+    #[test]
+    fn test_1p_star_difficulty_profiles_and_escalation() {
+        // SSH signing starts at min 3 rounds, escalates with recent failures
+        assert_eq!(DifficultyProfile::SSH_SIGNING.compute_rounds(1, 0), 3);
+        assert_eq!(DifficultyProfile::SSH_SIGNING.compute_rounds(2, 0), 3);
+        assert_eq!(DifficultyProfile::SSH_SIGNING.compute_rounds(6, 0), 6);
+        assert_eq!(DifficultyProfile::SSH_SIGNING.compute_rounds(1, 3), 6);
+        assert_eq!(DifficultyProfile::SSH_SIGNING.compute_rounds(1, 50), 15);
+
+        // Admin/Config is strictly stronger
+        assert_eq!(DifficultyProfile::ADMIN_CONFIG.compute_rounds(1, 0), 6);
+        assert_eq!(DifficultyProfile::ADMIN_CONFIG.compute_rounds(2, 0), 6);
+        assert_eq!(DifficultyProfile::ADMIN_CONFIG.compute_rounds(4, 0), 8);
+        assert_eq!(DifficultyProfile::ADMIN_CONFIG.compute_rounds(2, 2), 8);
+    }
+
+    #[test]
+    fn test_1p_star_round_schedule_and_decoy_omission() {
+        let mut rng = rand::thread_rng();
+        let password: Vec<char> = "ha".chars().collect();
+
+        // Cyclic without decoys: round 1='h', 2='a', 3='h'
+        let sched = generate_round_schedule(&password, 3, 0, &mut rng);
+        assert_eq!(sched.len(), 3);
+        assert_eq!(sched[0].target_char, 'h');
+        assert_eq!(sched[1].target_char, 'a');
+        assert_eq!(sched[2].target_char, 'h');
+        assert!(sched.iter().all(|s| !s.is_decoy));
+
+        // With decoys on 6-round admin schedule
+        let sched_decoy = generate_round_schedule(&password, 6, 2, &mut rng);
+        assert_eq!(sched_decoy.len(), 6);
+        assert_eq!(sched_decoy.iter().filter(|s| s.is_decoy).count(), 2);
+
+        // Decoy challenge strictly omits target_char and expects Skip ("S")
+        let legend = generate_rotated_legend(&mut rng);
+        let (chal, exp) = generate_multip_challenge_with_decoy(
+            "sess-decoy",
+            "chal-decoy",
+            "digest",
+            "fp",
+            60,
+            'h',
+            true,
+            1,
+            6,
+            &legend,
+            &mut rng,
+        );
+        assert!(!chal.grid.contains('h'));
+        assert_eq!(exp, "S");
+        assert_eq!(chal.legend, legend);
     }
 }

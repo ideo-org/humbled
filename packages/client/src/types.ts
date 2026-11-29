@@ -33,6 +33,7 @@ export interface ChallengeData {
   total_rounds?: number;
   buckets?: ColorBuckets;
   color_groups?: ColorBuckets;
+  legend?: Record<string, Direction>;
   expires_in_secs?: number;
   timeout_remaining_secs?: number;
   payload_digest: string;

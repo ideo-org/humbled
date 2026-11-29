@@ -61,8 +61,10 @@ pub enum SignerError {
     InvalidDeviceCode,
     #[error("This one-time device code has already been used or invalidated")]
     DeviceCodeConsumed,
-    #[error("Verification throttled: must wait at least 2 seconds between attempts (FR-12)")]
+    #[error("Verification throttled: must wait before next attempt (1P* exponential backoff)")]
     RateLimited,
+    #[error("{0}")]
+    LockedOut(String),
     #[error("Session purpose mismatch: operation not permitted for this session type")]
     SessionPurposeMismatch,
     #[error("Administrative token invalid or expired")]
@@ -119,6 +121,7 @@ pub struct ActiveSession {
     pub current_round: u32,
     pub total_rounds: u32,
     pub password: Vec<char>,
+    pub round_schedule: Vec<RoundSpec>,
     pub expected_answer: String,
     pub challenge_data: ChallengeData,
     pub purpose: SessionPurpose,
@@ -153,12 +156,17 @@ struct SignerInner {
     active_session: Option<ActiveSession>,
     require_authorization: bool,
     password: Vec<char>,
-    min_rounds: u32,
-    max_rounds: u32,
+    ssh_profile: DifficultyProfile,
+    admin_profile: DifficultyProfile,
+    custom_rounds: Option<u32>,
+    decoy_rounds_enabled: bool,
     direction_legend: HashMap<String, String>,
+    onboarded: bool,
+    palette_colors: HashMap<String, String>,
     totp_seed: Option<Vec<u8>>,
     replay_state: ReplayState,
-    throttle: BackendThrottle,
+    throttle_ssh: ExponentialThrottle,
+    throttle_admin: ExponentialThrottle,
     admin_manager: AdminSessionManager,
     enclave: DabaoEnclave,
     hardware: Option<Arc<DabaoSerialHardware>>,
@@ -245,6 +253,8 @@ impl SignerService {
     /// Creates a signer service initialized with a specified seed as primary key #0.
     pub fn with_seed(seed: [u8; 32], comment: &str) -> Self {
         let hardcoded = Self::create_managed_key(SigningKey::from_bytes(&seed), comment, true);
+        let ssh_profile = DifficultyProfile::SSH_SIGNING;
+        let admin_profile = DifficultyProfile::ADMIN_CONFIG;
         Self {
             inner: Arc::new(Mutex::new(SignerInner {
                 keys: vec![hardcoded],
@@ -252,12 +262,25 @@ impl SignerService {
                 active_session: None,
                 require_authorization: true,
                 password: vec![DEFAULT_SECRET_CHAR],
-                min_rounds: 1,
-                max_rounds: 1,
+                ssh_profile,
+                admin_profile,
+                custom_rounds: None,
+                decoy_rounds_enabled: true,
                 direction_legend: default_direction_legend(),
+                onboarded: false,
+                palette_colors: default_color_hex_map(),
                 totp_seed: None,
                 replay_state: ReplayState::memory_only(),
-                throttle: BackendThrottle::default(),
+                throttle_ssh: ExponentialThrottle::with_policy(
+                    Duration::from_secs(ssh_profile.throttle_base_secs),
+                    ssh_profile.lockout_threshold,
+                    Duration::from_secs(ssh_profile.lockout_duration_secs),
+                ),
+                throttle_admin: ExponentialThrottle::with_policy(
+                    Duration::from_secs(admin_profile.throttle_base_secs),
+                    admin_profile.lockout_threshold,
+                    Duration::from_secs(admin_profile.lockout_duration_secs),
+                ),
                 admin_manager: AdminSessionManager::new(),
                 enclave: DabaoEnclave::new(),
                 hardware: None,
@@ -281,6 +304,8 @@ impl SignerService {
 
     /// Creates an empty signer service without any identities (for tests testing uninitialized state).
     pub fn empty() -> Self {
+        let ssh_profile = DifficultyProfile::SSH_SIGNING;
+        let admin_profile = DifficultyProfile::ADMIN_CONFIG;
         Self {
             inner: Arc::new(Mutex::new(SignerInner {
                 keys: Vec::new(),
@@ -288,12 +313,25 @@ impl SignerService {
                 active_session: None,
                 require_authorization: true,
                 password: vec![DEFAULT_SECRET_CHAR],
-                min_rounds: 1,
-                max_rounds: 1,
+                ssh_profile,
+                admin_profile,
+                custom_rounds: None,
+                decoy_rounds_enabled: true,
                 direction_legend: default_direction_legend(),
+                onboarded: false,
+                palette_colors: default_color_hex_map(),
                 totp_seed: None,
                 replay_state: ReplayState::memory_only(),
-                throttle: BackendThrottle::default(),
+                throttle_ssh: ExponentialThrottle::with_policy(
+                    Duration::from_secs(ssh_profile.throttle_base_secs),
+                    ssh_profile.lockout_threshold,
+                    Duration::from_secs(ssh_profile.lockout_duration_secs),
+                ),
+                throttle_admin: ExponentialThrottle::with_policy(
+                    Duration::from_secs(admin_profile.throttle_base_secs),
+                    admin_profile.lockout_threshold,
+                    Duration::from_secs(admin_profile.lockout_duration_secs),
+                ),
                 admin_manager: AdminSessionManager::new(),
                 enclave: DabaoEnclave::new(),
                 hardware: None,
@@ -318,17 +356,27 @@ impl SignerService {
         }
     }
 
-    /// Configures minimum interval between verification attempts (FR-12).
+    /// Configures minimum interval between verification attempts (FR-12 / 1P*).
     pub fn set_throttle_min_interval(&self, min_interval: Duration) {
         if let Ok(mut lock) = self.inner.lock() {
-            lock.throttle = BackendThrottle::new(min_interval);
+            lock.throttle_ssh = ExponentialThrottle::with_policy(
+                min_interval,
+                lock.ssh_profile.lockout_threshold,
+                Duration::from_secs(lock.ssh_profile.lockout_duration_secs),
+            );
+            lock.throttle_admin = ExponentialThrottle::with_policy(
+                min_interval,
+                lock.admin_profile.lockout_threshold,
+                Duration::from_secs(lock.admin_profile.lockout_duration_secs),
+            );
         }
     }
 
     /// Resets the attempt throttle (for test harnesses).
     pub fn reset_throttle_for_test(&self) {
         if let Ok(mut lock) = self.inner.lock() {
-            lock.throttle.reset_for_test();
+            lock.throttle_ssh.reset_for_test();
+            lock.throttle_admin.reset_for_test();
         }
     }
 
@@ -382,17 +430,43 @@ impl SignerService {
         }
     }
 
-    /// Configures the user's secret visual credentials (single character, 1 round).
+    /// Configures the user's secret visual credentials using 1P* adaptive defaults.
     pub fn set_credentials(&self, secret_char: char, legend: HashMap<String, String>) {
         if let Ok(mut lock) = self.inner.lock() {
             lock.password = vec![secret_char];
-            lock.min_rounds = 1;
-            lock.max_rounds = 1;
+            lock.custom_rounds = None;
+            lock.decoy_rounds_enabled = true;
             lock.direction_legend = legend;
         }
     }
 
-    /// Configures the user's multi-character secret password and challenge rounds.
+    /// Configures 1P* multi-character password, optional explicit SSH/Admin minimum rounds, and decoy policy.
+    pub fn set_1p_star_credentials(
+        &self,
+        password: &str,
+        ssh_min_rounds: Option<u32>,
+        admin_min_rounds: Option<u32>,
+        decoy_rounds: bool,
+    ) {
+        if let Ok(mut lock) = self.inner.lock() {
+            let chars: Vec<char> = password.chars().collect();
+            lock.password = if chars.is_empty() {
+                vec![DEFAULT_SECRET_CHAR]
+            } else {
+                chars
+            };
+            if let Some(sr) = ssh_min_rounds {
+                lock.ssh_profile.min_rounds = sr.clamp(1, 15);
+            }
+            if let Some(ar) = admin_min_rounds {
+                lock.admin_profile.min_rounds = ar.clamp(1, 15);
+            }
+            lock.custom_rounds = None;
+            lock.decoy_rounds_enabled = decoy_rounds;
+        }
+    }
+
+    /// Configures the user's multi-character secret password and explicit challenge rounds (disables decoys for deterministic cyclic tests).
     pub fn set_password_credentials(
         &self,
         password: &str,
@@ -406,8 +480,8 @@ impl SignerService {
             } else {
                 chars
             };
-            lock.min_rounds = rounds.max(1);
-            lock.max_rounds = rounds.max(1);
+            lock.custom_rounds = Some(rounds.clamp(1, 15));
+            lock.decoy_rounds_enabled = false;
             lock.direction_legend = legend;
         }
     }
@@ -749,13 +823,21 @@ impl SignerService {
         let device_code = generate_unique_device_code(&lock.enclave.trng, &lock.enclave.owc);
 
         let password = lock.password.clone();
-        let total_rounds = if lock.min_rounds == lock.max_rounds {
-            lock.min_rounds
+        let recent_failures = lock.throttle_ssh.recent_failures();
+        let total_rounds = if let Some(custom) = lock.custom_rounds {
+            custom.saturating_add(recent_failures).clamp(1, 15)
         } else {
-            let diff = lock.max_rounds - lock.min_rounds + 1;
-            lock.min_rounds + (lock.enclave.trng.next_u32_hardware() % diff)
+            lock.ssh_profile
+                .compute_rounds(password.len(), recent_failures)
         };
-        let legend = lock.direction_legend.clone();
+        let max_decoys = if lock.decoy_rounds_enabled && total_rounds >= 3 {
+            total_rounds / 4
+        } else {
+            0
+        };
+        let round_schedule =
+            generate_round_schedule(&password, total_rounds, max_decoys, &mut lock.enclave.trng);
+        let legend = generate_rotated_legend(&mut lock.enclave.trng);
 
         // 60 seconds baseline per round (scales with number of rounds)
         let base_timeout = if req.timeout_secs == 0 {
@@ -779,19 +861,21 @@ impl SignerService {
                 .unwrap_or_default()
         };
 
-        let target_char = get_cyclic_target_char(&password, 1);
-        let (mut challenge_data, expected_answer) = generate_multip_challenge(
+        let first_round = round_schedule[0];
+        let (mut challenge_data, expected_answer) = generate_multip_challenge_with_decoy(
             &session_id,
             &challenge_id,
             &req.payload_digest,
             &fingerprint,
             timeout,
-            target_char,
+            first_round.target_char,
+            first_round.is_decoy,
             1,
             total_rounds,
             &legend,
             &mut lock.enclave.trng,
         );
+        challenge_data.colors = lock.palette_colors.clone();
         challenge_data.correlation_id = Some(correlation_id.clone());
 
         lock.record_event(
@@ -799,7 +883,10 @@ impl SignerService {
             "[APPLICATION EVENT]",
             "SIGNING_REQUEST",
             &format!("Signing request initiated for key {}", fingerprint),
-            Some(&format!("payload_digest={}", req.payload_digest)),
+            Some(&format!(
+                "payload_digest={}, protocol=1P*, rounds={}",
+                req.payload_digest, total_rounds
+            )),
         );
         lock.record_event(
             &correlation_id,
@@ -812,7 +899,7 @@ impl SignerService {
             &correlation_id,
             "[SIMULATED HARDWARE EVENT]",
             "TRNG_ENTROPY",
-            "Hardware TRNG seeded session and challenge parameters",
+            "Hardware TRNG seeded 1P* rotating-legend session parameters",
             Some("TRNG ring oscillator health: NOMINAL"),
         );
 
@@ -829,6 +916,7 @@ impl SignerService {
             current_round: 1,
             total_rounds,
             password,
+            round_schedule,
             expected_answer,
             challenge_data,
             purpose: SessionPurpose::SshSigning,
@@ -906,41 +994,48 @@ impl SignerService {
             .unwrap_or_default();
 
         let password = lock.password.clone();
-        let total_rounds = if lock.min_rounds == lock.max_rounds {
-            lock.min_rounds
+        let recent_failures = lock.throttle_admin.recent_failures();
+        let total_rounds = lock
+            .admin_profile
+            .compute_rounds(password.len(), recent_failures);
+        let max_decoys = if lock.decoy_rounds_enabled && total_rounds >= 3 {
+            (total_rounds / 3).max(1)
         } else {
-            let diff = lock.max_rounds - lock.min_rounds + 1;
-            lock.min_rounds + (lock.enclave.trng.next_u32_hardware() % diff)
+            0
         };
-        let legend = lock.direction_legend.clone();
+        let round_schedule =
+            generate_round_schedule(&password, total_rounds, max_decoys, &mut lock.enclave.trng);
+        let legend = generate_rotated_legend(&mut lock.enclave.trng);
 
-        let target_char = get_cyclic_target_char(&password, 1);
-        let (mut challenge_data, expected_answer) = generate_multip_challenge(
+        let first_round = round_schedule[0];
+        let (mut challenge_data, expected_answer) = generate_multip_challenge_with_decoy(
             &session_id,
             &challenge_id,
             "ADMIN_SESSION_LOGIN",
             &fingerprint,
             timeout,
-            target_char,
+            first_round.target_char,
+            first_round.is_decoy,
             1,
             total_rounds,
             &legend,
             &mut lock.enclave.trng,
         );
+        challenge_data.colors = lock.palette_colors.clone();
         challenge_data.correlation_id = Some(correlation_id.clone());
 
         lock.record_event(
             &correlation_id,
             "[APPLICATION EVENT]",
             "ADMIN_SESSION",
-            "Administrative login challenge initiated",
-            None,
+            "1P* administrative login challenge initiated (hardened difficulty)",
+            Some(&format!("protocol=1P*, rounds={total_rounds}")),
         );
         lock.record_event(
             &correlation_id,
             "[SIMULATED HARDWARE EVENT]",
             "TRNG_ENTROPY",
-            "Hardware TRNG seeded admin challenge parameters",
+            "Hardware TRNG seeded 1P* admin rotating-legend parameters",
             Some("TRNG ring oscillator health: NOMINAL"),
         );
 
@@ -957,6 +1052,7 @@ impl SignerService {
             current_round: 1,
             total_rounds,
             password,
+            round_schedule,
             expected_answer,
             challenge_data,
             purpose: SessionPurpose::AdminAccess,
@@ -1169,12 +1265,41 @@ impl SignerService {
             return Err(SignerError::NoIdentity);
         }
 
-        // 1. Backend verification throttling admission check (FR-12)
-        lock.throttle
-            .check_admission()
-            .map_err(|_| SignerError::RateLimited)?;
+        // Determine session purpose for per-purpose exponential throttling
+        let purpose_for_throttle = lock
+            .active_session
+            .as_ref()
+            .filter(|s| s.session_id == payload.session_id)
+            .map(|s| s.purpose)
+            .unwrap_or(SessionPurpose::SshSigning);
 
-        let legend = lock.direction_legend.clone();
+        // 1. Backend 1P* exponential throttling & lockout admission check
+        let admission_res = match purpose_for_throttle {
+            SessionPurpose::AdminAccess => lock
+                .throttle_admin
+                .check_admission_for_round(&payload.session_id, payload.round),
+            SessionPurpose::SshSigning => lock
+                .throttle_ssh
+                .check_admission_for_round(&payload.session_id, payload.round),
+        };
+        if let Err(err) = admission_res {
+            return Err(match err {
+                ThrottleError::RateLimited => SignerError::RateLimited,
+                ThrottleError::LockedOut {
+                    remaining_secs,
+                    tamper_alert,
+                } => SignerError::LockedOut(if tamper_alert {
+                    format!(
+                        "High-abuse lockout active ({remaining_secs}s remaining): repeated failed attempts triggered security alert"
+                    )
+                } else {
+                    format!(
+                        "Authentication locked out ({remaining_secs}s remaining) after repeated failures"
+                    )
+                }),
+            });
+        }
+
         let fingerprint = lock
             .keys
             .get(lock.active_key_index)
@@ -1237,9 +1362,29 @@ impl SignerService {
         if current_round < total_rounds {
             let is_valid = verify_1p_response(&expected_answer, &payload.response);
             if is_valid {
-                // Advance to next round!
+                // Advance to next round with freshly rotated legend!
+                match purpose {
+                    SessionPurpose::AdminAccess => {
+                        lock.throttle_admin
+                            .record_round_advance(&sess_id, current_round);
+                    }
+                    SessionPurpose::SshSigning => {
+                        lock.throttle_ssh
+                            .record_round_advance(&sess_id, current_round);
+                    }
+                }
                 let next_round = current_round + 1;
-                let next_target = get_cyclic_target_char(&lock.password, next_round);
+                let next_spec = {
+                    let s = lock.active_session.as_ref().unwrap();
+                    s.round_schedule
+                        .get((next_round - 1) as usize)
+                        .copied()
+                        .unwrap_or(RoundSpec {
+                            target_char: get_cyclic_target_char(&s.password, next_round),
+                            is_decoy: false,
+                        })
+                };
+                let next_legend = generate_rotated_legend(&mut lock.enclave.trng);
                 let next_chal_num = lock.enclave.trng.next_u32_hardware();
                 let next_chal_id = format!("chal-{next_chal_num:08x}");
 
@@ -1248,18 +1393,20 @@ impl SignerService {
                     (s.expires_at.saturating_sub(now), s.payload_digest.clone())
                 };
 
-                let (mut next_data, next_answer) = generate_multip_challenge(
+                let (mut next_data, next_answer) = generate_multip_challenge_with_decoy(
                     &sess_id,
                     &next_chal_id,
                     &payload_digest,
                     &fingerprint,
                     remaining_timeout,
-                    next_target,
+                    next_spec.target_char,
+                    next_spec.is_decoy,
                     next_round,
                     total_rounds,
-                    &legend,
+                    &next_legend,
                     &mut lock.enclave.trng,
                 );
+                next_data.colors = lock.palette_colors.clone();
                 next_data.correlation_id = Some(correlation_id.clone());
 
                 lock.record_event(
@@ -1267,7 +1414,7 @@ impl SignerService {
                     "[APPLICATION EVENT]",
                     "CHALLENGE_VERIFY",
                     &format!(
-                        "Round {} verified. Proceeding to round {} of {}.",
+                        "Round {} verified. Proceeding to round {} of {} (legend rotated).",
                         current_round, next_round, total_rounds
                     ),
                     None,
@@ -1291,6 +1438,19 @@ impl SignerService {
                     admin_token: None,
                 })
             } else {
+                let tamper_alert = match purpose {
+                    SessionPurpose::AdminAccess => lock.throttle_admin.record_failure(),
+                    SessionPurpose::SshSigning => lock.throttle_ssh.record_failure(),
+                };
+                if tamper_alert {
+                    lock.record_event(
+                        &correlation_id,
+                        "[SIMULATED HARDWARE EVENT]",
+                        "TAMPER_LOCKOUT",
+                        "High-abuse threshold (20 consecutive failures) triggered 1P* security lockout",
+                        None,
+                    );
+                }
                 lock.record_event(
                     &correlation_id,
                     "[APPLICATION EVENT]",
@@ -1325,6 +1485,10 @@ impl SignerService {
                     if let Some(s) = step {
                         let _ = lock.replay_state.record_consumed(s);
                     }
+                    match purpose {
+                        SessionPurpose::AdminAccess => lock.throttle_admin.record_success(),
+                        SessionPurpose::SshSigning => lock.throttle_ssh.record_success(),
+                    }
                     if let Some(session) = lock.active_session.as_mut() {
                         session.state = SessionState::Authorized;
                     }
@@ -1333,7 +1497,7 @@ impl SignerService {
                         &correlation_id,
                         "[APPLICATION EVENT]",
                         "CHALLENGE_VERIFY",
-                        "All challenge rounds verified. Signing authorized.",
+                        "All 1P* challenge rounds verified. Signing authorized.",
                         None,
                     );
                     lock.record_event(
@@ -1366,6 +1530,19 @@ impl SignerService {
                     }
                 }
                 CombinedVerificationOutcome::FailedGeneric => {
+                    let tamper_alert = match purpose {
+                        SessionPurpose::AdminAccess => lock.throttle_admin.record_failure(),
+                        SessionPurpose::SshSigning => lock.throttle_ssh.record_failure(),
+                    };
+                    if tamper_alert {
+                        lock.record_event(
+                            &correlation_id,
+                            "[SIMULATED HARDWARE EVENT]",
+                            "TAMPER_LOCKOUT",
+                            "High-abuse threshold (20 consecutive failures) triggered 1P* security lockout",
+                            None,
+                        );
+                    }
                     lock.record_event(
                         &correlation_id,
                         "[APPLICATION EVENT]",
@@ -2044,7 +2221,250 @@ impl SignerService {
                     ),
                 }
             }
+            Opcode::GetAuthPolicy => {
+                let info = self.get_auth_policy();
+                let payload = serde_json::to_vec(&info).unwrap_or_default();
+                Response::ok(request.req_id, payload)
+                    .unwrap_or_else(|e| Response::error(request.req_id, &e.to_string()))
+            }
+            Opcode::UpdateAuthPolicy => {
+                let req_payload: Result<UpdateAuthPolicyPayload, _> =
+                    serde_json::from_slice(&request.payload);
+                match req_payload {
+                    Ok(p) => match self.update_auth_policy(&p) {
+                        Ok(resp) => {
+                            let payload = serde_json::to_vec(&resp).unwrap_or_default();
+                            Response::ok(request.req_id, payload)
+                                .unwrap_or_else(|e| Response::error(request.req_id, &e.to_string()))
+                        }
+                        Err(e) => Response::error(request.req_id, &e.to_string()),
+                    },
+                    Err(e) => Response::error(
+                        request.req_id,
+                        &format!("Invalid update auth policy json: {e}"),
+                    ),
+                }
+            }
+            Opcode::CompleteOnboarding => {
+                let req_payload: Result<CompleteOnboardingPayload, _> =
+                    serde_json::from_slice(&request.payload);
+                match req_payload {
+                    Ok(p) => match self.complete_onboarding(&p) {
+                        Ok(resp) => {
+                            let payload = serde_json::to_vec(&resp).unwrap_or_default();
+                            Response::ok(request.req_id, payload)
+                                .unwrap_or_else(|e| Response::error(request.req_id, &e.to_string()))
+                        }
+                        Err(e) => Response::error(request.req_id, &e.to_string()),
+                    },
+                    Err(e) => Response::error(
+                        request.req_id,
+                        &format!("Invalid onboarding request json: {e}"),
+                    ),
+                }
+            }
         }
+    }
+
+    fn build_auth_policy_info(lock: &mut SignerInner) -> AuthPolicyInfo {
+        let pw_len = lock.password.len();
+        let ssh_recent = lock.throttle_ssh.recent_failures();
+        let admin_recent = lock.throttle_admin.recent_failures();
+        let ssh_lockout = lock.throttle_ssh.lockout_remaining_secs();
+        let admin_lockout = lock.throttle_admin.lockout_remaining_secs();
+        let ssh_effective = if let Some(custom) = lock.custom_rounds {
+            custom.saturating_add(ssh_recent).clamp(1, 15)
+        } else {
+            lock.ssh_profile.compute_rounds(pw_len, ssh_recent)
+        };
+        let admin_effective = lock.admin_profile.compute_rounds(pw_len, admin_recent);
+        AuthPolicyInfo {
+            protocol: "1P*".to_string(),
+            legend_rotation: "per-round-trng".to_string(),
+            ssh_min_rounds: lock.ssh_profile.min_rounds,
+            admin_min_rounds: lock.admin_profile.min_rounds,
+            ssh_recent_failures: ssh_recent,
+            admin_recent_failures: admin_recent,
+            ssh_effective_rounds: ssh_effective,
+            admin_effective_rounds: admin_effective,
+            ssh_lockout_remaining_secs: ssh_lockout,
+            admin_lockout_remaining_secs: admin_lockout,
+            decoy_rounds_enabled: lock.decoy_rounds_enabled,
+            password_configured: !lock.password.is_empty(),
+            onboarded: lock.onboarded,
+            palette_colors: lock.palette_colors.clone(),
+        }
+    }
+
+    /// Returns the non-secret 1P* adaptive difficulty and throttle posture.
+    pub fn get_auth_policy(&self) -> AuthPolicyInfo {
+        if let Ok(mut lock) = self.inner.lock() {
+            Self::build_auth_policy_info(&mut lock)
+        } else {
+            AuthPolicyInfo {
+                protocol: "1P*".to_string(),
+                legend_rotation: "per-round-trng".to_string(),
+                ssh_min_rounds: DifficultyProfile::SSH_SIGNING.min_rounds,
+                admin_min_rounds: DifficultyProfile::ADMIN_CONFIG.min_rounds,
+                ssh_recent_failures: 0,
+                admin_recent_failures: 0,
+                ssh_effective_rounds: DifficultyProfile::SSH_SIGNING.min_rounds,
+                admin_effective_rounds: DifficultyProfile::ADMIN_CONFIG.min_rounds,
+                ssh_lockout_remaining_secs: 0,
+                admin_lockout_remaining_secs: 0,
+                decoy_rounds_enabled: true,
+                password_configured: false,
+                onboarded: false,
+                palette_colors: default_color_hex_map(),
+            }
+        }
+    }
+
+    /// Updates 1P* difficulty and password configuration; strictly requires a valid admin token.
+    pub fn update_auth_policy(
+        &self,
+        req: &UpdateAuthPolicyPayload,
+    ) -> Result<AuthPolicyInfo, SignerError> {
+        let now = current_timestamp_secs();
+        {
+            let mut lock = self
+                .inner
+                .lock()
+                .map_err(|e| SignerError::Internal(e.to_string()))?;
+
+            if lock.enclave.tamper.is_tampered() {
+                return Err(SignerError::HardwareTamperDetected(
+                    "hardware tamper active: policy update rejected".to_string(),
+                ));
+            }
+
+            if lock.admin_manager.validate_token(&req.token, now).is_none() {
+                return Err(SignerError::InvalidAdminToken);
+            }
+
+            if let Some(ssh_min) = req.ssh_min_rounds {
+                lock.ssh_profile.min_rounds = ssh_min.clamp(1, 15);
+                lock.custom_rounds = None;
+            }
+            if let Some(admin_min) = req.admin_min_rounds {
+                lock.admin_profile.min_rounds = admin_min.clamp(3, 15);
+            }
+            if let Some(decoys) = req.decoy_rounds_enabled {
+                lock.decoy_rounds_enabled = decoys;
+            }
+            if let Some(ref pw) = req.new_password {
+                let chars: Vec<char> = pw.chars().collect();
+                if chars.is_empty() || chars.len() > 64 {
+                    return Err(SignerError::InvalidPayload(
+                        "1P* password length must be between 1 and 64 characters".to_string(),
+                    ));
+                }
+                lock.password = chars;
+            }
+
+            if let Some(ref palette) = req.palette_colors {
+                let merged = merge_palette_colors(&lock.palette_colors, palette)
+                    .map_err(SignerError::InvalidPayload)?;
+                lock.palette_colors = merged;
+            }
+
+            let details = format!(
+                "ssh_min_rounds={}, admin_min_rounds={}, decoys={}",
+                lock.ssh_profile.min_rounds,
+                lock.admin_profile.min_rounds,
+                lock.decoy_rounds_enabled
+            );
+            lock.record_event(
+                "admin-policy",
+                "[APPLICATION EVENT]",
+                "AUTH_POLICY_UPDATED",
+                "1P* protocol difficulty / credential configuration updated by authorized admin",
+                Some(&details),
+            );
+        }
+
+        Ok(self.get_auth_policy())
+    }
+
+    /// Executes one-time enterprise hardware onboarding: binds the 1P* secret password,
+    /// accessible color palette, round policy, and a single immutable on-chip Ed25519 SSH key,
+    /// then seals onboarding fail-closed until a factory `ResetEnclave`.
+    pub fn complete_onboarding(
+        &self,
+        req: &CompleteOnboardingPayload,
+    ) -> Result<CompleteOnboardingResponse, SignerError> {
+        let mut lock = self
+            .inner
+            .lock()
+            .map_err(|e| SignerError::Internal(e.to_string()))?;
+
+        if lock.enclave.tamper.is_tampered() {
+            return Err(SignerError::HardwareTamperDetected(
+                "hardware tamper active: onboarding rejected".to_string(),
+            ));
+        }
+
+        if lock.onboarded {
+            return Err(SignerError::NotPermitted);
+        }
+
+        let chars: Vec<char> = req.password.chars().collect();
+        if chars.is_empty() || chars.len() > 64 {
+            return Err(SignerError::InvalidPayload(
+                "1P* password length must be between 1 and 64 characters".to_string(),
+            ));
+        }
+
+        if let Some(ref palette) = req.palette_colors {
+            let merged = merge_palette_colors(&lock.palette_colors, palette)
+                .map_err(SignerError::InvalidPayload)?;
+            lock.palette_colors = merged;
+        }
+
+        lock.password = chars;
+        if let Some(ssh_min) = req.ssh_min_rounds {
+            lock.ssh_profile.min_rounds = ssh_min.clamp(1, 15);
+            lock.custom_rounds = None;
+        }
+        if let Some(decoys) = req.decoy_rounds_enabled {
+            lock.decoy_rounds_enabled = decoys;
+        }
+
+        // Enterprise single-key model: mint one immutable hardware Ed25519 key in RRAM.
+        lock.enclave.rram.execute_dpa_chaff_pass(&lock.enclave.trng);
+        let comment = req
+            .key_comment
+            .as_deref()
+            .map(str::trim)
+            .filter(|s| !s.is_empty())
+            .unwrap_or("enterprise@humbled-chip");
+        let signing_key = SigningKey::generate(&mut lock.enclave.trng);
+        let managed = Self::create_managed_key(signing_key, comment, true);
+        let pubkey = managed.pubkey_info.clone();
+        lock.keys = vec![managed];
+        lock.active_key_index = 0;
+        lock.onboarded = true;
+
+        let onboard_details = format!(
+            "fingerprint={}, ssh_min_rounds={}",
+            pubkey.fingerprint, lock.ssh_profile.min_rounds
+        );
+        lock.record_event(
+            "onboarding",
+            "[APPLICATION EVENT]",
+            "ONBOARDING_SEALED",
+            "One-time hardware onboarding completed and sealed with single Ed25519 identity",
+            Some(&onboard_details),
+        );
+
+        let policy = Self::build_auth_policy_info(&mut lock);
+        Ok(CompleteOnboardingResponse {
+            onboarded: true,
+            public_key: pubkey,
+            policy,
+            message: "Hardware onboarded & sealed with single immutable Ed25519 identity."
+                .to_string(),
+        })
     }
 
     /// Retrieves live Dabao hardware telemetry snapshot.
@@ -2108,6 +2528,8 @@ impl SignerService {
         lock.keys.push(hardcoded);
         lock.active_key_index = 0;
         lock.active_session = None;
+        lock.onboarded = false;
+        lock.palette_colors = default_color_hex_map();
         lock.events.clear();
         lock.record_event(
             "sys-reset",
@@ -2294,9 +2716,38 @@ mod tests {
         assert!(valid);
     }
 
+    fn complete_all_rounds_internal(
+        signer: &SignerService,
+        session_id: &str,
+        totp: Option<&str>,
+    ) -> SubmitResponseResult {
+        loop {
+            let chal = signer.get_challenge(session_id).expect("get_challenge");
+            let lock = signer.inner.lock().unwrap();
+            let expected = lock
+                .active_session
+                .as_ref()
+                .unwrap()
+                .expected_answer
+                .clone();
+            drop(lock);
+
+            let mut payload =
+                SubmitResponsePayload::new(session_id.to_string(), chal.round, expected);
+            if let Some(code) = totp {
+                payload = payload.with_totp(code.to_string());
+            }
+            let res = signer.submit_response(&payload).expect("submit_response");
+            if res.status != SessionState::Challenging {
+                return res;
+            }
+        }
+    }
+
     #[test]
     fn test_challenge_gated_signing_lifecycle() {
         let signer = SignerService::dabao_static();
+        signer.set_throttle_min_interval(Duration::ZERO);
         // Default requires authorization
         let payload = b"challenge-gated payload 12345";
         let digest = hex::encode(Sha256::digest(payload));
@@ -2305,7 +2756,7 @@ mod tests {
         let err = signer.sign(payload).unwrap_err();
         assert_eq!(err, SignerError::AuthorizationRequired);
 
-        // Step 1: Begin signing request
+        // Step 1: Begin signing request (1P* defaults to 3 rounds for SSH)
         let begin_resp = signer
             .begin_signing_request(&BeginSigningRequestPayload::new(
                 digest.clone(),
@@ -2314,28 +2765,12 @@ mod tests {
             ))
             .unwrap();
 
-        // Step 2: Retrieve challenge
+        // Step 2: Retrieve challenge and complete all 1P* rounds
         let challenge = signer.get_challenge(&begin_resp.session_id).unwrap();
         assert_eq!(challenge.session_id, begin_resp.session_id);
+        assert_eq!(challenge.total_rounds, 3);
 
-        // Check internal expected answer (from session)
-        let lock = signer.inner.lock().unwrap();
-        let expected = lock
-            .active_session
-            .as_ref()
-            .unwrap()
-            .expected_answer
-            .clone();
-        drop(lock);
-
-        // Submitting correct answer
-        let sub_res = signer
-            .submit_response(&SubmitResponsePayload::new(
-                begin_resp.session_id.clone(),
-                1,
-                expected,
-            ))
-            .unwrap();
+        let sub_res = complete_all_rounds_internal(&signer, &begin_resp.session_id, None);
         assert_eq!(sub_res.status, SessionState::Authorized);
 
         // Step 3: Now signing MUST succeed!
@@ -2422,6 +2857,7 @@ mod tests {
     #[test]
     fn test_payload_mismatch_rejected() {
         let signer = SignerService::dabao_static();
+        signer.set_throttle_min_interval(Duration::ZERO);
         let payload_authorized = b"real payload";
         let digest = hex::encode(Sha256::digest(payload_authorized));
 
@@ -2433,22 +2869,8 @@ mod tests {
             ))
             .unwrap();
 
-        let lock = signer.inner.lock().unwrap();
-        let expected = lock
-            .active_session
-            .as_ref()
-            .unwrap()
-            .expected_answer
-            .clone();
-        drop(lock);
-
-        let _ = signer
-            .submit_response(&SubmitResponsePayload::new(
-                begin_resp.session_id,
-                1,
-                expected,
-            ))
-            .unwrap();
+        let sub_res = complete_all_rounds_internal(&signer, &begin_resp.session_id, None);
+        assert_eq!(sub_res.status, SessionState::Authorized);
 
         // Attempt to sign a DIFFERENT payload than what was authorized
         let altered_payload = b"altered payload!!";
@@ -2717,15 +3139,6 @@ mod tests {
             ))
             .unwrap();
 
-        let lock = signer.inner.lock().unwrap();
-        let expected = lock
-            .active_session
-            .as_ref()
-            .unwrap()
-            .expected_answer
-            .clone();
-        drop(lock);
-
         let now = SystemTime::now()
             .duration_since(UNIX_EPOCH)
             .unwrap()
@@ -2733,13 +3146,7 @@ mod tests {
         let totp_code =
             generate_totp(&raw_seed, now, DEFAULT_TOTP_DIGITS, DEFAULT_TOTP_STEP_SECS).unwrap();
 
-        let sub = signer
-            .submit_response(
-                &SubmitResponsePayload::new(begin.session_id.clone(), 1, expected)
-                    .with_totp(totp_code.clone()),
-            )
-            .unwrap();
-
+        let sub = complete_all_rounds_internal(&signer, &begin.session_id, Some(&totp_code));
         assert_eq!(sub.status, SessionState::Authorized);
         assert!(signer.sign(payload).is_ok());
 
@@ -2748,21 +3155,8 @@ mod tests {
             .begin_signing_request(&BeginSigningRequestPayload::new(digest, payload.len(), 60))
             .unwrap();
 
-        let lock2 = signer.inner.lock().unwrap();
-        let expected2 = lock2
-            .active_session
-            .as_ref()
-            .unwrap()
-            .expected_answer
-            .clone();
-        drop(lock2);
-
-        let replay_sub = signer
-            .submit_response(
-                &SubmitResponsePayload::new(begin2.session_id, 1, expected2).with_totp(totp_code),
-            )
-            .unwrap();
-
+        let replay_sub =
+            complete_all_rounds_internal(&signer, &begin2.session_id, Some(&totp_code));
         assert_eq!(replay_sub.status, SessionState::Failed);
         assert_eq!(
             replay_sub.code.as_deref(),
@@ -2788,23 +3182,8 @@ mod tests {
             .begin_signing_request(&BeginSigningRequestPayload::new(digest, payload.len(), 60))
             .unwrap();
 
-        let lock = signer.inner.lock().unwrap();
-        let expected = lock
-            .active_session
-            .as_ref()
-            .unwrap()
-            .expected_answer
-            .clone();
-        drop(lock);
-
-        // Submitting correct visual response, but completely invalid TOTP code
-        let sub = signer
-            .submit_response(
-                &SubmitResponsePayload::new(begin.session_id, 1, expected)
-                    .with_totp("999999".to_string()),
-            )
-            .unwrap();
-
+        // Submitting correct visual response across all rounds, but completely invalid TOTP code
+        let sub = complete_all_rounds_internal(&signer, &begin.session_id, Some("999999"));
         assert_eq!(sub.status, SessionState::Failed);
         assert_eq!(
             sub.code.as_deref(),
@@ -2852,18 +3231,11 @@ mod tests {
         let raw_seed = decode_base32_seed(seed_b32).expect("valid seed");
         signer.set_totp_seed(Some(raw_seed.clone()));
 
-        // 1. Begin admin session
+        // 1. Begin admin session (1P* enforces stronger 6+ rounds for admin)
         let begin_admin = signer.begin_admin_session(300).unwrap();
         assert!(!begin_admin.session_id.is_empty());
-
-        let lock = signer.inner.lock().unwrap();
-        let expected = lock
-            .active_session
-            .as_ref()
-            .unwrap()
-            .expected_answer
-            .clone();
-        drop(lock);
+        let chal = signer.get_challenge(&begin_admin.session_id).unwrap();
+        assert_eq!(chal.total_rounds, 6);
 
         let now = SystemTime::now()
             .duration_since(UNIX_EPOCH)
@@ -2872,13 +3244,8 @@ mod tests {
         let totp_code =
             generate_totp(&raw_seed, now, DEFAULT_TOTP_DIGITS, DEFAULT_TOTP_STEP_SECS).unwrap();
 
-        // 2. Submit response with TOTP
-        let sub = signer
-            .submit_response(
-                &SubmitResponsePayload::new(begin_admin.session_id, 1, expected)
-                    .with_totp(totp_code),
-            )
-            .unwrap();
+        // 2. Complete all 1P* admin rounds with TOTP
+        let sub = complete_all_rounds_internal(&signer, &begin_admin.session_id, Some(&totp_code));
 
         assert_eq!(sub.status, SessionState::Authorized);
         let token = sub.admin_token.expect("admin_token returned");
@@ -2900,29 +3267,102 @@ mod tests {
         signer.set_throttle_min_interval(Duration::ZERO);
 
         let begin_admin = signer.begin_admin_session(300).unwrap();
-
-        let lock = signer.inner.lock().unwrap();
-        let expected = lock
-            .active_session
-            .as_ref()
-            .unwrap()
-            .expected_answer
-            .clone();
-        drop(lock);
-
-        let sub = signer
-            .submit_response(&SubmitResponsePayload::new(
-                begin_admin.session_id,
-                1,
-                expected,
-            ))
-            .unwrap();
-
+        let sub = complete_all_rounds_internal(&signer, &begin_admin.session_id, None);
         assert_eq!(sub.status, SessionState::Authorized);
 
         // Now attempt to sign SSH with an admin session -> MUST FAIL WITH SessionPurposeMismatch (FR-03)
         let err = signer.sign(b"forbidden ssh request").unwrap_err();
         assert_eq!(err, SignerError::SessionPurposeMismatch);
+    }
+
+    #[test]
+    fn test_1p_star_failure_escalation_and_policy_authorization() {
+        let signer = SignerService::dabao_static();
+        signer.set_throttle_min_interval(Duration::ZERO);
+
+        let initial_policy = signer.get_auth_policy();
+        assert_eq!(initial_policy.protocol, "1P*");
+        assert_eq!(initial_policy.ssh_effective_rounds, 3);
+        assert_eq!(initial_policy.admin_effective_rounds, 6);
+
+        // Cause 2 failed SSH attempts -> effective SSH rounds must escalate from 3 -> 5
+        for i in 0..2 {
+            let payload = format!("fail-{i}");
+            let digest = hex::encode(Sha256::digest(payload.as_bytes()));
+            let begin = signer
+                .begin_signing_request(&BeginSigningRequestPayload::new(digest, payload.len(), 60))
+                .unwrap();
+            let lock = signer.inner.lock().unwrap();
+            let expected = lock
+                .active_session
+                .as_ref()
+                .unwrap()
+                .expected_answer
+                .clone();
+            drop(lock);
+            let wrong = if expected == "U" { "D" } else { "U" };
+            let sub = signer
+                .submit_response(&SubmitResponsePayload::new(begin.session_id, 1, wrong))
+                .unwrap();
+            assert_eq!(sub.status, SessionState::Failed);
+        }
+
+        let escalated = signer.get_auth_policy();
+        assert_eq!(escalated.ssh_recent_failures, 2);
+        assert_eq!(escalated.ssh_effective_rounds, 5);
+
+        // Completing a valid SSH session resets recent_failures back to 0
+        let ok_payload = b"recover-session";
+        let ok_digest = hex::encode(Sha256::digest(ok_payload));
+        let begin_ok = signer
+            .begin_signing_request(&BeginSigningRequestPayload::new(
+                ok_digest,
+                ok_payload.len(),
+                60,
+            ))
+            .unwrap();
+        let chal_ok = signer.get_challenge(&begin_ok.session_id).unwrap();
+        assert_eq!(chal_ok.total_rounds, 5);
+        let res_ok = complete_all_rounds_internal(&signer, &begin_ok.session_id, None);
+        assert_eq!(res_ok.status, SessionState::Authorized);
+        signer.sign(ok_payload).unwrap();
+
+        let recovered = signer.get_auth_policy();
+        assert_eq!(recovered.ssh_recent_failures, 0);
+        assert_eq!(recovered.ssh_effective_rounds, 3);
+
+        // Unauthorized policy update MUST fail with InvalidAdminToken
+        let unauth_err = signer
+            .update_auth_policy(&UpdateAuthPolicyPayload {
+                token: "forged-token".to_string(),
+                ssh_min_rounds: Some(5),
+                admin_min_rounds: None,
+                decoy_rounds_enabled: None,
+                new_password: Some("ha".to_string()),
+                palette_colors: None,
+            })
+            .unwrap_err();
+        assert_eq!(unauth_err, SignerError::InvalidAdminToken);
+
+        // Complete 6-round Admin 1P* challenge and update policy with real admin token
+        let begin_adm = signer.begin_admin_session(300).unwrap();
+        let res_adm = complete_all_rounds_internal(&signer, &begin_adm.session_id, None);
+        let token = res_adm.admin_token.expect("admin token");
+
+        let updated = signer
+            .update_auth_policy(&UpdateAuthPolicyPayload {
+                token,
+                ssh_min_rounds: Some(4),
+                admin_min_rounds: Some(8),
+                decoy_rounds_enabled: Some(true),
+                new_password: Some("ha".to_string()),
+                palette_colors: None,
+            })
+            .unwrap();
+        assert_eq!(updated.ssh_min_rounds, 4);
+        assert_eq!(updated.admin_min_rounds, 8);
+        assert_eq!(updated.ssh_effective_rounds, 4);
+        assert_eq!(updated.admin_effective_rounds, 8);
     }
 
     #[test]
@@ -3140,5 +3580,71 @@ mod tests {
             signer.claim_device_code(&begin.device_code).unwrap_err(),
             SignerError::DeviceCodeConsumed
         );
+    }
+
+    #[test]
+    fn test_one_time_onboarding_seals_and_sets_custom_palette() {
+        let signer = SignerService::dabao_static();
+        assert!(!signer.get_auth_policy().onboarded);
+
+        let mut custom_palette = HashMap::new();
+        custom_palette.insert("red".to_string(), "#D55E00".to_string());
+        custom_palette.insert("green".to_string(), "#009E73".to_string());
+        custom_palette.insert("blue".to_string(), "#56B4E9".to_string());
+        custom_palette.insert("yellow".to_string(), "#E69F00".to_string());
+
+        let onboarded = signer
+            .complete_onboarding(&CompleteOnboardingPayload {
+                password: "ha".to_string(),
+                ssh_min_rounds: Some(3),
+                decoy_rounds_enabled: Some(true),
+                key_comment: Some("alice@acme.corp".to_string()),
+                palette_colors: Some(custom_palette),
+            })
+            .expect("initial one-time onboarding succeeds");
+
+        assert!(onboarded.onboarded);
+        assert!(onboarded.policy.onboarded);
+        assert_eq!(onboarded.policy.ssh_min_rounds, 3);
+        assert_eq!(
+            onboarded
+                .policy
+                .palette_colors
+                .get("blue")
+                .map(String::as_str),
+            Some("#56B4E9")
+        );
+        assert!(onboarded
+            .public_key
+            .authorized_keys_line
+            .ends_with("alice@acme.corp"));
+        assert_eq!(signer.list_keys().unwrap().keys.len(), 1);
+
+        // Challenges emitted after onboarding carry the user's accessible palette colors
+        let begin = signer
+            .begin_signing_request(&BeginSigningRequestPayload::new(
+                "00112233445566778899aabbccddeeff00112233445566778899aabbccddeeff",
+                32,
+                60,
+            ))
+            .unwrap();
+        let chal = signer.get_challenge(&begin.session_id).unwrap();
+        assert_eq!(chal.colors.get("red").map(String::as_str), Some("#D55E00"));
+
+        // Second onboarding attempt MUST fail closed
+        let dup_err = signer
+            .complete_onboarding(&CompleteOnboardingPayload {
+                password: "new".to_string(),
+                ssh_min_rounds: None,
+                decoy_rounds_enabled: None,
+                key_comment: None,
+                palette_colors: None,
+            })
+            .unwrap_err();
+        assert_eq!(dup_err, SignerError::NotPermitted);
+
+        // ResetEnclave unseals onboarding for factory reprovisioning
+        signer.reset_enclave().unwrap();
+        assert!(!signer.get_auth_policy().onboarded);
     }
 }

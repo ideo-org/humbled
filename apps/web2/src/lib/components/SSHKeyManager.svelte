@@ -1,4 +1,7 @@
 <script lang="ts">
+	// SOFT-DISABLED COMPONENT:
+	// Multi-SSH-key management is intentionally unmounted in favor of a single immutable Ed25519
+	// identity minted during one-time /onboarding. Kept intact for potential future enterprise expansion.
 	import { onMount } from 'svelte';
 	import type { KeyEntry } from '../types/protocol.js';
 	import {

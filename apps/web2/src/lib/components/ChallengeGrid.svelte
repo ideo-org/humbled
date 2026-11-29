@@ -1,13 +1,21 @@
 <script lang="ts">
 	import type { ColorBuckets, Direction } from '../types/protocol.js';
+	import {
+		SLOT_ORDER,
+		SLOT_SHAPES,
+		hexToRgba,
+		mixWithWhite,
+		paletteStore
+	} from '../stores/palette.svelte.js';
 	import logo from '#lib/assets/logo.png';
 
 	interface Props {
 		buckets: ColorBuckets;
+		legend?: Record<string, Direction> | null;
 		secretChar?: string | null;
 	}
 
-	let { buckets, secretChar = null }: Props = $props();
+	let { buckets, legend = null, secretChar = null }: Props = $props();
 
 	type ViewMode = 'honeycomb' | 'radar' | 'orbital' | 'spiral' | 'matrix';
 
@@ -15,19 +23,32 @@
 	let searchInput = $state<string>('');
 	let hoveredChar = $state<string | null>(null);
 
+	const dirLabels: Record<Direction, { label: string; short: string; full: string }> = {
+		U: { label: 'Up', short: 'UP (U)', full: 'Up (U / W / ↑)' },
+		D: { label: 'Down', short: 'DOWN (D)', full: 'Down (D / S / ↓)' },
+		R: { label: 'Right', short: 'RIGHT (R)', full: 'Right (R / D / →)' },
+		L: { label: 'Left', short: 'LEFT (L)', full: 'Left (L / A / ←)' },
+		S: { label: 'Skip', short: 'SKIP (S)', full: 'Skip (S / X)' }
+	};
+
+	// 1P* Dynamic Per-Round Legend: never hardcode color -> direction bijections
+	const activeLegend = $derived<Record<keyof ColorBuckets, Direction>>({
+		yellow: legend?.yellow ?? 'U',
+		green: legend?.green ?? 'D',
+		blue: legend?.blue ?? 'R',
+		red: legend?.red ?? 'L'
+	});
+
 	const allItems = $derived.by(() => {
 		const items: { char: string; color: keyof ColorBuckets; direction: Direction; label: string }[] = [];
-		const mapping: { key: keyof ColorBuckets; dir: Direction; label: string }[] = [
-			{ key: 'yellow', dir: 'U', label: 'Up' },
-			{ key: 'green', dir: 'D', label: 'Down' },
-			{ key: 'blue', dir: 'R', label: 'Right' },
-			{ key: 'red', dir: 'L', label: 'Left' }
-		];
+		const colorKeys: (keyof ColorBuckets)[] = ['yellow', 'green', 'blue', 'red'];
 
-		for (const m of mapping) {
-			const list = buckets[m.key] || [];
+		for (const key of colorKeys) {
+			const dir = activeLegend[key];
+			const label = dirLabels[dir]?.label ?? 'Skip';
+			const list = buckets[key] || [];
 			for (const c of list) {
-				items.push({ char: c, color: m.key, direction: m.dir, label: m.label });
+				items.push({ char: c, color: key, direction: dir, label });
 			}
 		}
 		return items;
@@ -39,10 +60,11 @@
 
 	const highlightedInfo = $derived.by(() => {
 		if (!highlightedChar) return null;
+		const exact = allItems.find((item) => item.char === highlightedChar);
+		if (exact) return exact;
 		return (
 			allItems.find(
 				(item) =>
-					item.char === highlightedChar ||
 					item.char.toLowerCase() === highlightedChar.toLowerCase() ||
 					item.char.toUpperCase() === highlightedChar.toUpperCase()
 			) || null
@@ -54,67 +76,34 @@
 		return allItems.find((item) => item.char === hoveredChar) || null;
 	});
 
-	const colorThemes = {
-		red: {
-			label: 'Crimson',
-			dir: 'L',
-			dirName: 'Left (L / A / ←)',
-			accent: '#f87171',
-			border: 'border-red-500/30',
-			badge: 'bg-red-500/10 text-red-300 border-red-500/30',
-			stroke: '#ef4444',
-			fill: 'rgba(239, 68, 68, 0.08)',
-			fillHover: 'rgba(239, 68, 68, 0.25)',
-			text: '#fca5a5'
-		},
-		green: {
-			label: 'Emerald',
-			dir: 'D',
-			dirName: 'Down (D / S / ↓)',
-			accent: '#34d399',
-			border: 'border-emerald-500/30',
-			badge: 'bg-emerald-500/10 text-emerald-300 border-emerald-500/30',
-			stroke: '#10b981',
-			fill: 'rgba(16, 185, 129, 0.08)',
-			fillHover: 'rgba(16, 185, 129, 0.25)',
-			text: '#6ee7b7'
-		},
-		blue: {
-			label: 'Cobalt',
-			dir: 'R',
-			dirName: 'Right (R / D / →)',
-			accent: '#38bdf8',
-			border: 'border-sky-500/30',
-			badge: 'bg-sky-500/10 text-sky-300 border-sky-500/30',
-			stroke: '#0284c7',
-			fill: 'rgba(2, 132, 199, 0.08)',
-			fillHover: 'rgba(2, 132, 199, 0.25)',
-			text: '#7dd3fc'
-		},
-		yellow: {
-			label: 'Amber',
-			dir: 'U',
-			dirName: 'Up (U / W / ↑)',
-			accent: '#fbbf24',
-			border: 'border-amber-500/30',
-			badge: 'bg-amber-500/10 text-amber-300 border-amber-500/30',
-			stroke: '#d97706',
-			fill: 'rgba(217, 119, 6, 0.08)',
-			fillHover: 'rgba(217, 119, 6, 0.25)',
-			text: '#fde68a'
-		}
-	} as const;
+	const colorThemes = $derived.by(() => {
+		const buildSlot = (slotKey: keyof ColorBuckets) => {
+			const slot = paletteStore.slots[slotKey];
+			const hex = slot.hex;
+			return {
+				label: slot.name,
+				shape: SLOT_SHAPES[slotKey],
+				accent: hex,
+				stroke: hex,
+				fill: hexToRgba(hex, 0.11),
+				fillHover: hexToRgba(hex, 0.28),
+				text: mixWithWhite(hex, 0.45)
+			};
+		};
+		return {
+			red: buildSlot('red'),
+			green: buildSlot('green'),
+			blue: buildSlot('blue'),
+			yellow: buildSlot('yellow')
+		};
+	});
 
 	const SVG_FONT_STACK =
 		"'JetBrains Mono', ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, 'Segoe UI Emoji', 'Noto Color Emoji', 'Apple Color Emoji', 'Segoe UI Symbol', 'Noto Sans CJK SC', 'PingFang SC', 'Microsoft YaHei', sans-serif";
 
 	function isMatch(char: string) {
-		if (!highlightedChar) return false;
-		return (
-			char === highlightedChar ||
-			char.toLowerCase() === highlightedChar.toLowerCase() ||
-			char.toUpperCase() === highlightedChar.toUpperCase()
-		);
+		if (!highlightedChar || !highlightedInfo) return false;
+		return char === highlightedInfo.char;
 	}
 </script>
 
@@ -169,6 +158,33 @@
 		</div>
 	</div>
 
+	<!-- 1P* Per-Round Ephemeral Legend Strip -->
+	<div class="flex flex-wrap items-center justify-between gap-2 px-3.5 py-2.5 rounded-xl border border-outline-variant/60 bg-surface-container-low text-xs font-mono">
+		<div class="flex items-center gap-2 text-[10px] uppercase tracking-wider text-on-surface-variant">
+			<span class="h-1.5 w-1.5 rounded-full bg-primary"></span>
+			<span>1P* Round Legend (Rotated)</span>
+		</div>
+		<div class="flex flex-wrap items-center gap-2">
+			{#each SLOT_ORDER as colorKey}
+				{@const theme = colorThemes[colorKey]}
+				{@const dir = activeLegend[colorKey]}
+				<span
+					class="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-md border transition-colors"
+					style="background-color: {theme.fill}; border-color: {hexToRgba(theme.stroke, 0.4)}; color: {theme.text};"
+				>
+					<span class="text-[10px]" style="color: {theme.accent};">{theme.shape}</span>
+					<span class="h-2 w-2 rounded-full" style="background-color: {theme.accent};"></span>
+					<span>{theme.label}</span>
+					<span class="text-on-surface">→</span>
+					<strong class="text-on-surface">{dirLabels[dir].label} ({dir})</strong>
+				</span>
+			{/each}
+			<span class="inline-flex items-center gap-1 px-2 py-1 rounded-md border border-outline-variant/50 bg-surface-container text-on-surface-variant">
+				Absent → <strong class="text-on-surface">Skip (S)</strong>
+			</span>
+		</div>
+	</div>
+
 	{#if highlightedInfo}
 		<div class="flex items-center justify-between px-4 py-2.5 rounded-lg border border-outline-variant/60 bg-surface-container-low">
 			<div class="flex items-center gap-3">
@@ -192,13 +208,25 @@
 				</span>
 			</div>
 		</div>
+	{:else if highlightedChar}
+		<div class="flex items-center justify-between px-4 py-2.5 rounded-lg border border-outline-variant/60 bg-surface-container-low">
+			<div class="text-xs font-mono text-on-surface-variant">
+				Located in <strong class="text-on-surface">Decoy / Absent</strong> (character <strong class="text-on-surface">{highlightedChar}</strong> not present)
+			</div>
+			<div class="flex items-center gap-2 font-mono text-xs">
+				<span class="text-outline">Direction:</span>
+				<span class="px-2 py-0.5 rounded font-bold text-primary bg-primary/10 border border-primary/30">
+					Skip (S)
+				</span>
+			</div>
+		</div>
 	{/if}
 
 	<div class="relative overflow-hidden rounded-xl border border-outline-variant/60 bg-surface-container-lowest die-pattern p-5 sm:p-7 shadow-2xl min-h-[450px] flex items-center justify-center">
 		{#if activeView === 'honeycomb'}
 			<div class="w-full flex flex-col items-center justify-center space-y-2 select-none">
 				<div class="text-[10px] uppercase font-mono tracking-[0.22em] text-outline mb-2">
-					Hexagonal Lattice • 64-Character Quadrant Array
+					Hexagonal Lattice • 64-Character 1P* Array
 				</div>
 
 				<div class="flex flex-wrap justify-center max-w-[640px] mx-auto" style="gap: 2px;">
@@ -244,7 +272,7 @@
 		{:else if activeView === 'radar'}
 			<div class="w-full flex flex-col items-center justify-center select-none py-2">
 				<div class="text-[10px] uppercase font-mono tracking-[0.22em] text-outline mb-4">
-					Radial Quadrant Compass • Directional Matrix
+					Radial Quadrant Compass • Dynamic Round Legend
 				</div>
 
 				<div class="relative w-[440px] h-[440px] max-w-full aspect-square rounded-full border border-outline-variant/60 bg-surface-container-lowest shadow-2xl flex items-center justify-center">
@@ -254,10 +282,10 @@
 					<div class="absolute inset-x-0 top-1/2 h-px bg-outline-variant/40"></div>
 					<div class="absolute inset-y-0 left-1/2 w-px bg-outline-variant/40"></div>
 
-					<span class="absolute top-4 left-6 text-[10px] font-mono font-bold tracking-wider text-red-400">LEFT (L)</span>
-					<span class="absolute top-4 right-6 text-[10px] font-mono font-bold tracking-wider text-amber-400">UP (U)</span>
-					<span class="absolute bottom-4 left-6 text-[10px] font-mono font-bold tracking-wider text-sky-400">RIGHT (R)</span>
-					<span class="absolute bottom-4 right-6 text-[10px] font-mono font-bold tracking-wider text-emerald-400">DOWN (D)</span>
+					<span class="absolute top-4 left-6 text-[10px] font-mono font-bold tracking-wider" style="color: {colorThemes.red.accent};">{dirLabels[activeLegend.red].short}</span>
+					<span class="absolute top-4 right-6 text-[10px] font-mono font-bold tracking-wider" style="color: {colorThemes.yellow.accent};">{dirLabels[activeLegend.yellow].short}</span>
+					<span class="absolute bottom-4 left-6 text-[10px] font-mono font-bold tracking-wider" style="color: {colorThemes.blue.accent};">{dirLabels[activeLegend.blue].short}</span>
+					<span class="absolute bottom-4 right-6 text-[10px] font-mono font-bold tracking-wider" style="color: {colorThemes.green.accent};">{dirLabels[activeLegend.green].short}</span>
 
 					<div class="relative z-20 h-16 w-16 rounded-full border border-primary/30 bg-surface-container p-2.5 flex items-center justify-center shadow-2xl overflow-hidden">
 						<img src={logo} alt="Humbled Core" class="h-full w-full object-contain brightness-125" />
@@ -317,10 +345,10 @@
 				</div>
 
 				<div class="relative w-[440px] h-[440px] max-w-full aspect-square flex items-center justify-center">
-					<div class="absolute w-[120px] h-[120px] rounded-full border border-red-500/20"></div>
-					<div class="absolute w-[210px] h-[210px] rounded-full border border-sky-500/20"></div>
-					<div class="absolute w-[300px] h-[300px] rounded-full border border-emerald-500/20"></div>
-					<div class="absolute w-[390px] h-[390px] rounded-full border border-amber-500/20"></div>
+					<div class="absolute w-[120px] h-[120px] rounded-full border" style="border-color: {hexToRgba(colorThemes.red.stroke, 0.25)};"></div>
+					<div class="absolute w-[210px] h-[210px] rounded-full border" style="border-color: {hexToRgba(colorThemes.blue.stroke, 0.25)};"></div>
+					<div class="absolute w-[300px] h-[300px] rounded-full border" style="border-color: {hexToRgba(colorThemes.green.stroke, 0.25)};"></div>
+					<div class="absolute w-[390px] h-[390px] rounded-full border" style="border-color: {hexToRgba(colorThemes.yellow.stroke, 0.25)};"></div>
 
 					<div class="h-12 w-12 rounded-full bg-surface-container border border-primary/30 p-2 flex items-center justify-center shadow-lg overflow-hidden">
 						<img src={logo} alt="Humbled Core" class="h-full w-full object-contain brightness-125" />
@@ -424,24 +452,29 @@
 		{:else if activeView === 'matrix'}
 			<div class="w-full space-y-4 select-none">
 				<div class="text-[10px] uppercase font-mono tracking-[0.22em] text-outline text-center">
-					Quadrant Matrix Division
+					Quadrant Matrix Division • Dynamic Round Mapping
 				</div>
 
 				<div class="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
-					{#each (['yellow', 'green', 'blue', 'red'] as const) as key}
+					{#each SLOT_ORDER as key}
 						{@const theme = colorThemes[key]}
 						{@const chars = buckets[key] || []}
+						{@const dir = activeLegend[key]}
 
-						<div class="rounded-lg border {theme.border} bg-surface-container-low p-3.5 shadow-md">
+						<div class="rounded-lg border bg-surface-container-low p-3.5 shadow-md" style="border-color: {hexToRgba(theme.stroke, 0.35)};">
 							<div class="flex items-center justify-between mb-3 border-b border-outline-variant/40 pb-2">
 								<div class="flex items-center gap-2">
+									<span class="text-xs" style="color: {theme.accent};">{theme.shape}</span>
 									<div class="h-2 w-2 rounded-full" style="background-color: {theme.accent};"></div>
 									<span class="font-mono text-xs font-bold uppercase tracking-wider text-on-surface">
 										{theme.label}
 									</span>
 								</div>
-								<span class="text-[10px] font-mono px-2 py-0.5 rounded border {theme.badge} font-bold">
-									{theme.dirName}
+								<span
+									class="text-[10px] font-mono px-2 py-0.5 rounded border font-bold"
+									style="background-color: {theme.fill}; border-color: {hexToRgba(theme.stroke, 0.4)}; color: {theme.text};"
+								>
+									{dirLabels[dir].full}
 								</span>
 							</div>
 

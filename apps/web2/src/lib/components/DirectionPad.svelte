@@ -12,12 +12,14 @@
 
 	let { selectedDirection, canSubmit, isSubmitting, onSelect, onSubmit, onCancel }: Props = $props();
 
-	const directions: { dir: Direction; label: string; arrow: string; hotkey: string; color: string }[] = [
-		{ dir: 'U', label: 'Up', arrow: '↑', hotkey: 'W / ↑', color: 'text-amber-400' },
-		{ dir: 'D', label: 'Down', arrow: '↓', hotkey: 'S / ↓', color: 'text-emerald-400' },
-		{ dir: 'R', label: 'Right', arrow: '→', hotkey: 'D / →', color: 'text-sky-400' },
-		{ dir: 'L', label: 'Left', arrow: '←', hotkey: 'A / ←', color: 'text-red-400' },
-		{ dir: 'S', label: 'Skip', arrow: '⏭', hotkey: 'X', color: 'text-on-surface-variant' }
+	// 1P* Surveillance Hardening: Direction buttons are strictly color-neutral so no 1:1
+	// visual color-to-direction cue exists on the keypad under camera observation.
+	const directions: { dir: Direction; label: string; arrow: string; hotkey: string }[] = [
+		{ dir: 'U', label: 'Up', arrow: '↑', hotkey: 'W / ↑' },
+		{ dir: 'D', label: 'Down', arrow: '↓', hotkey: 'S / ↓' },
+		{ dir: 'R', label: 'Right', arrow: '→', hotkey: 'D / →' },
+		{ dir: 'L', label: 'Left', arrow: '←', hotkey: 'A / ←' },
+		{ dir: 'S', label: 'Skip', arrow: '⏭', hotkey: 'X' }
 	];
 </script>
 
@@ -35,7 +37,7 @@
 					{d?.label} ({selectedDirection})
 				</span>
 			{:else}
-				<span class="text-outline">Select matching bucket direction</span>
+				<span class="text-outline">Select matching round direction (or Skip if absent)</span>
 			{/if}
 		</div>
 	</div>
@@ -53,7 +55,7 @@
 				aria-pressed={isSelected}
 				aria-label="Direction {item.label} ({item.hotkey})"
 			>
-				<span class="text-xl sm:text-2xl font-bold mb-1 transition-transform group-hover:scale-110 {isSelected ? 'text-primary' : item.color}">
+				<span class="text-xl sm:text-2xl font-bold mb-1 transition-transform group-hover:scale-110 {isSelected ? 'text-primary' : 'text-on-surface'}">
 					{item.arrow}
 				</span>
 				<span class="text-xs font-semibold tracking-wide text-on-surface">{item.label}</span>
@@ -93,7 +95,11 @@
 				<span>Verifying with Enclave...</span>
 			{:else}
 				<span>Authorize Cryptographic Signature</span>
-				<span class="text-[11px] font-mono px-2 py-0.5 rounded bg-black/15 text-on-primary-container/80 font-semibold">
+				<span
+					class="text-[11px] font-mono px-2 py-0.5 rounded font-semibold {canSubmit
+						? 'bg-black/15 text-on-primary-container/80'
+						: 'bg-surface-container-highest text-on-surface-variant'}"
+				>
 					[Enter]
 				</span>
 			{/if}
@@ -111,6 +117,8 @@
 
 	<div class="flex flex-wrap items-center justify-center gap-3 text-[11px] text-outline font-mono py-1">
 		<span>Select: <kbd class="px-1.5 py-0.5 rounded bg-surface-container text-on-surface border border-outline-variant/50">W/A/S/D</kbd> or <kbd class="px-1.5 py-0.5 rounded bg-surface-container text-on-surface border border-outline-variant/50">Arrows</kbd></span>
+		<span>•</span>
+		<span>Skip: <kbd class="px-1.5 py-0.5 rounded bg-surface-container text-on-surface border border-outline-variant/50">X</kbd></span>
 		<span>•</span>
 		<span>Submit: <kbd class="px-1.5 py-0.5 rounded bg-surface-container text-on-surface border border-outline-variant/50">Enter</kbd></span>
 		<span>•</span>

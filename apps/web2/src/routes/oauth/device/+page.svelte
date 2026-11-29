@@ -272,10 +272,10 @@
 							</p>
 						</div>
 						<a
-							href="/settings"
+							href="/onboarding"
 							class="px-2.5 py-1.5 rounded border border-outline-variant/60 bg-surface-container text-on-surface hover:border-primary/40 hover:text-primary font-mono text-[11px] shrink-0 transition-colors"
 						>
-							Relay Settings
+							Setup &amp; Onboarding
 						</a>
 					</div>
 
@@ -316,7 +316,7 @@
 					Verifying one-time device code...
 				</p>
 				<p class="text-xs font-mono text-outline">
-					{formattedEntered || sessionParam}
+					{formattedEntered}
 				</p>
 			</div>
 		</div>
@@ -354,7 +354,13 @@
 				deviceCode={store.deviceCode}
 			/>
 
-			<ChallengeGrid buckets={store.buckets} />
+			<ChallengeGrid buckets={store.buckets} legend={store.legend} />
+
+			{#if store.errorMessage}
+				<div class="rounded-lg border border-amber-500/40 bg-amber-500/10 px-4 py-2.5 text-xs font-mono text-amber-300">
+					{store.errorMessage}
+				</div>
+			{/if}
 
 			<DirectionPad
 				selectedDirection={store.selectedDirection}

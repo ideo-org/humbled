@@ -65,9 +65,9 @@ Humbled protects developer SSH credentials so compromised host processes, backgr
    - **Option A Key Pinning + Active Fallback:** Exports `demo.pub`, `default.pub`, and named `.pub` keys into `~/.humbled/keys/` (with automatic Windows `icacls` owner-only ACL lockdown); if `IdentityFile` is omitted in `~/.ssh/config`, the active enclave key is prioritized at index `0`.
    - **Serialized & Self-Healing Queue:** `signing_lock` serializes parallel SSH requests cleanly, cancels stale abandoned sessions, and enforces proportional timeouts (`rounds * 60s`).
    - **Hardened Failure Semantics:** Rejects key-mutation/lock opcodes (`ADD_IDENTITY`, `REMOVE_IDENTITY`, `LOCK`, `UNLOCK`, etc.) and packets `> 256 KB` with `SSH_AGENT_FAILURE`.
-2. **Zero-Knowledge Visual 1P / Multi-P + Auto-TOTP (`crates/protocol`, `services/signer`):**
-   - Scrambled 64-character quadrant grid (**Yellow=`U`, Green=`D`, Blue=`R`, Red=`L`**, full ASCII/Emoji/CJK Unicode support) where neither secret characters nor password lengths ever cross the wire.
-   - Automatic coordinator RFC 6238 TOTP injection from `~/.humbled/config.toml`, constant-time dual-factor evaluation (`subtle::ConstantTimeEq`), 2s brute-force throttling, and disk-backed replay protection (`replay_state.json`).
+2. **Zero-Knowledge Visual 1P\* + Auto-TOTP (`crates/protocol`, `services/signer`):**
+   - Scrambled 64-character quadrant grid (**per-round TRNG-rotated color legend + color-neutral `U/D/L/R/S` keypad**, cyclic `1–64` char password support + decoy Skip rounds, full ASCII/Emoji/CJK Unicode support) engineered to resist CCTV/shoulder-surfing correlation and automated guessing (`docs/1p-star-protocol.md`).
+   - Automatic coordinator RFC 6238 TOTP injection from `~/.humbled/config.toml`, constant-time dual-factor evaluation (`subtle::ConstantTimeEq`), exponential brute-force backoff + lockouts + adaptive round escalation, per-purpose difficulty (`SSH` vs. `/settings` Admin), and disk-backed replay protection (`replay_state.json`).
 3. **Adversarial Dabao Silicon Enclave Simulation (`services/signer/src/dabao_enclave.rs`):**
    - `DabaoTrng`: Ring-oscillator entropy source with continuous NIST SP 800-90B RCT & APT health checks.
    - `DabaoRram`: DPA power-analysis masking via 16 chaff key slots and 8 nuisance slots.
@@ -140,7 +140,9 @@ task e2e:fullstack     # Self-contained OpenSSH + TOTP + Headless Playwright + D
 |---|---|
 | **[CHANGELOG.md](CHANGELOG.md)** | Version progression from `v0.1` to `v0.7` |
 | **[docs/status.md](docs/status.md)** | Acceptance checklist & verified test evidence across all pre-hardware gates |
-| **[docs/architecture.md](docs/architecture.md)** | System topology, state machine, Key Option A/Fallback & `HMBL` opcode table (`0x00`–`0x16`) |
+| **[docs/architecture.md](docs/architecture.md)** | System topology, state machine, Key Option A/Fallback & `HMBL` opcode table (`0x00`–`0x19`) |
+| **[docs/1p-star-protocol.md](docs/1p-star-protocol.md)** | **1P\*** hardened protocol specification (rotating legend, decoy rounds, adaptive escalation & `/api/admin/policy`) |
+| **[docs/audit/README.md](docs/audit/README.md)** | Public security audit registry (`95f2142` baseline) & `1P*` remediation verification |
 | **[docs/threat-model.md](docs/threat-model.md)** | Threat matrix, constant-time dual-factor proofs & hosted scope boundaries |
 | **[docs/protocol.md](docs/protocol.md)** & **[docs/client-contract.md](docs/client-contract.md)** | Binary framing, JSON schemas, Multi-P cyclic indexing & REST contracts |
 | **[docs/authentication-v0.5.md](docs/authentication-v0.5.md)** & **[docs/development-seed-setup.md](docs/development-seed-setup.md)** | RFC 6238 TOTP augmentation, replay state & seed provisioning/rotation |

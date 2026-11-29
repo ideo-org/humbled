@@ -17,10 +17,10 @@ use humbled_protocol::config::DevelopmentConfig;
 use humbled_protocol::totp::{generate_totp, DEFAULT_TOTP_DIGITS, DEFAULT_TOTP_STEP_SECS};
 use humbled_protocol::{
     AdminLogoutPayload, BeginAdminSessionPayload, CancelRequestPayload, ClaimDeviceCodePayload,
-    DeleteKeyPayload, GenerateKeyPayload, GetChallengePayload, GetEventLogPayload, ListKeysPayload,
-    Opcode, ResetEnclavePayload, SessionStatusPayload, SetActiveKeyPayload,
-    SimulateRollbackPayload, SubmitResponsePayload, TriggerTamperPayload,
-    ValidateAdminSessionPayload,
+    CompleteOnboardingPayload, DeleteKeyPayload, GenerateKeyPayload, GetChallengePayload,
+    GetEventLogPayload, ListKeysPayload, Opcode, ResetEnclavePayload, SessionStatusPayload,
+    SetActiveKeyPayload, SimulateRollbackPayload, SubmitResponsePayload, TriggerTamperPayload,
+    UpdateAuthPolicyPayload, ValidateAdminSessionPayload,
 };
 use humbled_xous_bridge::HumbledClient;
 use serde_json::{json, Value};
@@ -360,6 +360,7 @@ fn handle_api_request(
             }
             "/api/admin/info" => {
                 let totp_active = cfg.totp_config.is_some();
+                let policy = call_signer_empty(&cfg.signer_addr, Opcode::GetAuthPolicy).ok();
                 write_json(
                     stream,
                     200,
@@ -370,9 +371,14 @@ fn handle_api_request(
                             "provider": if totp_active { "plaintext-development" } else { "none" },
                             "totp_configured": totp_active,
                             "redacted_summary": cfg.totp_config.as_ref().map(|c| c.redacted_summary()).unwrap_or_else(|| "seed: [NOT CONFIGURED]".to_string()),
-                        }
+                        },
+                        "policy": policy,
                     }),
                 )
+            }
+            "/api/admin/policy" | "/api/onboarding" => {
+                let res = call_signer_empty(&cfg.signer_addr, Opcode::GetAuthPolicy);
+                send_rpc_result(stream, res, 400)
             }
             "/api/challenge" | "/api/admin/challenge" => {
                 let session_id = req.query.get("session").cloned().unwrap_or_default();
@@ -814,6 +820,79 @@ fn handle_api_request(
                     &SimulateRollbackPayload {
                         target_counter,
                         token: if token.is_empty() { None } else { Some(token) },
+                    },
+                );
+                send_rpc_result(stream, res, 400)
+            }
+            "/api/admin/policy" => {
+                let token = extract_token(req, Some(&body));
+                if token.is_empty() {
+                    return write_json(
+                        stream,
+                        401,
+                        &json!({ "ok": false, "error": "Administrative token required to update 1P* policy" }),
+                    );
+                }
+                let ssh_min_rounds = body
+                    .get("ssh_min_rounds")
+                    .and_then(|v| v.as_u64())
+                    .map(|v| v as u32);
+                let admin_min_rounds = body
+                    .get("admin_min_rounds")
+                    .and_then(|v| v.as_u64())
+                    .map(|v| v as u32);
+                let decoy_rounds_enabled =
+                    body.get("decoy_rounds_enabled").and_then(|v| v.as_bool());
+                let new_password = body
+                    .get("new_password")
+                    .and_then(|v| v.as_str())
+                    .filter(|s| !s.is_empty())
+                    .map(|s| s.to_string());
+                let palette_colors = body.get("palette_colors").and_then(|v| {
+                    serde_json::from_value::<HashMap<String, String>>(v.clone()).ok()
+                });
+                let res = call_signer_json(
+                    &cfg.signer_addr,
+                    Opcode::UpdateAuthPolicy,
+                    &UpdateAuthPolicyPayload {
+                        token,
+                        ssh_min_rounds,
+                        admin_min_rounds,
+                        decoy_rounds_enabled,
+                        new_password,
+                        palette_colors,
+                    },
+                );
+                send_rpc_result(stream, res, 403)
+            }
+            "/api/onboarding" => {
+                let password = body
+                    .get("password")
+                    .and_then(|v| v.as_str())
+                    .unwrap_or("")
+                    .to_string();
+                let ssh_min_rounds = body
+                    .get("ssh_min_rounds")
+                    .and_then(|v| v.as_u64())
+                    .map(|v| v as u32);
+                let decoy_rounds_enabled =
+                    body.get("decoy_rounds_enabled").and_then(|v| v.as_bool());
+                let key_comment = body
+                    .get("key_comment")
+                    .and_then(|v| v.as_str())
+                    .map(|s| s.to_string());
+                let palette_colors = body.get("palette_colors").and_then(|v| {
+                    serde_json::from_value::<HashMap<String, String>>(v.clone()).ok()
+                });
+                let res = call_signer_json(
+                    &cfg.signer_addr,
+                    Opcode::CompleteOnboarding,
+                    &CompleteOnboardingPayload {
+                        password,
+                        ssh_min_rounds,
+                        decoy_rounds_enabled,
+                        key_comment,
+                        palette_colors,
                     },
                 );
                 send_rpc_result(stream, res, 400)
