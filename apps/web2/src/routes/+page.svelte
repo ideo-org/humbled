@@ -4,35 +4,43 @@
 	import { page } from '$app/state';
 	import Icon from '#lib/components/Icon.svelte';
 	import KeyInfoModal from '#lib/components/KeyInfoModal.svelte';
-	import { fetchSignerInfo } from '#lib/stores/api.js';
+	import { fetchAuthPolicy, fetchSignerInfo } from '#lib/stores/api.js';
+	import { paletteStore } from '#lib/stores/palette.svelte.js';
 	import { relayStore } from '#lib/stores/relay.svelte.js';
 	import type { SignerInfo } from '#lib/types/protocol.js';
 
 	let signerInfo = $state<SignerInfo | null>(null);
 	let isRelayOnline = $state<boolean | null>(null);
+	let isOnboarded = $state<boolean>(false);
 	let devicePinInput = $state('');
-	let sessionInput = $state('');
 	let pinError = $state<string | null>(null);
-	let copiedFingerprint = $state(false);
+	let copiedField = $state<'fp' | 'pub' | null>(null);
 	let showKeyModal = $state(false);
 
-	// Backward compatibility & direct param entry: route ?code= or ?session= cleanly to /oauth/device
+	// Strictly OAuth 2.0 ?code= flow (legacy sess_ input intentionally removed)
 	$effect(() => {
 		const code = page.url.searchParams.get('code');
-		const session = page.url.searchParams.get('session');
-		if (code || session) {
-			goto(`/oauth/device${page.url.search}`, { replaceState: true });
+		if (code) {
+			goto(`/oauth/device?code=${encodeURIComponent(code)}`, { replaceState: true });
 		}
 	});
 
 	onMount(async () => {
-		const res = await fetchSignerInfo(relayStore.apiBase);
-		if (res.ok && res.data) {
-			signerInfo = res.data;
+		const [infoRes, policyRes] = await Promise.all([
+			fetchSignerInfo(relayStore.apiBase),
+			fetchAuthPolicy(relayStore.apiBase)
+		]);
+		if (infoRes.ok && infoRes.data) {
+			signerInfo = infoRes.data;
 			isRelayOnline = true;
 		} else {
 			signerInfo = null;
 			isRelayOnline = false;
+		}
+		if (policyRes.ok && policyRes.data?.onboarded) {
+			isOnboarded = true;
+		} else if (paletteStore.onboardingSeal?.sealed) {
+			isOnboarded = true;
 		}
 	});
 
@@ -47,75 +55,82 @@
 		goto(`/oauth/device?code=${encodeURIComponent(cleaned)}`);
 	}
 
-	function handleOpenLegacySession(e: SubmitEvent) {
-		e.preventDefault();
-		const id = sessionInput.trim();
-		if (!id) return;
-		goto(`/oauth/device?session=${encodeURIComponent(id)}`);
-	}
-
-	function copyFingerprint() {
-		const fp = signerInfo?.public_key?.fingerprint;
-		if (!fp) return;
-		navigator.clipboard.writeText(fp);
-		copiedFingerprint = true;
+	function copyValue(text: string | undefined, kind: 'fp' | 'pub') {
+		if (!text) return;
+		navigator.clipboard.writeText(text);
+		copiedField = kind;
 		setTimeout(() => {
-			copiedFingerprint = false;
+			if (copiedField === kind) copiedField = null;
 		}, 1800);
 	}
+
+	const displayPubLine = $derived(
+		signerInfo?.public_key?.authorized_keys_line ||
+			paletteStore.onboardingSeal?.authorizedKeysLine ||
+			''
+	);
+
+	const displayFingerprint = $derived(
+		signerInfo?.public_key?.fingerprint ||
+			paletteStore.onboardingSeal?.fingerprint ||
+			''
+	);
 </script>
 
 <svelte:head>
-	<title>Humbled — Enterprise Hardware Enclave Console</title>
+	<title>Humbled — Hardware-Enforced SSH Authenticator</title>
 </svelte:head>
 
 <div class="space-y-8">
-	<!-- Enterprise Hero Header -->
+	<!-- Hero Header -->
 	<section class="rounded-2xl border border-outline-variant/60 bg-surface-container-low p-6 sm:p-8 shadow-2xl die-pattern">
 		<div class="flex flex-col lg:flex-row lg:items-center justify-between gap-6">
 			<div class="space-y-3 max-w-2xl">
-				<div class="inline-flex items-center gap-2 px-3 py-1 rounded-full border border-primary/30 bg-primary-container/10 text-primary text-[11px] font-mono uppercase tracking-[0.18em]">
-					<Icon name="verified" class="w-3.5 h-3.5" />
+				<div class="inline-flex items-center gap-2 px-3 py-1 rounded-full border border-primary/30 bg-primary-container/10 text-primary text-[11px] font-mono uppercase tracking-[0.18em] sm:whitespace-nowrap">
+					<Icon name="verified" class="w-3.5 h-3.5 shrink-0" />
 					<span>Humbled Hardware-Enforced SSH Signer</span>
 				</div>
 				<h2 class="text-2xl sm:text-3xl font-bold tracking-tight text-on-surface leading-tight">
-					Zero-Knowledge SSH Authorization anchored in Dabao Silicon.
+					Zero-Knowledge 1P* SSH Authorization anchored in Dabao Silicon.
 				</h2>
 				<p class="text-sm text-on-surface-variant leading-relaxed">
-					Private Ed25519 keys never leave on-chip RRAM storage. Every SSH login issues a single-use 6-digit authorization PIN verified atomically by the hardware enclave.
+					One immutable hardware Ed25519 identity sealed at onboarding. Every SSH login issues a single-use 6-digit PIN protected by per-round TRNG-rotated visual legends.
 				</p>
 			</div>
 
 			<div class="flex flex-wrap items-center gap-3 shrink-0">
 				<a
-					href="/oauth/device"
+					href={isOnboarded ? '/oauth/device' : '/onboarding'}
 					class="px-5 py-2.5 rounded-xl bg-primary-container hover:bg-primary text-on-primary-container font-mono text-xs font-semibold flex items-center gap-2 transition-colors shadow-lg shadow-primary/10"
 				>
-					<Icon name="pin" class="w-4 h-4" />
-					<span>Enter Device Code</span>
+					<Icon name={isOnboarded ? 'pin' : 'verified'} class="w-4 h-4" />
+					<span>{isOnboarded ? 'Enter Device Code' : 'Start One-Time Onboarding'}</span>
 					<Icon name="arrow_right" class="w-3.5 h-3.5" />
 				</a>
+				{#if !isOnboarded}
+					<a
+						href="/oauth/device"
+						class="px-4 py-2.5 rounded-xl border border-outline-variant/70 bg-surface-container hover:bg-surface-container-high text-on-surface font-mono text-xs font-medium flex items-center gap-2 transition-colors"
+					>
+						<Icon name="pin" class="w-4 h-4 text-primary" />
+						<span>Enter Device Code</span>
+					</a>
+				{/if}
 				<a
-					href="/usb"
+					href="https://humbled.ideomind.org"
+					target="_blank"
+					rel="noopener noreferrer"
 					class="px-4 py-2.5 rounded-xl border border-outline-variant/70 bg-surface-container hover:bg-surface-container-high text-on-surface font-mono text-xs font-medium flex items-center gap-2 transition-colors"
 				>
-					<Icon name="usb" class="w-4 h-4 text-primary" />
-					<span>Direct USB Mode</span>
-				</a>
-				<a
-					href="/settings"
-					class="px-4 py-2.5 rounded-xl border border-outline-variant/70 bg-surface-container hover:bg-surface-container-high text-on-surface font-mono text-xs font-medium flex items-center gap-2 transition-colors"
-				>
-					<Icon name="settings" class="w-4 h-4 text-primary" />
-					<span>Relay &amp; Key Settings</span>
+					<span>humbled.ideomind.org ↗</span>
 				</a>
 			</div>
 		</div>
 	</section>
 
-	<!-- Core Action Cards Grid -->
+	<!-- Core Cards Grid -->
 	<div class="grid grid-cols-1 lg:grid-cols-12 gap-6">
-		<!-- Quick Device Code Authorization Card -->
+		<!-- Strictly ?code= OAuth Device Authorization Card -->
 		<section class="lg:col-span-6 rounded-2xl border border-outline-variant/60 bg-surface-container-low p-6 shadow-xl flex flex-col justify-between space-y-5">
 			<div class="space-y-4">
 				<div class="flex items-center justify-between border-b border-outline-variant/40 pb-3">
@@ -125,11 +140,11 @@
 							Authorize SSH Request
 						</h3>
 					</div>
-					<span class="text-[11px] font-mono text-primary">Single-Use 6-Digit PIN</span>
+					<span class="text-[11px] font-mono text-primary">One-Time 6-Digit PIN</span>
 				</div>
 
 				<p class="text-xs text-on-surface-variant leading-relaxed">
-					Run <code class="text-on-surface font-mono bg-surface-container px-1.5 py-0.5 rounded">humbled ssh user@host</code> in your terminal, then enter the 6-digit PIN below to claim the signing challenge once in hardware memory.
+					Run <code class="text-on-surface font-mono bg-surface-container px-1.5 py-0.5 rounded">humbled ssh user@host</code> in your terminal, then enter the 6-digit verification PIN to claim and solve your <strong class="text-on-surface font-mono">1P*</strong> hardware challenge.
 				</p>
 
 				<form onsubmit={handleOpenDeviceCode} class="space-y-3">
@@ -156,31 +171,15 @@
 				</form>
 			</div>
 
-			<!-- Legacy / Direct Session ID lookup -->
-			<div class="pt-4 border-t border-outline-variant/40 space-y-2">
-				<span class="text-[11px] font-mono uppercase tracking-wider text-on-surface-variant">
-					Inspect Direct Session ID
-				</span>
-				<form onsubmit={handleOpenLegacySession} class="flex gap-2">
-					<input
-						type="text"
-						bind:value={sessionInput}
-						placeholder="sess_..."
-						aria-label="Enter session identifier"
-						class="flex-1 px-3 py-2 bg-surface-container-lowest border border-outline-variant/60 rounded-lg text-xs font-mono text-on-surface placeholder:text-outline focus:outline-none focus:border-primary"
-					/>
-					<button
-						type="submit"
-						disabled={!sessionInput.trim()}
-						class="px-3.5 py-2 rounded-lg border border-outline-variant/60 bg-surface-container hover:bg-surface-container-high disabled:opacity-40 text-xs font-mono text-on-surface transition-colors cursor-pointer"
-					>
-						Open →
-					</button>
-				</form>
+			<div class="pt-4 border-t border-outline-variant/40 flex flex-wrap items-center justify-between gap-2 text-[11px] font-mono text-on-surface-variant">
+				<span>OAuth 2.0 Device Flow • Strictly Single-Use</span>
+				<a href="/onboarding" class="text-primary hover:underline">
+					{isOnboarded ? 'View Sealed Onboarding →' : 'Setup Palette & Key →'}
+				</a>
 			</div>
 		</section>
 
-		<!-- Hardware Enclave Status Card (Clean Enterprise Readout) -->
+		<!-- Single Immutable SSH Public Key & Enclave Readout -->
 		<section class="lg:col-span-6 rounded-2xl border border-outline-variant/60 bg-surface-container-low p-6 shadow-xl flex flex-col justify-between space-y-5">
 			<div class="space-y-4">
 				<div class="flex items-center justify-between border-b border-outline-variant/40 pb-3">
@@ -200,43 +199,46 @@
 					</span>
 				</div>
 
-				<div class="grid grid-cols-1 sm:grid-cols-2 gap-3 font-mono text-xs">
-					<div class="p-3.5 rounded-xl bg-surface-container-lowest border border-outline-variant/50 space-y-1">
-						<span class="text-[10px] uppercase text-on-surface-variant">Coordinator Relay</span>
-						<p class="text-on-surface truncate" title={relayStore.displayEndpoint}>
-							{relayStore.displayEndpoint}
-						</p>
+				<div class="p-3.5 rounded-xl bg-surface-container-lowest border border-outline-variant/50 space-y-1.5 font-mono text-xs">
+					<div class="flex items-center justify-between text-[10px] uppercase text-on-surface-variant">
+						<span>Single Ed25519 Fingerprint</span>
+						{#if displayFingerprint}
+							<button
+								type="button"
+								onclick={() => copyValue(displayFingerprint, 'fp')}
+								class="text-primary hover:underline cursor-pointer"
+							>
+								{copiedField === 'fp' ? 'Copied' : 'Copy'}
+							</button>
+						{/if}
 					</div>
-					<div class="p-3.5 rounded-xl bg-surface-container-lowest border border-outline-variant/50 space-y-1">
-						<span class="text-[10px] uppercase text-on-surface-variant">Signer Firmware</span>
-						<p class="text-primary truncate">
-							{signerInfo?.version?.implementation || (isRelayOnline ? 'HMBL v1' : 'No local relay detected')}
-						</p>
+					<div class="text-primary truncate select-all">
+						{displayFingerprint || 'Complete /onboarding to mint your single SSH key'}
 					</div>
 				</div>
 
 				<div class="p-3.5 rounded-xl bg-surface-container-lowest border border-outline-variant/50 space-y-1.5 font-mono text-xs">
 					<div class="flex items-center justify-between text-[10px] uppercase text-on-surface-variant">
-						<span>Active Ed25519 Fingerprint</span>
-						{#if signerInfo?.public_key?.fingerprint}
+						<span>SSH Public Key (authorized_keys)</span>
+						{#if displayPubLine}
 							<button
 								type="button"
-								onclick={copyFingerprint}
+								onclick={() => copyValue(displayPubLine, 'pub')}
 								class="text-primary hover:underline cursor-pointer"
 							>
-								{copiedFingerprint ? 'Copied' : 'Copy'}
+								{copiedField === 'pub' ? 'Copied!' : 'Copy Public Key'}
 							</button>
 						{/if}
 					</div>
-					<div class="text-primary truncate select-all">
-						{signerInfo?.public_key?.fingerprint || 'Configure a local or wireless relay in Settings'}
+					<div class="text-on-surface break-all text-[11px] leading-relaxed select-all">
+						{displayPubLine || 'No public key provisioned yet.'}
 					</div>
 				</div>
 			</div>
 
 			<div class="flex flex-wrap items-center justify-between gap-3 pt-2 border-t border-outline-variant/40">
 				<span class="text-[11px] font-mono text-on-surface-variant">
-					{signerInfo?.auth?.totp_augmented ? 'Auth Policy: Visual + TOTP' : 'Auth Policy: Hardware Visual Matrix'}
+					{signerInfo?.auth?.totp_augmented ? 'Auth Policy: 1P* + TOTP' : 'Auth Policy: 1P* Rotating Legend'}
 				</span>
 				<div class="flex items-center gap-2">
 					{#if signerInfo}
@@ -251,55 +253,80 @@
 						</button>
 					{/if}
 					<a
-						href="/settings"
+						href="/onboarding"
 						class="px-3 py-1.5 rounded-lg border border-primary/40 bg-primary-container/10 hover:bg-primary-container/20 text-xs font-mono text-primary"
 					>
-						Configure Relay →
+						{isOnboarded ? 'Sealed Profile →' : 'Onboard Device →'}
 					</a>
 				</div>
 			</div>
 		</section>
 	</div>
 
-	<!-- Enterprise Workflow Steps & Secondary Destinations -->
+	<!-- Product & Official Sandbox Destinations -->
 	<section class="grid grid-cols-1 md:grid-cols-3 gap-4">
-		<div class="rounded-2xl border border-outline-variant/50 bg-surface-container-low p-5 space-y-2">
-			<div class="flex items-center justify-between">
-				<span class="text-[11px] font-mono uppercase tracking-wider text-primary">Step 01</span>
-				<Icon name="terminal" class="w-4 h-4 text-on-surface-variant" />
-			</div>
-			<h4 class="text-sm font-bold text-on-surface">Initiate via Terminal</h4>
-			<p class="text-xs text-on-surface-variant leading-relaxed">
-				Execute <code class="font-mono text-on-surface">humbled ssh</code> or stock OpenSSH. Your terminal prints a 6-digit PIN and a direct verification link.
-			</p>
-		</div>
-
-		<div class="rounded-2xl border border-outline-variant/50 bg-surface-container-low p-5 space-y-2">
-			<div class="flex items-center justify-between">
-				<span class="text-[11px] font-mono uppercase tracking-wider text-primary">Step 02</span>
-				<Icon name="lock" class="w-4 h-4 text-on-surface-variant" />
-			</div>
-			<h4 class="text-sm font-bold text-on-surface">Explicit Click-to-Burn Claim</h4>
-			<p class="text-xs text-on-surface-variant leading-relaxed">
-				Pre-filled <code class="font-mono text-on-surface">/oauth/device?code=...</code> links wait until you click <strong class="text-on-surface">Connect &amp; Authorize</strong>, then burn the PIN atomically in Dabao OWC memory.
-			</p>
-		</div>
-
 		<a
-			href="/sandbox"
+			href="/onboarding"
 			class="rounded-2xl border border-outline-variant/50 hover:border-primary/40 bg-surface-container-low p-5 space-y-2 transition-colors group block"
 		>
 			<div class="flex items-center justify-between">
-				<span class="text-[11px] font-mono uppercase tracking-wider text-primary">Evaluation Lab</span>
-				<Icon name="developer_board" class="w-4 h-4 text-primary" />
+				<span class="text-[11px] font-mono uppercase tracking-wider text-primary">Step 01 • One-Time</span>
+				<Icon name="verified" class="w-4 h-4 text-primary" />
 			</div>
 			<h4 class="text-sm font-bold text-on-surface group-hover:text-primary transition-colors">
-				Hardware Sandbox & Playground →
+				Guided Onboarding &amp; Accessible Palette →
 			</h4>
 			<p class="text-xs text-on-surface-variant leading-relaxed">
-				Test visual matrix rounds, fault-injection glitch sensors, attack resistance, and live enclave telemetry in an isolated sandbox.
+				Pick colorblind-safe colors, test dynamic TRNG legend rotation, set your cyclic 1P* passphrase, and seal one permanent SSH identity.
 			</p>
 		</a>
+
+		<a
+			href="https://humbled.ideomind.org"
+			target="_blank"
+			rel="noopener noreferrer"
+			class="rounded-2xl border border-outline-variant/50 hover:border-primary/40 bg-surface-container-low p-5 space-y-2 transition-colors group block"
+		>
+			<div class="flex items-center justify-between">
+				<span class="text-[11px] font-mono uppercase tracking-wider text-primary">About Humbled</span>
+				<Icon name="lock" class="w-4 h-4 text-on-surface-variant group-hover:text-primary" />
+			</div>
+			<h4 class="text-sm font-bold text-on-surface group-hover:text-primary transition-colors">
+				Hardware Spec &amp; Architecture ↗
+			</h4>
+			<p class="text-xs text-on-surface-variant leading-relaxed">
+				Explore Baochip Dabao silicon integration, the 1P* anti-CCTV challenge whitepaper, and full security audits at humbled.ideomind.org.
+			</p>
+		</a>
+
+		<div class="rounded-2xl border border-outline-variant/50 bg-surface-container-low p-5 space-y-3 flex flex-col justify-between">
+			<div class="space-y-2">
+				<div class="flex items-center justify-between">
+					<span class="text-[11px] font-mono uppercase tracking-wider text-primary">Official Lab</span>
+					<Icon name="developer_board" class="w-4 h-4 text-primary" />
+				</div>
+				<h4 class="text-sm font-bold text-on-surface">
+					Hardware Sandbox &amp; Playground
+				</h4>
+				<p class="text-xs text-on-surface-variant leading-relaxed">
+					Test visual matrix rounds, fault-injection glitch sensors, attack resistance, and live enclave telemetry.
+				</p>
+			</div>
+			<div class="flex items-center gap-2 pt-1 font-mono text-xs">
+				<a
+					href="/sandbox"
+					class="px-3 py-1.5 rounded-lg bg-primary/15 border border-primary/40 text-primary hover:bg-primary/25 transition-colors"
+				>
+					Open /sandbox →
+				</a>
+				<a
+					href="/playground"
+					class="px-3 py-1.5 rounded-lg border border-outline-variant/60 bg-surface-container text-on-surface hover:border-primary/40 transition-colors"
+				>
+					/playground
+				</a>
+			</div>
+		</div>
 	</section>
 </div>
 

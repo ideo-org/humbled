@@ -26,6 +26,8 @@ export interface ChallengeData {
 	total_rounds?: number;
 	buckets?: ColorBuckets;
 	color_groups?: ColorBuckets;
+	colors?: Record<string, string>;
+	legend?: Record<string, Direction>;
 	expires_in_secs?: number;
 	timeout_remaining_secs?: number;
 	payload_digest: string;
@@ -33,6 +35,38 @@ export interface ChallengeData {
 	correlation_id?: string;
 	created_at?: string;
 	expected_direction?: Direction; // Sandbox simulation metadata
+}
+
+export interface AuthPolicyInfo {
+	protocol: string;
+	legend_rotation: string;
+	ssh_min_rounds: number;
+	admin_min_rounds: number;
+	ssh_recent_failures: number;
+	admin_recent_failures: number;
+	ssh_effective_rounds: number;
+	admin_effective_rounds: number;
+	ssh_lockout_remaining_secs: number;
+	admin_lockout_remaining_secs: number;
+	decoy_rounds_enabled: boolean;
+	password_configured: boolean;
+	onboarded?: boolean;
+	palette_colors?: Record<string, string>;
+}
+
+export interface CompleteOnboardingPayload {
+	password: string;
+	ssh_min_rounds?: number;
+	decoy_rounds_enabled?: boolean;
+	key_comment?: string;
+	palette_colors?: Record<string, string>;
+}
+
+export interface CompleteOnboardingResponse {
+	onboarded: boolean;
+	public_key: NonNullable<SignerInfo['public_key']>;
+	policy: AuthPolicyInfo;
+	message: string;
 }
 
 export type TransportMode = 'both' | 'usb' | 'esp32';

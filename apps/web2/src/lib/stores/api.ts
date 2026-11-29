@@ -1,7 +1,10 @@
 import type {
 	ApiResponse,
+	AuthPolicyInfo,
 	ChallengeData,
 	ColorBuckets,
+	CompleteOnboardingPayload,
+	CompleteOnboardingResponse,
 	Direction,
 	SignerInfo,
 	ListKeysResponse,
@@ -232,18 +235,25 @@ export function generateMockChallenge(options?: {
 	}
 
 	const directions: Direction[] = ['U', 'D', 'L', 'R'];
+	const colors: (keyof ColorBuckets)[] = ['yellow', 'green', 'blue', 'red'];
+	const shuffledDirs = [...directions];
+	for (let i = shuffledDirs.length - 1; i > 0; i--) {
+		const j = Math.floor(Math.random() * (i + 1));
+		[shuffledDirs[i], shuffledDirs[j]] = [shuffledDirs[j], shuffledDirs[i]];
+	}
+	const legend: Record<string, Direction> = {
+		[colors[0]]: shuffledDirs[0],
+		[colors[1]]: shuffledDirs[1],
+		[colors[2]]: shuffledDirs[2],
+		[colors[3]]: shuffledDirs[3],
+		skip: 'S'
+	};
+
 	const chosenDirection: Direction =
 		options?.secretDirection || directions[Math.floor(Math.random() * directions.length)];
 
-	const dirToColor: Record<Direction, keyof ColorBuckets> = {
-		U: 'yellow',
-		D: 'green',
-		R: 'blue',
-		L: 'red',
-		S: 'yellow'
-	};
-
-	const secretBucketName = dirToColor[chosenDirection];
+	const secretBucketName: keyof ColorBuckets =
+		colors.find((c) => legend[c] === chosenDirection) || 'yellow';
 
 	const buckets: ColorBuckets = {
 		red: charList.slice(0, 16),
@@ -253,7 +263,20 @@ export function generateMockChallenge(options?: {
 	};
 
 	if (!buckets[secretBucketName].includes(secretChar)) {
-		buckets[secretBucketName][0] = secretChar;
+		let swapped = false;
+		for (const otherKey of colors) {
+			const idx = buckets[otherKey].indexOf(secretChar);
+			if (idx !== -1) {
+				const displaced = buckets[secretBucketName][0];
+				buckets[secretBucketName][0] = secretChar;
+				buckets[otherKey][idx] = displaced;
+				swapped = true;
+				break;
+			}
+		}
+		if (!swapped) {
+			buckets[secretBucketName][0] = secretChar;
+		}
 	}
 
 	const hexChars = '0123456789abcdef';
@@ -267,6 +290,7 @@ export function generateMockChallenge(options?: {
 		round: 1,
 		buckets,
 		color_groups: buckets,
+		legend,
 		expires_in_secs: timeoutSecs,
 		timeout_remaining_secs: timeoutSecs,
 		payload_digest: payloadDigest,
@@ -415,7 +439,7 @@ export async function logoutAdminSession(
 
 export async function fetchAdminInfo(
 	apiBase?: string
-): Promise<ApiResponse<{ admin: { mode: string; provider: string; totp_configured: boolean; redacted_summary: string } }>> {
+): Promise<ApiResponse<{ admin: { mode: string; provider: string; totp_configured: boolean; redacted_summary: string }; policy?: AuthPolicyInfo | null }>> {
 	const base = resolveBase(apiBase);
 	try {
 		const res = await fetch(`${base}/api/admin/info`, {
@@ -426,6 +450,54 @@ export async function fetchAdminInfo(
 		return {
 			ok: false,
 			error: err instanceof Error ? err.message : 'Network error fetching admin info'
+		};
+	}
+}
+
+export async function fetchAuthPolicy(apiBase?: string): Promise<ApiResponse<AuthPolicyInfo>> {
+	const base = resolveBase(apiBase);
+	try {
+		const res = await fetch(`${base}/api/admin/policy`, {
+			headers: { Accept: 'application/json' }
+		});
+		return await res.json();
+	} catch (err) {
+		return {
+			ok: false,
+			error: err instanceof Error ? err.message : 'Network error fetching 1P* auth policy'
+		};
+	}
+}
+
+export async function updateAuthPolicy(
+	payload: {
+		token: string;
+		ssh_min_rounds?: number;
+		admin_min_rounds?: number;
+		decoy_rounds_enabled?: boolean;
+		new_password?: string;
+	},
+	apiBase?: string
+): Promise<ApiResponse<AuthPolicyInfo>> {
+	const base = resolveBase(apiBase);
+	try {
+		const headers: Record<string, string> = {
+			'Content-Type': 'application/json',
+			Accept: 'application/json'
+		};
+		if (payload.token) {
+			headers['Authorization'] = `Bearer ${payload.token}`;
+		}
+		const res = await fetch(`${base}/api/admin/policy`, {
+			method: 'POST',
+			headers,
+			body: JSON.stringify(payload)
+		});
+		return await res.json();
+	} catch (err) {
+		return {
+			ok: false,
+			error: err instanceof Error ? err.message : 'Network error updating 1P* auth policy'
 		};
 	}
 }
@@ -690,6 +762,33 @@ export async function fetchDiagnostics(
 		return {
 			ok: false,
 			error: err instanceof Error ? err.message : 'Network error fetching diagnostics'
+		};
+	}
+}
+
+export async function completeOnboarding(
+	payload: CompleteOnboardingPayload,
+	apiBase?: string
+): Promise<ApiResponse<CompleteOnboardingResponse>> {
+	const base = resolveBase(apiBase);
+	try {
+		const res = await fetch(`${base}/api/onboarding`, {
+			method: 'POST',
+			headers: { 'Content-Type': 'application/json', Accept: 'application/json' },
+			body: JSON.stringify(payload)
+		});
+		const contentType = res.headers.get('content-type') || '';
+		if (!contentType.includes('application/json')) {
+			return {
+				ok: false,
+				error: `Hardware relay unavailable (HTTP ${res.status})`
+			};
+		}
+		return (await res.json()) as ApiResponse<CompleteOnboardingResponse>;
+	} catch (err) {
+		return {
+			ok: false,
+			error: err instanceof Error ? err.message : 'Unable to reach hardware relay'
 		};
 	}
 }

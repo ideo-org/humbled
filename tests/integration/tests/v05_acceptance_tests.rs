@@ -27,18 +27,46 @@ fn now_secs() -> u64 {
         .as_secs()
 }
 
-fn solve_challenge(challenge: &ChallengeData, secret_char: char) -> &'static str {
+fn solve_challenge(challenge: &ChallengeData, secret_char: char) -> String {
     let s = secret_char.to_string();
-    if challenge.color_groups.yellow.contains(&s) {
-        "U"
+    let color = if challenge.color_groups.yellow.contains(&s) {
+        Some("yellow")
     } else if challenge.color_groups.green.contains(&s) {
-        "D"
+        Some("green")
     } else if challenge.color_groups.blue.contains(&s) {
-        "R"
+        Some("blue")
     } else if challenge.color_groups.red.contains(&s) {
-        "L"
+        Some("red")
     } else {
-        "S"
+        None
+    };
+    match color {
+        Some(c) => challenge
+            .legend
+            .get(c)
+            .cloned()
+            .unwrap_or_else(|| "S".to_string()),
+        None => "S".to_string(),
+    }
+}
+
+fn complete_v05_rounds(
+    signer: &SignerService,
+    session_id: &str,
+    secret_char: char,
+    totp: Option<&str>,
+) -> SubmitResponseResult {
+    loop {
+        let chal = signer.get_challenge(session_id).expect("get_challenge");
+        let expected = solve_challenge(&chal, secret_char);
+        let mut payload = SubmitResponsePayload::new(session_id.to_string(), chal.round, expected);
+        if let Some(code) = totp {
+            payload = payload.with_totp(code.to_string());
+        }
+        let res = signer.submit_response(&payload).expect("submit");
+        if res.status != SessionState::Challenging {
+            return res;
+        }
     }
 }
 
@@ -66,16 +94,7 @@ fn test_tc01_baseline_visual_only_regression() {
         })
         .expect("begin request");
 
-    let challenge = signer.get_challenge(&begin.session_id).unwrap();
-    let expected = solve_challenge(&challenge, DEFAULT_SECRET_CHAR);
-
-    let sub = signer
-        .submit_response(&SubmitResponsePayload::new(
-            begin.session_id,
-            1,
-            expected.to_string(),
-        ))
-        .expect("submit");
+    let sub = complete_v05_rounds(&signer, &begin.session_id, DEFAULT_SECRET_CHAR, None);
     assert_eq!(sub.status, SessionState::Authorized);
 
     let sig = signer.sign(payload).expect("sign");
@@ -114,15 +133,10 @@ fn test_tc02_valid_visual_plus_valid_totp() {
         })
         .unwrap();
 
-    let chal = signer.get_challenge(&begin.session_id).unwrap();
-    let expected = solve_challenge(&chal, DEFAULT_SECRET_CHAR);
-
     let now = now_secs();
     let totp = generate_totp(&raw_seed, now, DEFAULT_TOTP_DIGITS, DEFAULT_TOTP_STEP_SECS).unwrap();
 
-    let sub = signer
-        .submit_response(&SubmitResponsePayload::new(begin.session_id, 1, expected).with_totp(totp))
-        .unwrap();
+    let sub = complete_v05_rounds(&signer, &begin.session_id, DEFAULT_SECRET_CHAR, Some(&totp));
 
     assert_eq!(sub.status, SessionState::Authorized);
     assert!(signer.sign(payload).is_ok());
@@ -155,15 +169,12 @@ fn test_tc03_valid_visual_plus_invalid_totp() {
         })
         .unwrap();
 
-    let chal = signer.get_challenge(&begin.session_id).unwrap();
-    let expected = solve_challenge(&chal, DEFAULT_SECRET_CHAR);
-
-    let sub = signer
-        .submit_response(
-            &SubmitResponsePayload::new(begin.session_id, 1, expected)
-                .with_totp("000000".to_string()),
-        )
-        .unwrap();
+    let sub = complete_v05_rounds(
+        &signer,
+        &begin.session_id,
+        DEFAULT_SECRET_CHAR,
+        Some("000000"),
+    );
 
     assert_eq!(sub.status, SessionState::Failed);
     assert_eq!(sub.code.as_deref(), Some(AUTH_FAILED_CODE));
@@ -285,13 +296,8 @@ fn test_tc06_missing_totp_in_visual_plus_totp_mode() {
         })
         .unwrap();
 
-    let chal = signer.get_challenge(&begin.session_id).unwrap();
-    let expected = solve_challenge(&chal, DEFAULT_SECRET_CHAR);
-
     // No TOTP provided
-    let sub = signer
-        .submit_response(&SubmitResponsePayload::new(begin.session_id, 1, expected))
-        .unwrap();
+    let sub = complete_v05_rounds(&signer, &begin.session_id, DEFAULT_SECRET_CHAR, None);
 
     assert_eq!(sub.status, SessionState::Failed);
     assert_eq!(sub.code.as_deref(), Some(AUTH_FAILED_CODE));
@@ -324,18 +330,16 @@ fn test_tc07_replay_current_time_step_rejected() {
         })
         .unwrap();
 
-    let chal1 = signer.get_challenge(&begin1.session_id).unwrap();
-    let exp1 = solve_challenge(&chal1, DEFAULT_SECRET_CHAR);
-
     let now = now_secs();
     let totp = generate_totp(&raw_seed, now, DEFAULT_TOTP_DIGITS, DEFAULT_TOTP_STEP_SECS).unwrap();
 
     // First attempt succeeds
-    let sub1 = signer
-        .submit_response(
-            &SubmitResponsePayload::new(begin1.session_id, 1, exp1).with_totp(totp.clone()),
-        )
-        .unwrap();
+    let sub1 = complete_v05_rounds(
+        &signer,
+        &begin1.session_id,
+        DEFAULT_SECRET_CHAR,
+        Some(&totp),
+    );
     assert_eq!(sub1.status, SessionState::Authorized);
     assert!(signer.sign(payload1).is_ok());
 
@@ -354,12 +358,12 @@ fn test_tc07_replay_current_time_step_rejected() {
         })
         .unwrap();
 
-    let chal2 = signer.get_challenge(&begin2.session_id).unwrap();
-    let exp2 = solve_challenge(&chal2, DEFAULT_SECRET_CHAR);
-
-    let sub2 = signer
-        .submit_response(&SubmitResponsePayload::new(begin2.session_id, 1, exp2).with_totp(totp))
-        .unwrap();
+    let sub2 = complete_v05_rounds(
+        &signer,
+        &begin2.session_id,
+        DEFAULT_SECRET_CHAR,
+        Some(&totp),
+    );
 
     assert_eq!(sub2.status, SessionState::Failed);
     assert_eq!(sub2.code.as_deref(), Some(AUTH_FAILED_CODE));
@@ -392,9 +396,6 @@ fn test_tc08_previous_window_step_accepted() {
         })
         .unwrap();
 
-    let chal = signer.get_challenge(&begin.session_id).unwrap();
-    let exp = solve_challenge(&chal, DEFAULT_SECRET_CHAR);
-
     let now = now_secs();
     // Step T - 1
     let prev_time = now.saturating_sub(30);
@@ -406,9 +407,12 @@ fn test_tc08_previous_window_step_accepted() {
     )
     .unwrap();
 
-    let sub = signer
-        .submit_response(&SubmitResponsePayload::new(begin.session_id, 1, exp).with_totp(prev_totp))
-        .unwrap();
+    let sub = complete_v05_rounds(
+        &signer,
+        &begin.session_id,
+        DEFAULT_SECRET_CHAR,
+        Some(&prev_totp),
+    );
 
     assert_eq!(sub.status, SessionState::Authorized);
     assert!(signer.sign(payload).is_ok());
@@ -441,9 +445,6 @@ fn test_tc09_older_window_step_rejected() {
         })
         .unwrap();
 
-    let chal = signer.get_challenge(&begin.session_id).unwrap();
-    let exp = solve_challenge(&chal, DEFAULT_SECRET_CHAR);
-
     let now = now_secs();
     // Step T - 2 (60s ago)
     let old_time = now.saturating_sub(60);
@@ -455,9 +456,12 @@ fn test_tc09_older_window_step_rejected() {
     )
     .unwrap();
 
-    let sub = signer
-        .submit_response(&SubmitResponsePayload::new(begin.session_id, 1, exp).with_totp(old_totp))
-        .unwrap();
+    let sub = complete_v05_rounds(
+        &signer,
+        &begin.session_id,
+        DEFAULT_SECRET_CHAR,
+        Some(&old_totp),
+    );
 
     assert_eq!(sub.status, SessionState::Failed);
     assert_eq!(sub.code.as_deref(), Some(AUTH_FAILED_CODE));
@@ -490,9 +494,6 @@ fn test_tc10_future_step_rejected() {
         })
         .unwrap();
 
-    let chal = signer.get_challenge(&begin.session_id).unwrap();
-    let exp = solve_challenge(&chal, DEFAULT_SECRET_CHAR);
-
     let now = now_secs();
     // Future step T + 1 (+30s)
     let future_time = now + 30;
@@ -504,11 +505,12 @@ fn test_tc10_future_step_rejected() {
     )
     .unwrap();
 
-    let sub = signer
-        .submit_response(
-            &SubmitResponsePayload::new(begin.session_id, 1, exp).with_totp(future_totp),
-        )
-        .unwrap();
+    let sub = complete_v05_rounds(
+        &signer,
+        &begin.session_id,
+        DEFAULT_SECRET_CHAR,
+        Some(&future_totp),
+    );
 
     assert_eq!(sub.status, SessionState::Failed);
     assert_eq!(sub.code.as_deref(), Some(AUTH_FAILED_CODE));
@@ -588,14 +590,12 @@ fn test_tc12_replay_state_persists_across_restart() {
             })
             .unwrap();
 
-        let chal = signer1.get_challenge(&begin.session_id).unwrap();
-        let exp = solve_challenge(&chal, DEFAULT_SECRET_CHAR);
-
-        let sub = signer1
-            .submit_response(
-                &SubmitResponsePayload::new(begin.session_id, 1, exp).with_totp(totp.clone()),
-            )
-            .unwrap();
+        let sub = complete_v05_rounds(
+            &signer1,
+            &begin.session_id,
+            DEFAULT_SECRET_CHAR,
+            Some(&totp),
+        );
         assert_eq!(sub.status, SessionState::Authorized);
     }
 
@@ -623,15 +623,13 @@ fn test_tc12_replay_state_persists_across_restart() {
             })
             .unwrap();
 
-        let chal2 = signer2.get_challenge(&begin2.session_id).unwrap();
-        let exp2 = solve_challenge(&chal2, DEFAULT_SECRET_CHAR);
-
         // Attempting to reuse the same TOTP step MUST BE REJECTED by persisted state
-        let sub2 = signer2
-            .submit_response(
-                &SubmitResponsePayload::new(begin2.session_id, 1, exp2).with_totp(totp),
-            )
-            .unwrap();
+        let sub2 = complete_v05_rounds(
+            &signer2,
+            &begin2.session_id,
+            DEFAULT_SECRET_CHAR,
+            Some(&totp),
+        );
 
         assert_eq!(sub2.status, SessionState::Failed);
         assert_eq!(sub2.code.as_deref(), Some(AUTH_FAILED_CODE));
@@ -703,18 +701,16 @@ fn test_tc14_seed_rotation_lifecycle() {
         })
         .unwrap();
 
-    let chal = signer.get_challenge(&begin.session_id).unwrap();
-    let exp = solve_challenge(&chal, DEFAULT_SECRET_CHAR);
-
     let now = now_secs();
     let old_totp = generate_totp(&raw1, now, DEFAULT_TOTP_DIGITS, DEFAULT_TOTP_STEP_SECS).unwrap();
 
     // Old seed attempt fails
-    let sub_old = signer
-        .submit_response(
-            &SubmitResponsePayload::new(begin.session_id.clone(), 1, exp).with_totp(old_totp),
-        )
-        .unwrap();
+    let sub_old = complete_v05_rounds(
+        &signer,
+        &begin.session_id,
+        DEFAULT_SECRET_CHAR,
+        Some(&old_totp),
+    );
     assert_eq!(sub_old.status, SessionState::Failed);
 
     let _ = fs::remove_dir_all(&temp_dir);
@@ -807,15 +803,10 @@ fn test_tc17_admin_session_authentication() {
     let begin = signer.begin_admin_session(900).unwrap();
     assert_eq!(begin.timeout_secs, 900);
 
-    let chal = signer.get_challenge(&begin.session_id).unwrap();
-    let exp = solve_challenge(&chal, DEFAULT_SECRET_CHAR);
-
     let now = now_secs();
     let totp = generate_totp(&raw_seed, now, DEFAULT_TOTP_DIGITS, DEFAULT_TOTP_STEP_SECS).unwrap();
 
-    let sub = signer
-        .submit_response(&SubmitResponsePayload::new(begin.session_id, 1, exp).with_totp(totp))
-        .unwrap();
+    let sub = complete_v05_rounds(&signer, &begin.session_id, DEFAULT_SECRET_CHAR, Some(&totp));
 
     assert_eq!(sub.status, SessionState::Authorized);
     let token = sub.admin_token.expect("admin token issued");
@@ -838,12 +829,7 @@ fn test_tc18_admin_session_cannot_sign_ssh() {
     signer.set_throttle_min_interval(Duration::ZERO);
 
     let begin = signer.begin_admin_session(900).unwrap();
-    let chal = signer.get_challenge(&begin.session_id).unwrap();
-    let exp = solve_challenge(&chal, DEFAULT_SECRET_CHAR);
-
-    let sub = signer
-        .submit_response(&SubmitResponsePayload::new(begin.session_id, 1, exp))
-        .unwrap();
+    let sub = complete_v05_rounds(&signer, &begin.session_id, DEFAULT_SECRET_CHAR, None);
     assert_eq!(sub.status, SessionState::Authorized);
 
     // Purpose isolation: Admin session CANNOT authorize SSH signing

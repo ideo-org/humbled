@@ -72,6 +72,9 @@ OP_RESET_ENCLAVE = 20
 OP_GET_EVENT_LOG = 21
 OP_SIMULATE_ROLLBACK = 22
 OP_CLAIM_DEVICE_CODE = 23
+OP_GET_AUTH_POLICY = 24
+OP_UPDATE_AUTH_POLICY = 25
+OP_COMPLETE_ONBOARDING = 26
 
 
 def decode_base32_seed(b32_str: str) -> bytes:
@@ -355,6 +358,7 @@ class HumbledWebHandler(BaseHTTPRequestHandler):
             return
 
         elif path == "/api/admin/info":
+            pol = call_signer(self.signer_addr, OP_GET_AUTH_POLICY)
             self._send_json(200, {
                 "ok": True,
                 "admin": {
@@ -362,8 +366,17 @@ class HumbledWebHandler(BaseHTTPRequestHandler):
                     "provider": self.coordinator_config.provider,
                     "totp_configured": self.coordinator_config.raw_seed is not None,
                     "redacted_summary": self.coordinator_config.redacted_summary(),
-                }
+                },
+                "policy": pol.get("data") if pol.get("ok") else None,
             })
+            return
+
+        elif path == "/api/admin/policy" or path == "/api/onboarding":
+            res = call_signer(self.signer_addr, OP_GET_AUTH_POLICY)
+            if res.get("ok"):
+                self._send_json(200, res)
+            else:
+                self._send_json(400, res)
             return
 
         elif path == "/api/telemetry" or path == "/api/admin/telemetry":
@@ -735,6 +748,50 @@ class HumbledWebHandler(BaseHTTPRequestHandler):
             if token:
                 payload["token"] = token
             res = call_signer(self.signer_addr, OP_SIMULATE_ROLLBACK, payload)
+            if res.get("ok"):
+                self._send_json(200, res)
+            else:
+                self._send_json(400, res)
+            return
+
+        elif path == "/api/admin/policy":
+            token = body.get("token", "")
+            if not token:
+                auth_hdr = self.headers.get("Authorization", "")
+                if auth_hdr.startswith("Bearer "):
+                    token = auth_hdr[7:].strip()
+            if not token:
+                self._send_json(401, {"ok": False, "error": "Administrative token required to update 1P* policy"})
+                return
+            payload = {"token": token}
+            if "ssh_min_rounds" in body and body["ssh_min_rounds"] is not None:
+                payload["ssh_min_rounds"] = int(body["ssh_min_rounds"])
+            if "admin_min_rounds" in body and body["admin_min_rounds"] is not None:
+                payload["admin_min_rounds"] = int(body["admin_min_rounds"])
+            if "decoy_rounds_enabled" in body and body["decoy_rounds_enabled"] is not None:
+                payload["decoy_rounds_enabled"] = bool(body["decoy_rounds_enabled"])
+            if body.get("new_password"):
+                payload["new_password"] = str(body["new_password"])
+            if isinstance(body.get("palette_colors"), dict):
+                payload["palette_colors"] = body["palette_colors"]
+            res = call_signer(self.signer_addr, OP_UPDATE_AUTH_POLICY, payload)
+            if res.get("ok"):
+                self._send_json(200, res)
+            else:
+                self._send_json(403, res)
+            return
+
+        elif path == "/api/onboarding":
+            payload = {"password": str(body.get("password", ""))}
+            if "ssh_min_rounds" in body and body["ssh_min_rounds"] is not None:
+                payload["ssh_min_rounds"] = int(body["ssh_min_rounds"])
+            if "decoy_rounds_enabled" in body and body["decoy_rounds_enabled"] is not None:
+                payload["decoy_rounds_enabled"] = bool(body["decoy_rounds_enabled"])
+            if body.get("key_comment"):
+                payload["key_comment"] = str(body["key_comment"])
+            if isinstance(body.get("palette_colors"), dict):
+                payload["palette_colors"] = body["palette_colors"]
+            res = call_signer(self.signer_addr, OP_COMPLETE_ONBOARDING, payload)
             if res.get("ok"):
                 self._send_json(200, res)
             else:

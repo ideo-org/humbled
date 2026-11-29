@@ -268,30 +268,48 @@ def run_ssh_challenge_with_playwright(
             pinpoint_input.wait_for(state="visible", timeout=10000)
             if not wrong_direction:
                 page.screenshot(path=str(screenshots_dir / "1_initial_challenge_view.png"))
-            pinpoint_input.fill("1")
-            time.sleep(0.3)
 
-            page.wait_for_selector('text="Located in"', timeout=5000)
-            located_banner = page.locator('text="Located in"').locator("xpath=..").inner_text()
-            banner_text = page.locator('div:has-text("Direction:")').last.inner_text()
+            # Solve all 1P* rounds (with per-round rotated legend and optional decoy Skip rounds)
+            max_rounds = 15
+            for round_idx in range(1, max_rounds + 1):
+                pinpoint_input.fill("1")
+                time.sleep(0.25)
 
-            correct_dir = "Up"
-            for candidate in ("Up", "Down", "Right", "Left"):
-                if candidate in banner_text:
-                    correct_dir = candidate
+                page.wait_for_selector('text="Located in"', timeout=5000)
+                located_banner = page.locator('text="Located in"').locator("xpath=..").inner_text()
+                banner_text = page.locator('div:has-text("Direction:")').last.inner_text()
+
+                correct_dir = "Skip"
+                for candidate in ("Up", "Down", "Right", "Left", "Skip"):
+                    if candidate in banner_text:
+                        correct_dir = candidate
+                        break
+
+                chosen_dir = ("Down" if correct_dir == "Up" else "Up") if wrong_direction else correct_dir
+                print(f"      [PLAYWRIGHT R{round_idx}] {located_banner.strip()} | Correct={correct_dir} | Clicking={chosen_dir}")
+
+                if not wrong_direction and round_idx == 1:
+                    page.screenshot(path=str(screenshots_dir / "2_pinpoint_highlight.png"))
+
+                page.locator(f'button[aria-label*="Direction {chosen_dir}"]').click()
+                time.sleep(0.15)
+
+                submit_btn = page.locator('button:has-text("Authorize Cryptographic Signature")')
+                submit_btn.click()
+
+                # Check whether terminal state is reached or next 1P* round loaded
+                expected_banner = "AUTHENTICATION REFUSED" if wrong_direction else "AUTHENTICATION AUTHORIZED"
+                terminal_loc = page.get_by_text(expected_banner)
+                for _ in range(40):
+                    if terminal_loc.count() > 0 and terminal_loc.first.is_visible():
+                        break
+                    # Wait briefly for next round or terminal banner
+                    time.sleep(0.15)
+                if terminal_loc.count() > 0 and terminal_loc.first.is_visible():
                     break
-
-            chosen_dir = ("Down" if correct_dir == "Up" else "Up") if wrong_direction else correct_dir
-            print(f"      [PLAYWRIGHT] {located_banner.strip()} | Correct={correct_dir} | Clicking={chosen_dir}")
-
-            if not wrong_direction:
-                page.screenshot(path=str(screenshots_dir / "2_pinpoint_highlight.png"))
-
-            page.locator(f'button[aria-label*="Direction {chosen_dir}"]').click()
-            time.sleep(0.2)
-
-            submit_btn = page.locator('button:has-text("Authorize Cryptographic Signature")')
-            submit_btn.click()
+                # Wait for next round's pinpoint input to reset / be ready
+                pinpoint_input.wait_for(state="visible", timeout=5000)
+                pinpoint_input.fill("")
 
             expected_banner = "AUTHENTICATION REFUSED" if wrong_direction else "AUTHENTICATION AUTHORIZED"
             page.get_by_text(expected_banner).wait_for(state="visible", timeout=10000)

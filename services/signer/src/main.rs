@@ -86,7 +86,7 @@ fn main() -> io::Result<()> {
     let mut bypass_auth = false;
     let mut secret_char = DEFAULT_SECRET_CHAR;
     let mut password: Option<String> = None;
-    let mut rounds: u32 = 1;
+    let mut rounds: Option<u32> = None;
     let mut config_path_override: Option<PathBuf> = None;
     let mut direct_totp_seed: Option<String> = None;
     let mut replay_state_path_override: Option<PathBuf> = None;
@@ -165,7 +165,7 @@ fn main() -> io::Result<()> {
             "--rounds" | "-r" => {
                 if i + 1 < args.len() {
                     if let Ok(r) = args[i + 1].parse::<u32>() {
-                        rounds = r.max(1);
+                        rounds = Some(r.clamp(1, 15));
                     }
                     i += 1;
                 }
@@ -235,25 +235,32 @@ fn main() -> io::Result<()> {
         eprintln!("[WARN] Visual challenge authorization is DISABLED.");
         signer.set_require_authorization(false);
     } else {
-        println!("[INFO] Challenge-gated signing authorization ACTIVE.");
+        println!(
+            "[INFO] 1P* Challenge-gated signing authorization ACTIVE (per-round legend rotation)."
+        );
         if let Some(pass) = password {
-            let actual_rounds = if rounds == 1 { 2 } else { rounds };
             let char_count = pass.chars().count();
+            signer.set_1p_star_credentials(&pass, rounds, None, true);
+            let policy = signer.get_auth_policy();
             println!(
-                "[INFO] User Password: (length: {} UTF-8 characters)",
+                "[INFO] 1P* Password: (length: {} UTF-8 characters)",
                 char_count
             );
             println!(
-                "[INFO] Challenge Rounds: {} (cyclic indexing; length is non-deducible)",
-                actual_rounds
+                "[INFO] 1P* Rounds: SSH={} | Admin={} (cyclic indexing + decoy Skip rounds)",
+                policy.ssh_effective_rounds, policy.admin_effective_rounds
             );
-            signer.set_password_credentials(&pass, actual_rounds, default_direction_legend());
         } else {
+            let single = secret_char.to_string();
+            signer.set_1p_star_credentials(&single, rounds, None, true);
+            let policy = signer.get_auth_policy();
             println!(
-                "[INFO] User Secret Character: '{}' (Unicode U+{:04X}, single-round 1P)",
-                secret_char, secret_char as u32
+                "[INFO] 1P* Secret Character: '{}' (Unicode U+{:04X}, SSH={} rounds, Admin={} rounds)",
+                secret_char,
+                secret_char as u32,
+                policy.ssh_effective_rounds,
+                policy.admin_effective_rounds
             );
-            signer.set_credentials(secret_char, default_direction_legend());
         }
     }
 
