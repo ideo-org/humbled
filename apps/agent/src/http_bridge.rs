@@ -713,6 +713,13 @@ fn handle_api_request(
             }
             "/api/admin/keys/generate" => {
                 let token = extract_token(req, Some(&body));
+                if token.is_empty() {
+                    return write_json(
+                        stream,
+                        401,
+                        &json!({ "ok": false, "error": "Administrative token required for key generation" }),
+                    );
+                }
                 let comment = body
                     .get("comment")
                     .and_then(|v| v.as_str())
@@ -732,6 +739,13 @@ fn handle_api_request(
             }
             "/api/admin/keys/active" => {
                 let token = extract_token(req, Some(&body));
+                if token.is_empty() {
+                    return write_json(
+                        stream,
+                        401,
+                        &json!({ "ok": false, "error": "Administrative token required to switch active key" }),
+                    );
+                }
                 let fingerprint = body
                     .get("fingerprint")
                     .and_then(|v| v.as_str())
@@ -757,6 +771,13 @@ fn handle_api_request(
             }
             "/api/admin/keys/delete" => {
                 let token = extract_token(req, Some(&body));
+                if token.is_empty() {
+                    return write_json(
+                        stream,
+                        401,
+                        &json!({ "ok": false, "error": "Administrative token required to delete key" }),
+                    );
+                }
                 let fingerprint = body
                     .get("fingerprint")
                     .and_then(|v| v.as_str())
@@ -798,6 +819,23 @@ fn handle_api_request(
                 send_rpc_result(stream, res, 400)
             }
             "/api/admin/reset" => {
+                // SOFT-DISABLED (HMB-2026-006): Unauthenticated HTTP enclave wipe/reset is
+                // disabled in standard runtime to protect sealed onboarding state and keys.
+                // Enable explicitly via HUMBLED_ENABLE_SANDBOX_RESET=1 only for CI/lab testing.
+                let sandbox_reset_enabled = matches!(
+                    std::env::var("HUMBLED_ENABLE_SANDBOX_RESET").as_deref(),
+                    Ok("1") | Ok("true")
+                );
+                if !sandbox_reset_enabled {
+                    return write_json(
+                        stream,
+                        403,
+                        &json!({
+                            "ok": false,
+                            "error": "/api/admin/reset is soft-disabled in production (set HUMBLED_ENABLE_SANDBOX_RESET=1 for lab simulation)"
+                        }),
+                    );
+                }
                 let token = extract_token(req, Some(&body));
                 let res = call_signer_json(
                     &cfg.signer_addr,
@@ -851,6 +889,7 @@ fn handle_api_request(
                 let palette_colors = body.get("palette_colors").and_then(|v| {
                     serde_json::from_value::<HashMap<String, String>>(v.clone()).ok()
                 });
+                let round_timeout_secs = body.get("round_timeout_secs").and_then(|v| v.as_u64());
                 let res = call_signer_json(
                     &cfg.signer_addr,
                     Opcode::UpdateAuthPolicy,
@@ -861,6 +900,7 @@ fn handle_api_request(
                         decoy_rounds_enabled,
                         new_password,
                         palette_colors,
+                        round_timeout_secs,
                     },
                 );
                 send_rpc_result(stream, res, 403)
@@ -884,6 +924,7 @@ fn handle_api_request(
                 let palette_colors = body.get("palette_colors").and_then(|v| {
                     serde_json::from_value::<HashMap<String, String>>(v.clone()).ok()
                 });
+                let round_timeout_secs = body.get("round_timeout_secs").and_then(|v| v.as_u64());
                 let res = call_signer_json(
                     &cfg.signer_addr,
                     Opcode::CompleteOnboarding,
@@ -893,6 +934,7 @@ fn handle_api_request(
                         decoy_rounds_enabled,
                         key_comment,
                         palette_colors,
+                        round_timeout_secs,
                     },
                 );
                 send_rpc_result(stream, res, 400)
@@ -907,6 +949,13 @@ fn handle_api_request(
 
     if req.method == "DELETE" && req.path == "/api/admin/keys" {
         let token = extract_token(req, None);
+        if token.is_empty() {
+            return write_json(
+                stream,
+                401,
+                &json!({ "ok": false, "error": "Administrative token required to delete key" }),
+            );
+        }
         let fingerprint = req
             .query
             .get("fingerprint")
@@ -998,6 +1047,8 @@ fn content_type_for(path: &Path) -> &'static str {
 fn write_file_response(stream: &mut TcpStream, path: &Path, cache_control: &str) -> io::Result<()> {
     let bytes = fs::read(path)?;
     let ctype = content_type_for(path);
+    // TODO(security/HMB-2026-007): Scope Access-Control-Allow-Origin to explicit ephemeral host /
+    // ESP32 origins instead of wildcard `*` once static web hosting moves off fixed loopback ports.
     let header = format!(
         "HTTP/1.1 200 OK\r\nContent-Type: {ctype}\r\nContent-Length: {}\r\nCache-Control: {cache_control}\r\nX-Humbled-Client: web2\r\nAccess-Control-Allow-Origin: *\r\nAccess-Control-Allow-Methods: GET, POST, DELETE, OPTIONS\r\nAccess-Control-Allow-Headers: Content-Type, Authorization\r\nAccess-Control-Allow-Private-Network: true\r\nConnection: close\r\n\r\n",
         bytes.len()

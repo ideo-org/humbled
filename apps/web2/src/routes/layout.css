@@ -3,7 +3,7 @@
 @plugin '@tailwindcss/typography';
 
 @theme {
-	/* Enterprise Cryptographic Obsidian Color System */
+	/* Enterprise Cryptographic Obsidian Color System (Default) */
 	--color-background: #0d0f0e;
 	--color-on-background: #e2e3e0;
 
@@ -43,27 +43,60 @@
 	--font-mono: 'JetBrains Mono', ui-monospace, SFMono-Regular, Menlo, monospace;
 }
 
+/* Support Light Header / Navbar Chrome over Dark Obsidian Body OR Full Daylight Theme */
+[data-chrome='light'],
+:root[data-theme='light'] {
+	--color-surface-container-lowest: #f8faf9;
+	--color-surface-container-low: #ffffff;
+	--color-surface-container: #eef3f0;
+	--color-surface-container-high: #e2eae5;
+	--color-surface-container-highest: #d5e0da;
+
+	--color-on-surface: #0f172a;
+	--color-on-surface-variant: #334155;
+	--color-outline: #475569;
+	--color-outline-variant: #cbd5e1;
+
+	--color-primary: #047857;
+	--color-on-primary: #ffffff;
+	--color-primary-container: #059669;
+	--color-on-primary-container: #ffffff;
+	--color-primary-fixed-dim: #10b981;
+}
+
+:root[data-theme='light'] {
+	--color-background: #f1f5f3;
+	--color-on-background: #0f172a;
+	--color-surface: #ffffff;
+	--color-surface-dim: #e8eeeb;
+	--color-surface-bright: #ffffff;
+	--color-surface-variant: #e2e8f0;
+	--color-error: #b91c1c;
+	--color-error-container: #fee2e2;
+	--color-on-error-container: #7f1d1d;
+}
+
 @layer base {
 	html,
 	body {
 		margin: 0;
 		padding: 0;
-		background-color: #0d0f0e;
-		color: #e2e3e0;
+		background-color: var(--color-background);
+		color: var(--color-on-surface);
 		font-family: var(--font-sans);
 		overscroll-behavior: none;
 	}
 
 	:focus-visible {
-		outline: 2px solid #73ffad;
+		outline: 2px solid var(--color-primary);
 		outline-offset: 2px;
 	}
 }
 
 .die-pattern {
 	background-image:
-		linear-gradient(to right, rgba(34, 229, 139, 0.035) 1px, transparent 1px),
-		linear-gradient(to bottom, rgba(34, 229, 139, 0.035) 1px, transparent 1px);
+		linear-gradient(to right, rgba(34, 229, 139, 0.04) 1px, transparent 1px),
+		linear-gradient(to bottom, rgba(34, 229, 139, 0.04) 1px, transparent 1px);
 	background-size: 28px 28px;
 }
 

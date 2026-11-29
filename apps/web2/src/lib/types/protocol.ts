@@ -52,6 +52,7 @@ export interface AuthPolicyInfo {
 	password_configured: boolean;
 	onboarded?: boolean;
 	palette_colors?: Record<string, string>;
+	round_timeout_secs?: number;
 }
 
 export interface CompleteOnboardingPayload {
@@ -60,6 +61,7 @@ export interface CompleteOnboardingPayload {
 	decoy_rounds_enabled?: boolean;
 	key_comment?: string;
 	palette_colors?: Record<string, string>;
+	round_timeout_secs?: number;
 }
 
 export interface CompleteOnboardingResponse {

@@ -651,6 +651,9 @@ class HumbledWebHandler(BaseHTTPRequestHandler):
                 auth_hdr = self.headers.get("Authorization", "")
                 if auth_hdr.startswith("Bearer "):
                     token = auth_hdr[7:].strip()
+            if not token:
+                self._send_json(401, {"ok": False, "error": "Administrative token required for key generation"})
+                return
             comment = str(body.get("comment", "humbled-key@chip")).strip()
             if not comment:
                 comment = "humbled-key@chip"
@@ -670,6 +673,9 @@ class HumbledWebHandler(BaseHTTPRequestHandler):
                 auth_hdr = self.headers.get("Authorization", "")
                 if auth_hdr.startswith("Bearer "):
                     token = auth_hdr[7:].strip()
+            if not token:
+                self._send_json(401, {"ok": False, "error": "Administrative token required to switch active key"})
+                return
             fingerprint = str(body.get("fingerprint", "")).strip()
             if not fingerprint:
                 self._send_json(400, {"ok": False, "error": "fingerprint is required"})
@@ -690,6 +696,9 @@ class HumbledWebHandler(BaseHTTPRequestHandler):
                 auth_hdr = self.headers.get("Authorization", "")
                 if auth_hdr.startswith("Bearer "):
                     token = auth_hdr[7:].strip()
+            if not token:
+                self._send_json(401, {"ok": False, "error": "Administrative token required to delete key"})
+                return
             fingerprint = str(body.get("fingerprint", "")).strip()
             if not fingerprint:
                 self._send_json(400, {"ok": False, "error": "fingerprint is required"})
@@ -722,6 +731,17 @@ class HumbledWebHandler(BaseHTTPRequestHandler):
             return
 
         elif path == "/api/admin/reset":
+            # SOFT-DISABLED (HMB-2026-006): Prevent unauthenticated hardware enclave reset/wipe.
+            # Only permitted when HUMBLED_ENABLE_SANDBOX_RESET=1 is explicitly exported for CI/lab testing.
+            if os.environ.get("HUMBLED_ENABLE_SANDBOX_RESET", "").lower() not in ("1", "true"):
+                self._send_json(
+                    403,
+                    {
+                        "ok": False,
+                        "error": "/api/admin/reset is soft-disabled in production (set HUMBLED_ENABLE_SANDBOX_RESET=1 for lab simulation)",
+                    },
+                )
+                return
             token = body.get("token", "")
             if not token:
                 auth_hdr = self.headers.get("Authorization", "")
@@ -774,6 +794,8 @@ class HumbledWebHandler(BaseHTTPRequestHandler):
                 payload["new_password"] = str(body["new_password"])
             if isinstance(body.get("palette_colors"), dict):
                 payload["palette_colors"] = body["palette_colors"]
+            if "round_timeout_secs" in body and body["round_timeout_secs"] is not None:
+                payload["round_timeout_secs"] = int(body["round_timeout_secs"])
             res = call_signer(self.signer_addr, OP_UPDATE_AUTH_POLICY, payload)
             if res.get("ok"):
                 self._send_json(200, res)
@@ -791,6 +813,8 @@ class HumbledWebHandler(BaseHTTPRequestHandler):
                 payload["key_comment"] = str(body["key_comment"])
             if isinstance(body.get("palette_colors"), dict):
                 payload["palette_colors"] = body["palette_colors"]
+            if "round_timeout_secs" in body and body["round_timeout_secs"] is not None:
+                payload["round_timeout_secs"] = int(body["round_timeout_secs"])
             res = call_signer(self.signer_addr, OP_COMPLETE_ONBOARDING, payload)
             if res.get("ok"):
                 self._send_json(200, res)
@@ -811,6 +835,9 @@ class HumbledWebHandler(BaseHTTPRequestHandler):
                 auth_hdr = self.headers.get("Authorization", "")
                 if auth_hdr.startswith("Bearer "):
                     token = auth_hdr[7:].strip()
+            if not token:
+                self._send_json(401, {"ok": False, "error": "Administrative token required to delete key"})
+                return
             fingerprint = query.get("fingerprint", [""])[0].strip()
             if not fingerprint:
                 self._send_json(400, {"ok": False, "error": "fingerprint query param required"})
