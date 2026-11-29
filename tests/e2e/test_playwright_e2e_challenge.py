@@ -150,6 +150,10 @@ def main():
         page.screenshot(path=str(initial_ss))
         print(f"      [SCREENSHOT] Saved initial view: {initial_ss}")
 
+        connect_btn = page.locator('button:has-text("Connect & Authorize")')
+        if connect_btn.count() > 0:
+            connect_btn.first.click()
+
         # Wait for the challenge grid and pinpoint input
         page.wait_for_selector('input[placeholder="Pinpoint character..."]', timeout=8000)
 
