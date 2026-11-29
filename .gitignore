@@ -55,6 +55,12 @@ replay_state.json
 !packages/
 !packages/**
 
+# Rust source binary entrypoints (override global [Bb]in/ gitignore)
+!apps/agent/src/bin/
+!apps/agent/src/bin/**
+!**/src/bin/
+!**/src/bin/**
+
 # ESP32 static web build fixtures (packaged on-demand by tools/package-esp32-assets/package.py)
 /sim/esp32/fixtures/spiffs_root/
 /sim/esp32/fixtures/manifest.json
