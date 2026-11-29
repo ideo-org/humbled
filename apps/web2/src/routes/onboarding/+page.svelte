@@ -51,24 +51,31 @@
 	let passwordInput = $state<string>('ha');
 	let showPassword = $state<boolean>(false);
 	let sshMinRounds = $state<number>(3);
+	let roundTimeoutSecs = $state<number>(60);
 	let decoyRoundsEnabled = $state<boolean>(true);
 	let keyComment = $state<string>('enterprise@humbled-chip');
 
-	// Step 4: Optional Memory Quiz & Seal
-	let quizActive = $state<boolean>(false);
-	let quizRound = $state<number>(1);
-	let quizScore = $state<number>(0);
-	let quizCompleted = $state<boolean>(false);
-	let quizChallenge = $state<ChallengeData | null>(null);
-	let quizExpected = $state<Direction>('U');
-	let quizSelected = $state<Direction | null>(null);
-	let quizFeedback = $state<{ ok: boolean; msg: string } | null>(null);
+	// Step 4: Live Whole-Password Crack Verification & Seal
+	let crackActive = $state<boolean>(false);
+	let crackRound = $state<number>(1);
+	let crackFailedDuringRun = $state<boolean>(false);
+	let crackCompleted = $state<boolean>(false);
+	let crackChallenge = $state<ChallengeData | null>(null);
+	let crackExpected = $state<Direction>('U');
+	let crackSelected = $state<Direction | null>(null);
+	let crackFeedback = $state<{ ok: boolean; msg: string } | null>(null);
 
 	let isSealing = $state<boolean>(false);
 	let sealError = $state<string | null>(null);
 	let copiedField = $state<string | null>(null);
 
-	const gameTips: Record<StepNum, { badge: string; title: string; body: string }> = {
+	const audit = $derived(paletteStore.audit);
+	const isAlreadySealed = $derived(backendOnboarded || Boolean(paletteStore.onboardingSeal?.sealed));
+	const passwordChars = $derived(Array.from(passwordInput));
+	const isPasswordValid = $derived(passwordChars.length >= 1 && passwordChars.length <= 64);
+	const verifyTotalRounds = $derived(Math.max(2, passwordChars.length));
+
+	const gameTips = $derived<Record<StepNum, { badge: string; title: string; body: string }>>({
 		1: {
 			badge: 'PRO TIP • ANTI-CCTV PALETTE',
 			title: 'Pick any 4 high-contrast colors you love.',
@@ -85,24 +92,11 @@
 			body: '1P* indexes your secret cyclically across N rounds (e.g. "ha" across 3 rounds checks h → a → h) and injects Skip (S) decoys so eavesdroppers cannot deduce passphrase length.'
 		},
 		4: {
-			badge: 'FINAL CHECK • WARM-UP QUIZ & HARDWARE SEAL',
-			title: 'Take a 2-round test drive, then mint your single key.',
-			body: 'Practice reading your custom palette + rotating legend before onboarding seals permanently. One immutable Ed25519 hardware SSH key is minted inside the chip.'
+			badge: 'FINAL CHECK • CRACK FULL PASSPHRASE & SEAL',
+			title: `Crack ${verifyTotalRounds} live rounds across your entire passphrase.`,
+			body: 'Every character of your secret (minimum 2 rounds, covering your whole passphrase) is tested with your chosen palette and freshly rotated TRNG legends before minting your immutable key.'
 		}
-	};
-
-	const dirInfo: Record<Direction, { label: string; arrow: string }> = {
-		U: { label: 'Up', arrow: '↑' },
-		D: { label: 'Down', arrow: '↓' },
-		L: { label: 'Left', arrow: '←' },
-		R: { label: 'Right', arrow: '→' },
-		S: { label: 'Skip', arrow: '⏭' }
-	};
-
-	const audit = $derived(paletteStore.audit);
-	const isAlreadySealed = $derived(backendOnboarded || Boolean(paletteStore.onboardingSeal?.sealed));
-	const passwordChars = $derived(Array.from(passwordInput));
-	const isPasswordValid = $derived(passwordChars.length >= 1 && passwordChars.length <= 64);
+	});
 
 	onMount(async () => {
 		const [infoRes, policyRes] = await Promise.all([
@@ -155,53 +149,68 @@
 		};
 	}
 
-	function buildQuizRound(roundNum: number) {
+	const dirInfo: Record<Direction, { label: string; arrow: string }> = {
+		U: { label: 'Up', arrow: '↑' },
+		D: { label: 'Down', arrow: '↓' },
+		L: { label: 'Left', arrow: '←' },
+		R: { label: 'Right', arrow: '→' },
+		S: { label: 'Skip', arrow: '⏭' }
+	};
+
+	function buildCrackRound(roundNum: number) {
 		const chars = passwordChars.length > 0 ? passwordChars : ['K'];
 		const target = chars[(roundNum - 1) % chars.length];
 		const mock = generateMockChallenge({
 			secretChar: target,
-			timeoutSecs: 90
+			timeoutSecs: roundTimeoutSecs * verifyTotalRounds
 		});
 		mock.challenge.round = roundNum;
-		mock.challenge.total_rounds = 2;
-		quizChallenge = mock.challenge;
-		quizExpected = mock.correctDirection;
-		quizSelected = null;
-		quizFeedback = null;
+		mock.challenge.total_rounds = verifyTotalRounds;
+		crackChallenge = mock.challenge;
+		crackExpected = mock.correctDirection;
+		crackSelected = null;
 	}
 
-	function startQuiz() {
-		quizActive = true;
-		quizRound = 1;
-		quizScore = 0;
-		quizCompleted = false;
-		buildQuizRound(1);
+	function startCrackChallenge() {
+		crackActive = true;
+		crackRound = 1;
+		crackFailedDuringRun = false;
+		crackCompleted = false;
+		crackFeedback = null;
+		buildCrackRound(1);
 	}
 
-	function submitQuizRound() {
-		if (!quizSelected) return;
-		if (quizSelected === quizExpected) {
-			quizScore++;
-			if (quizRound >= 2) {
-				quizCompleted = true;
-				quizFeedback = {
-					ok: true,
-					msg: '2/2 rounds passed! You have mastered the rotating 1P* legend with your custom palette.'
-				};
-			} else {
-				quizFeedback = {
-					ok: true,
-					msg: 'Round 1 passed! Advancing to Round 2 with freshly rotated TRNG legend...'
-				};
-				setTimeout(() => {
-					quizRound = 2;
-					buildQuizRound(2);
-				}, 650);
-			}
-		} else {
-			quizFeedback = {
+	function submitCrackRound() {
+		if (!crackSelected) return;
+		const roundOk = crackSelected === crackExpected;
+		const nextFailed = crackFailedDuringRun || !roundOk;
+
+		if (crackRound < verifyTotalRounds) {
+			crackFailedDuringRun = nextFailed;
+			const next = crackRound + 1;
+			crackFeedback = {
+				ok: true,
+				msg: `Round ${crackRound} locked in. Rotating TRNG legend for round ${next} of ${verifyTotalRounds}...`
+			};
+			crackRound = next;
+			buildCrackRound(next);
+			return;
+		}
+
+		// Defer verdict until final round just like hardened 1P* protocol!
+		if (nextFailed) {
+			crackFeedback = {
 				ok: false,
-				msg: `Expected ${dirInfo[quizExpected].label} (${quizExpected}) — check the rotating legend strip above the grid for round ${quizRound}.`
+				msg: `Authentication failed across ${verifyTotalRounds} rounds — verify your full passphrase and rotating legends, then try again.`
+			};
+			crackRound = 1;
+			crackFailedDuringRun = false;
+			buildCrackRound(1);
+		} else {
+			crackCompleted = true;
+			crackFeedback = {
+				ok: true,
+				msg: `Cracked all ${verifyTotalRounds}/${verifyTotalRounds} rounds across your full passphrase! Ready to seal device.`
 			};
 		}
 	}
@@ -221,7 +230,8 @@
 					ssh_min_rounds: sshMinRounds,
 					decoy_rounds_enabled: decoyRoundsEnabled,
 					key_comment: keyComment.trim() || 'enterprise@humbled-chip',
-					palette_colors: { ...paletteStore.hexMap }
+					palette_colors: { ...paletteStore.hexMap },
+					round_timeout_secs: roundTimeoutSecs
 				},
 				relayStore.apiBase
 			);
@@ -241,7 +251,8 @@
 				fingerprint: res.data.public_key.fingerprint,
 				authorizedKeysLine: res.data.public_key.authorized_keys_line,
 				sshMinRounds: res.data.policy.ssh_min_rounds,
-				decoyRoundsEnabled: res.data.policy.decoy_rounds_enabled
+				decoyRoundsEnabled: res.data.policy.decoy_rounds_enabled,
+				roundTimeoutSecs: res.data.policy.round_timeout_secs ?? roundTimeoutSecs
 			});
 			return;
 		}
@@ -261,7 +272,8 @@
 			fingerprint: demoFp,
 			authorizedKeysLine: demoLine,
 			sshMinRounds,
-			decoyRoundsEnabled
+			decoyRoundsEnabled,
+			roundTimeoutSecs
 		});
 	}
 
@@ -406,7 +418,7 @@
 					{ n: 1 as StepNum, label: 'Colors' },
 					{ n: 2 as StepNum, label: 'Legend' },
 					{ n: 3 as StepNum, label: 'Secret' },
-					{ n: 4 as StepNum, label: 'Quiz & Mint' }
+					{ n: 4 as StepNum, label: 'Crack & Mint' }
 				] as item (item.n)}
 					<button
 						type="button"
@@ -819,16 +831,16 @@
 							<div class="text-[11px] text-on-surface-variant mt-1">5+ rounds + Skip Decoys (625x brute-force barrier)</div>
 						</button>
 
-						<div class="p-3.5 rounded-xl border border-outline-variant/50 bg-surface-container-lowest space-y-2">
+						<div class="p-3.5 rounded-xl border border-outline-variant/50 bg-surface-container-lowest space-y-2.5">
 							<label for="onboard-rounds" class="block font-mono text-[10px] uppercase text-on-surface-variant">
-								Custom Min Rounds (1–15)
+								Custom Min Rounds (1–30, Default 3)
 							</label>
 							<div class="flex items-center gap-2">
 								<input
 									id="onboard-rounds"
 									type="number"
 									min={1}
-									max={15}
+									max={30}
 									bind:value={sshMinRounds}
 									class="w-20 px-2.5 py-1 rounded bg-surface-container border border-outline-variant/60 font-mono text-xs text-on-surface"
 								/>
@@ -843,62 +855,115 @@
 							</div>
 						</div>
 					</div>
+
+					<!-- Per-Round Time Period & Warnings -->
+					<div class="p-4 rounded-xl border border-outline-variant/50 bg-surface-container-lowest space-y-3">
+						<div class="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+							<div>
+								<label for="onboard-timeout" class="block font-mono text-xs font-bold text-on-surface">
+									Challenge Time Period Per Round (10s – 60s)
+								</label>
+								<p class="text-[11px] text-on-surface-variant">
+									Default is 60s/round (total session window: <strong class="text-primary">{sshMinRounds * roundTimeoutSecs}s</strong> for {sshMinRounds} round{sshMinRounds === 1 ? '' : 's'}).
+								</p>
+							</div>
+							<div class="flex items-center gap-2.5 shrink-0">
+								<input
+									type="range"
+									min={10}
+									max={60}
+									step={5}
+									bind:value={roundTimeoutSecs}
+									aria-label="Time period per round slider"
+									class="w-28 accent-primary cursor-pointer"
+								/>
+								<input
+									id="onboard-timeout"
+									type="number"
+									min={10}
+									max={60}
+									bind:value={roundTimeoutSecs}
+									class="w-16 px-2 py-1 rounded bg-surface-container border border-outline-variant/60 font-mono text-xs text-primary text-center"
+								/>
+								<span class="font-mono text-xs text-on-surface-variant">sec</span>
+							</div>
+						</div>
+
+						{#if sshMinRounds < 3}
+							<div class="p-3 rounded-lg border border-amber-500/40 bg-amber-500/10 text-amber-200 text-xs font-mono leading-relaxed">
+								<strong>Security Warning ({sshMinRounds} round{sshMinRounds === 1 ? '' : 's'}):</strong>
+								1–2 rounds carry {sshMinRounds === 1 ? '20%' : '4%'} first-try random guess odds today. We recommend <strong>3+ rounds</strong> until Trusted Devices &amp; Passkey hardware binding ship.
+							</div>
+						{/if}
+
+						{#if roundTimeoutSecs < 25}
+							<div class="p-3 rounded-lg border border-amber-500/40 bg-amber-500/10 text-amber-200 text-xs font-mono leading-relaxed">
+								<strong>Time-Period Warning ({roundTimeoutSecs}s/round):</strong>
+								Short per-round timers reduce attacker reaction time, but may expire before scanning rotated 64-character legends under stress.
+							</div>
+						{/if}
+
+						<div class="p-3 rounded-lg border border-primary/30 bg-primary/5 text-xs text-on-surface-variant leading-relaxed">
+							<span class="font-mono text-primary font-semibold uppercase tracking-wider text-[10px]">Coming Next Updates:</span>
+							Trusted Devices &amp; WebAuthn Passkeys will attest your workstation alongside 1P*, making even <strong>1-round</strong> authentications cryptographically strong without sacrificing security.
+						</div>
+					</div>
 				</div>
 			{:else if step === 4}
 				<div in:fade={{ duration: 180 }} class="space-y-6">
 					<div class="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
 						<div class="space-y-1">
 							<h3 class="text-sm font-bold font-mono uppercase tracking-wider text-on-surface">
-								4. Optional Legend Quiz &amp; Seal Hardware
+								4. Crack {verifyTotalRounds} Rounds With Full Passphrase &amp; Seal
 							</h3>
 							<p class="text-xs text-on-surface-variant">
-								Test reading your custom colors &amp; cyclic passphrase (<strong class="text-on-surface">{passwordChars.length}</strong> char{passwordChars.length === 1 ? '' : 's'}) with live TRNG legend rotation, or seal right away.
+								Prove end-to-end mastery by cracking <strong class="text-on-surface">{verifyTotalRounds}</strong> live rounds covering your whole secret (<strong class="text-on-surface">{passwordChars.length}</strong> char{passwordChars.length === 1 ? '' : 's'}) with rotated TRNG legends before minting.
 							</p>
 						</div>
 						<button
 							type="button"
-							onclick={startQuiz}
+							onclick={startCrackChallenge}
 							class="px-4 py-2 rounded-xl border border-primary/40 bg-primary/10 hover:bg-primary/20 text-primary font-mono text-xs font-semibold cursor-pointer transition-colors shrink-0"
 						>
-							{quizActive ? 'Restart 2-Round Quiz' : 'Start Interactive Quiz (Optional)'}
+							{crackActive ? `Restart ${verifyTotalRounds}-Round Challenge` : `Start ${verifyTotalRounds}-Round Challenge`}
 						</button>
 					</div>
 
-					{#if quizActive && quizChallenge}
+					{#if crackActive && crackChallenge}
 						<div in:fly={{ y: 8, duration: 220 }} class="space-y-4 p-4 rounded-xl border border-outline-variant/60 bg-surface-container-lowest">
 							<div class="flex flex-wrap items-center justify-between gap-2 text-xs font-mono">
 								<span class="text-primary font-bold">
-									Warm-Up Quiz • Round {quizRound} of 2
+									Passphrase Crack Verification • Round {crackRound} of {verifyTotalRounds}
 								</span>
 								<span class="text-on-surface-variant">
-									Target character #{((quizRound - 1) % Math.max(1, passwordChars.length)) + 1} of your passphrase
+									Character position #{((crackRound - 1) % Math.max(1, passwordChars.length)) + 1} of {passwordChars.length}
 								</span>
 							</div>
 
 							<ChallengeGrid
-								buckets={quizChallenge.buckets || quizChallenge.color_groups!}
-								legend={quizChallenge.legend}
+								buckets={crackChallenge.buckets || crackChallenge.color_groups!}
+								legend={crackChallenge.legend}
 							/>
 
-							{#if quizFeedback}
+							{#if crackFeedback}
 								<div
-									class="p-3 rounded-lg border font-mono text-xs {quizFeedback.ok
+									class="p-3 rounded-lg border font-mono text-xs {crackFeedback.ok
 										? 'bg-primary/10 border-primary/40 text-primary'
 										: 'bg-amber-500/10 border-amber-500/40 text-amber-300'}"
 								>
-									{quizFeedback.msg}
+									{crackFeedback.msg}
 								</div>
 							{/if}
 
-							{#if !quizCompleted}
+							{#if !crackCompleted}
 								<DirectionPad
-									selectedDirection={quizSelected}
-									canSubmit={quizSelected !== null}
+									selectedDirection={crackSelected}
+									canSubmit={crackSelected !== null}
 									isSubmitting={false}
-									onSelect={(d) => (quizSelected = d)}
-									onSubmit={submitQuizRound}
+									onSelect={(d) => (crackSelected = d)}
+									onSubmit={submitCrackRound}
 									onCancel={() => {
-										quizActive = false;
+										crackActive = false;
 									}}
 								/>
 							{/if}
@@ -917,7 +982,7 @@
 								Ready to Seal One-Time Hardware Configuration
 							</div>
 							<div class="text-xs font-mono text-on-surface-variant">
-								Key label: <span class="text-on-surface">{keyComment || 'enterprise@humbled-chip'}</span> • Min rounds: <span class="text-primary">{sshMinRounds}</span> • Decoys: <span class="text-primary">{decoyRoundsEnabled ? 'ON' : 'OFF'}</span>
+								Key label: <span class="text-on-surface">{keyComment || 'enterprise@humbled-chip'}</span> • Min rounds: <span class="text-primary">{sshMinRounds}</span> (max 30) • Window: <span class="text-primary">{roundTimeoutSecs}s/round</span> • Decoys: <span class="text-primary">{decoyRoundsEnabled ? 'ON' : 'OFF'}</span>
 							</div>
 						</div>
 

@@ -420,6 +420,8 @@ def main():
 
             # 3. Start Web Server serving apps/web2 build with TOTP augmentation
             print(f"[3/7] Starting apps/web/server.py on http://127.0.0.1:{args.web_port}/...")
+            web_env = os.environ.copy()
+            web_env["HUMBLED_ENABLE_SANDBOX_RESET"] = "1"
             web_proc = subprocess.Popen(
                 [
                     sys.executable,
@@ -433,6 +435,7 @@ def main():
                     "--config",
                     str(config_toml),
                 ],
+                env=web_env,
                 cwd=str(WORKSPACE_ROOT),
                 stdout=subprocess.DEVNULL,
                 stderr=subprocess.DEVNULL,

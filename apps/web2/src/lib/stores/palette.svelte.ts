@@ -330,6 +330,7 @@ export interface OnboardingSealRecord {
 	authorizedKeysLine: string;
 	sshMinRounds: number;
 	decoyRoundsEnabled: boolean;
+	roundTimeoutSecs?: number;
 }
 
 class PaletteStore {

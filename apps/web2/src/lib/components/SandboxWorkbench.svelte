@@ -54,8 +54,14 @@
 
 	function handleKeydown(e: KeyboardEvent) {
 		const tag = (e.target as HTMLElement | null)?.tagName;
-		if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT') return;
 		if (store.status !== 'Challenging') return;
+
+		if (e.key === 'Escape') {
+			e.preventDefault();
+			store.cancel();
+			return;
+		}
+		if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT') return;
 
 		const key = e.key;
 		if (key === 'ArrowUp' || key === 'w' || key === 'W') {

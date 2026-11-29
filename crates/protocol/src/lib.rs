@@ -669,6 +669,10 @@ pub struct AdminLogoutResponse {
     pub message: String,
 }
 
+fn default_round_timeout_secs() -> u64 {
+    60
+}
+
 #[derive(serde::Serialize, serde::Deserialize, Debug, Clone, PartialEq, Eq)]
 pub struct AuthPolicyInfo {
     pub protocol: String,
@@ -687,6 +691,8 @@ pub struct AuthPolicyInfo {
     pub onboarded: bool,
     #[serde(default = "default_color_hex_map")]
     pub palette_colors: std::collections::HashMap<String, String>,
+    #[serde(default = "default_round_timeout_secs")]
+    pub round_timeout_secs: u64,
 }
 
 #[derive(serde::Serialize, serde::Deserialize, Debug, Clone, PartialEq, Eq)]
@@ -702,6 +708,8 @@ pub struct UpdateAuthPolicyPayload {
     pub new_password: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub palette_colors: Option<std::collections::HashMap<String, String>>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub round_timeout_secs: Option<u64>,
 }
 
 #[derive(serde::Serialize, serde::Deserialize, Debug, Clone, PartialEq, Eq)]
@@ -715,6 +723,8 @@ pub struct CompleteOnboardingPayload {
     pub key_comment: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub palette_colors: Option<std::collections::HashMap<String, String>>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub round_timeout_secs: Option<u64>,
 }
 
 #[derive(serde::Serialize, serde::Deserialize, Debug, Clone, PartialEq, Eq)]
@@ -1223,7 +1233,7 @@ impl DifficultyProfile {
         throttle_base_secs: 2,
         lockout_threshold: 10,
         lockout_duration_secs: 900,
-        max_rounds: 15,
+        max_rounds: 30,
     };
 
     pub const ADMIN_CONFIG: Self = Self {
@@ -1232,7 +1242,7 @@ impl DifficultyProfile {
         throttle_base_secs: 4,
         lockout_threshold: 5,
         lockout_duration_secs: 1800,
-        max_rounds: 15,
+        max_rounds: 30,
     };
 
     pub const KEY_MANAGEMENT: Self = Self {
@@ -1241,7 +1251,7 @@ impl DifficultyProfile {
         throttle_base_secs: 4,
         lockout_threshold: 3,
         lockout_duration_secs: 3600,
-        max_rounds: 15,
+        max_rounds: 30,
     };
 
     /// Computes effective round count based on password length and recent failures within the sliding window.
@@ -1251,7 +1261,7 @@ impl DifficultyProfile {
             .min_rounds
             .max(len_u32.saturating_mul(self.round_multiplier));
         base.saturating_add(recent_failures)
-            .clamp(1, self.max_rounds.max(1))
+            .clamp(1, self.max_rounds.clamp(1, 30))
     }
 }
 
@@ -2393,7 +2403,7 @@ Eagp7/dv/A6/Qyk8noDDgO4fO5RNSIRGh0vPbbt3g8BJf+Ub2mqVCiFoDUhbC3YVYqmMqm\n\
         assert_eq!(DifficultyProfile::SSH_SIGNING.compute_rounds(2, 0), 3);
         assert_eq!(DifficultyProfile::SSH_SIGNING.compute_rounds(6, 0), 6);
         assert_eq!(DifficultyProfile::SSH_SIGNING.compute_rounds(1, 3), 6);
-        assert_eq!(DifficultyProfile::SSH_SIGNING.compute_rounds(1, 50), 15);
+        assert_eq!(DifficultyProfile::SSH_SIGNING.compute_rounds(1, 50), 30);
 
         // Admin/Config is strictly stronger
         assert_eq!(DifficultyProfile::ADMIN_CONFIG.compute_rounds(1, 0), 6);

@@ -15,7 +15,8 @@ Hardware-backed authentication systems only deserve trust when their protocol as
 | ID | Date | Target / Baseline Commit | Scope | Outcome |
 |---|---|---|---|---|
 | **[001](001-1p-protocol-security-audit.md)** | 2026-11-28 | `95f2142220732b76c5f0dc9bfc5888c4656b86dd` (`95f2142`) | Base 1P protocol (`1p-whitepaper.pdf`), `crates/protocol`, `services/signer`, `apps/web2` | **5 findings identified** (1 Critical, 2 High, 2 Medium) |
-| **[002](002-1p-star-remediation-verification.md)** | 2026-11-29 | Baseline `95f2142` + 1P\* remediation | Full remediation to **1P\*** protocol ([`docs/1p-star-protocol.md`](../1p-star-protocol.md)) & regression verification | **5 / 5 findings remediated & verified** |
+| **[002](002-1p-star-remediation-verification.md)** | 2026-11-29 | Baseline `95f2142` -> `52f45a2` | Full remediation to **1P\*** protocol ([`docs/1p-star-protocol.md`](../1p-star-protocol.md)) & regression verification | **5 / 5 findings remediated & verified** |
+| **[003](003-post-onboarding-security-audit.md)** | 2026-11-29 | `52f45a2` | Post-onboarding deep audit (admin reset, CORS TODO, `1–30` rounds / `10–60s` window, anti-oracle wrong-PIN shadow sessions) | **4 remediated, 1 tracked CORS TODO** |
 
 ---
 
@@ -24,4 +25,4 @@ Hardware-backed authentication systems only deserve trust when their protocol as
 - `a234de6dc634c4b1619e30facd7f8e16e17458ee` (`a234de6`, tag `v0.7.0`) — Pre-hardware freeze, cross-platform CI, Dabao enclave simulation.
 - `94aac97dd5d051c7459e447a2b5496ac1fdafcbf` (`94aac97`) — Physical Baochip Dabao USB CDC-ACM serial hardware support.
 - `95f2142220732b76c5f0dc9bfc5888c4656b86dd` (`95f2142`) — Single-use 6-digit device PIN & direct USB serial surface (**audited baseline for Report 001**).
-- *1P\* Protocol Hardening (`docs/1p-star-protocol.md`)* — Implemented in workspace on top of `95f2142`; verified in [Report 002](002-1p-star-remediation-verification.md).
+- `52f45a2` — `1P*` protocol, one-time accessible onboarding, and single-key UX (**audited baseline for Report 003**).

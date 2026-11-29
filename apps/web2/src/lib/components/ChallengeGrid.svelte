@@ -222,7 +222,7 @@
 		</div>
 	{/if}
 
-	<div class="relative overflow-hidden rounded-xl border border-outline-variant/60 bg-surface-container-lowest die-pattern p-5 sm:p-7 shadow-2xl min-h-[450px] flex items-center justify-center">
+	<div class="relative overflow-hidden rounded-xl border border-outline-variant/60 bg-[#090b0a] text-[#e2e3e0] die-pattern p-5 sm:p-7 shadow-2xl min-h-[450px] flex items-center justify-center">
 		{#if activeView === 'honeycomb'}
 			<div class="w-full flex flex-col items-center justify-center space-y-2 select-none">
 				<div class="text-[10px] uppercase font-mono tracking-[0.22em] text-outline mb-2">

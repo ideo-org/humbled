@@ -71,11 +71,13 @@ $$c_{\text{target}}(r) = P[(r - 1) \bmod L]$$
 | `ADMIN_CONFIG` | `6` | `2` | `4s` | `5` consecutive fails | `1800s` (30 min) |
 | `KEY_MANAGEMENT` | `8` | `3` | `4s` | `3` consecutive fails | `3600s` (1 hour) |
 
-Effective rounds for a session are computed dynamically using recent failures $f_{\text{recent}}$ tracked inside a **3600-second (1-hour) sliding window**:
+Effective rounds for a session are computed dynamically using recent failures $f_{\text{recent}}$ tracked inside a **3600-second (1-hour) sliding window**, with configurable round timeout $t_{\text{round}} \in [10, 60]$ seconds (default `60s/round`):
 
-$$n = \min\Big(n_{\max},\; \max\big(n_{\min},\; L \cdot \mu\big) + f_{\text{recent}}\Big), \quad n_{\max} = 15$$
+$$n = \min\Big(n_{\max},\; \max\big(n_{\min},\; L \cdot \mu\big) + f_{\text{recent}}\Big), \quad n_{\max} = 30$$
 
-- Each failed verification increments $f_{\text{recent}}$ (increasing the required rounds for subsequent attempts).
+- `SSH_SIGNING` defaults to $n_{\min} = 3$ (range `1–30`; onboarding displays security warnings for `1–2` rounds pending upcoming Trusted Device & Passkey attestation).
+- Each failed verification increments $f_{\text{recent}}$ (increasing the required rounds for subsequent attempts up to $30$ rounds, where $(1/5)^{30} \approx 1.07 \times 10^{-21}$).
+- Wrong, consumed, or cancelled 6-digit device PIN claims are diverted into **constant-shape shadow sessions** (`ShadowSession`) that run all $n$ rounds and reject uniformly on the final round without leaking PIN validity or visual error details.
 - A full successful verification resets both consecutive failures and $f_{\text{recent}}$ back to `0`.
 
 ### 3.4 Exponential Backoff & Adaptive Lockout (`ExponentialThrottle`)

@@ -107,6 +107,20 @@ impl ManagedKey {
 
 pub type KeyState = ManagedKey;
 
+/// Decoy constant-shape session served for non-matching 6-digit device PIN claims (HMB-2026-010)
+/// so an attacker cannot distinguish a wrong PIN from a wrong visual response before all rounds run.
+#[derive(Clone)]
+pub struct ShadowSession {
+    pub session_id: String,
+    pub current_round: u32,
+    pub total_rounds: u32,
+    pub payload_digest: String,
+    pub created_at: u64,
+    pub expires_at: u64,
+    pub challenge_data: ChallengeData,
+    pub state: SessionState,
+}
+
 #[derive(Clone)]
 pub struct ActiveSession {
     pub session_id: String,
@@ -154,11 +168,13 @@ struct SignerInner {
     keys: Vec<ManagedKey>,
     active_key_index: usize,
     active_session: Option<ActiveSession>,
+    shadow_sessions: std::collections::VecDeque<ShadowSession>,
     require_authorization: bool,
     password: Vec<char>,
     ssh_profile: DifficultyProfile,
     admin_profile: DifficultyProfile,
     custom_rounds: Option<u32>,
+    round_timeout_secs: u64,
     decoy_rounds_enabled: bool,
     direction_legend: HashMap<String, String>,
     onboarded: bool,
@@ -260,11 +276,13 @@ impl SignerService {
                 keys: vec![hardcoded],
                 active_key_index: 0,
                 active_session: None,
+                shadow_sessions: std::collections::VecDeque::new(),
                 require_authorization: true,
                 password: vec![DEFAULT_SECRET_CHAR],
                 ssh_profile,
                 admin_profile,
                 custom_rounds: None,
+                round_timeout_secs: 60,
                 decoy_rounds_enabled: true,
                 direction_legend: default_direction_legend(),
                 onboarded: false,
@@ -311,11 +329,13 @@ impl SignerService {
                 keys: Vec::new(),
                 active_key_index: 0,
                 active_session: None,
+                shadow_sessions: std::collections::VecDeque::new(),
                 require_authorization: true,
                 password: vec![DEFAULT_SECRET_CHAR],
                 ssh_profile,
                 admin_profile,
                 custom_rounds: None,
+                round_timeout_secs: 60,
                 decoy_rounds_enabled: true,
                 direction_legend: default_direction_legend(),
                 onboarded: false,
@@ -456,10 +476,10 @@ impl SignerService {
                 chars
             };
             if let Some(sr) = ssh_min_rounds {
-                lock.ssh_profile.min_rounds = sr.clamp(1, 15);
+                lock.ssh_profile.min_rounds = sr.clamp(1, 30);
             }
             if let Some(ar) = admin_min_rounds {
-                lock.admin_profile.min_rounds = ar.clamp(1, 15);
+                lock.admin_profile.min_rounds = ar.clamp(1, 30);
             }
             lock.custom_rounds = None;
             lock.decoy_rounds_enabled = decoy_rounds;
@@ -480,7 +500,7 @@ impl SignerService {
             } else {
                 chars
             };
-            lock.custom_rounds = Some(rounds.clamp(1, 15));
+            lock.custom_rounds = Some(rounds.clamp(1, 30));
             lock.decoy_rounds_enabled = false;
             lock.direction_legend = legend;
         }
@@ -825,7 +845,7 @@ impl SignerService {
         let password = lock.password.clone();
         let recent_failures = lock.throttle_ssh.recent_failures();
         let total_rounds = if let Some(custom) = lock.custom_rounds {
-            custom.saturating_add(recent_failures).clamp(1, 15)
+            custom.saturating_add(recent_failures).clamp(1, 30)
         } else {
             lock.ssh_profile
                 .compute_rounds(password.len(), recent_failures)
@@ -839,13 +859,13 @@ impl SignerService {
             generate_round_schedule(&password, total_rounds, max_decoys, &mut lock.enclave.trng);
         let legend = generate_rotated_legend(&mut lock.enclave.trng);
 
-        // 60 seconds baseline per round (scales with number of rounds)
-        let base_timeout = if req.timeout_secs == 0 {
-            60
-        } else {
+        // Configurable round timeout (10s–60s per round, default 60s), scaled across total_rounds
+        let per_round = if req.timeout_secs > 0 && req.timeout_secs != 60 {
             req.timeout_secs
+        } else {
+            lock.round_timeout_secs
         };
-        let timeout = (total_rounds as u64 * 60).max(base_timeout);
+        let timeout = (total_rounds as u64).saturating_mul(per_round.max(10));
         let expires_at = now + timeout;
 
         let fingerprint = if let Some(ref fp) = req.key_fingerprint {
@@ -1070,7 +1090,79 @@ impl SignerService {
         })
     }
 
+    fn spawn_shadow_session(lock: &mut SignerInner, now: u64) -> ChallengeData {
+        let sess_num = lock.enclave.trng.next_u32_hardware();
+        let chal_num = lock.enclave.trng.next_u32_hardware();
+        let session_id = format!("sess-{sess_num:08x}");
+        let challenge_id = format!("chal-{chal_num:08x}");
+        let mut digest_bytes = [0u8; 32];
+        for chunk in digest_bytes.chunks_mut(4) {
+            let v = lock.enclave.trng.next_u32_hardware().to_le_bytes();
+            chunk.copy_from_slice(&v);
+        }
+        let payload_digest = hex::encode(digest_bytes);
+        let fingerprint = lock
+            .keys
+            .get(lock.active_key_index)
+            .map(|k| k.pubkey_info.fingerprint.clone())
+            .unwrap_or_default();
+
+        let pw_len = lock.password.len().max(1);
+        let ssh_recent = lock.throttle_ssh.recent_failures();
+        let total_rounds = if let Some(custom) = lock.custom_rounds {
+            custom.saturating_add(ssh_recent).clamp(1, 30)
+        } else {
+            lock.ssh_profile.compute_rounds(pw_len, ssh_recent)
+        };
+        let per_round = lock.round_timeout_secs.clamp(10, 60);
+        let timeout = (total_rounds as u64).saturating_mul(per_round);
+        let expires_at = now + timeout;
+
+        let legend = generate_rotated_legend(&mut lock.enclave.trng);
+        let dummy_target = *lock.password.first().unwrap_or(&DEFAULT_SECRET_CHAR);
+        let (mut challenge_data, _) = generate_multip_challenge_with_decoy(
+            &session_id,
+            &challenge_id,
+            &payload_digest,
+            &fingerprint,
+            timeout,
+            dummy_target,
+            false,
+            1,
+            total_rounds,
+            &legend,
+            &mut lock.enclave.trng,
+        );
+        challenge_data.colors = lock.palette_colors.clone();
+
+        if lock.shadow_sessions.len() >= 16 {
+            lock.shadow_sessions.pop_front();
+        }
+        lock.shadow_sessions.push_back(ShadowSession {
+            session_id,
+            current_round: 1,
+            total_rounds,
+            payload_digest,
+            created_at: now,
+            expires_at,
+            challenge_data: challenge_data.clone(),
+            state: SessionState::Challenging,
+        });
+
+        lock.record_event(
+            "shadow-pin",
+            "[APPLICATION EVENT]",
+            "SHADOW_PIN_SESSION",
+            "Non-matching 6-digit PIN diverted to constant-shape anti-oracle challenge",
+            None,
+        );
+
+        challenge_data
+    }
+
     /// Atomically claims and permanently burns a one-time 6-digit device PIN in Dabao OWC.
+    /// Wrong, expired, cancelled, or consumed 6-digit PINs receive an indistinguishable
+    /// constant-shape shadow challenge (HMB-2026-010) and reject uniformly on the final round.
     pub fn claim_device_code(&self, raw_code: &str) -> Result<ChallengeData, SignerError> {
         let mut lock = self
             .inner
@@ -1089,60 +1181,46 @@ impl SignerService {
 
         let normalized = normalize_device_code(raw_code).ok_or(SignerError::InvalidDeviceCode)?;
         let token_key = format!("devcode:{normalized}");
+        let now = current_timestamp_secs();
 
         if lock.enclave.owc.is_token_consumed(&token_key) {
-            return Err(SignerError::DeviceCodeConsumed);
+            return Ok(Self::spawn_shadow_session(&mut lock, now));
         }
 
-        let now = current_timestamp_secs();
-        let (challenge_data, correlation_id, expired, already_used) = {
-            let session = lock
-                .active_session
-                .as_mut()
-                .ok_or(SignerError::InvalidDeviceCode)?;
-
-            if session.device_code != normalized {
-                return Err(SignerError::InvalidDeviceCode);
-            }
-
-            if now >= session.expires_at {
-                session.state = SessionState::Expired;
-                (
-                    session.challenge_data.clone(),
-                    session.correlation_id.clone(),
-                    true,
-                    false,
-                )
-            } else if session.device_code_claimed
-                || !matches!(
-                    session.state,
-                    SessionState::Pending | SessionState::Challenging
-                )
-            {
-                (
-                    session.challenge_data.clone(),
-                    session.correlation_id.clone(),
-                    false,
-                    true,
-                )
-            } else {
-                session.device_code_claimed = true;
-                if session.state == SessionState::Pending {
-                    session.state = SessionState::Challenging;
+        let real_match = {
+            if let Some(session) = lock.active_session.as_mut() {
+                if session.device_code == normalized
+                    && now < session.expires_at
+                    && !session.device_code_claimed
+                    && matches!(
+                        session.state,
+                        SessionState::Pending | SessionState::Challenging
+                    )
+                {
+                    session.device_code_claimed = true;
+                    if session.state == SessionState::Pending {
+                        session.state = SessionState::Challenging;
+                    }
+                    let mut data = session.challenge_data.clone();
+                    data.timeout_remaining_secs = session.expires_at.saturating_sub(now);
+                    Some((data, session.correlation_id.clone()))
+                } else {
+                    if session.device_code == normalized && now >= session.expires_at {
+                        session.state = SessionState::Expired;
+                    }
+                    None
                 }
-                let mut data = session.challenge_data.clone();
-                data.timeout_remaining_secs = session.expires_at.saturating_sub(now);
-                (data, session.correlation_id.clone(), false, false)
+            } else {
+                None
             }
         };
 
-        if expired {
-            lock.enclave.owc.consume_token(&token_key);
-            return Err(SignerError::SessionExpired);
-        }
+        let Some((challenge_data, correlation_id)) = real_match else {
+            return Ok(Self::spawn_shadow_session(&mut lock, now));
+        };
 
-        if already_used || !lock.enclave.owc.consume_token(&token_key) {
-            return Err(SignerError::DeviceCodeConsumed);
+        if !lock.enclave.owc.consume_token(&token_key) {
+            return Ok(Self::spawn_shadow_session(&mut lock, now));
         }
 
         lock.record_event(
@@ -1208,6 +1286,29 @@ impl SignerService {
         }
 
         let now = current_timestamp_secs();
+        if let Some(shadow) = lock
+            .shadow_sessions
+            .iter_mut()
+            .find(|s| s.session_id == session_id)
+        {
+            if now >= shadow.expires_at {
+                shadow.state = SessionState::Expired;
+                return Err(SignerError::SessionExpired);
+            }
+            return match shadow.state {
+                SessionState::Pending | SessionState::Challenging => {
+                    shadow.state = SessionState::Challenging;
+                    let mut data = shadow.challenge_data.clone();
+                    data.timeout_remaining_secs = shadow.expires_at.saturating_sub(now);
+                    Ok(data)
+                }
+                SessionState::Failed => Err(SignerError::SessionFailed),
+                SessionState::Expired => Err(SignerError::SessionExpired),
+                SessionState::Cancelled => Err(SignerError::SessionCancelled),
+                _ => Err(SignerError::SessionFailed),
+            };
+        }
+
         let session = lock
             .active_session
             .as_mut()
@@ -1308,7 +1409,99 @@ impl SignerService {
         let totp_seed = lock.totp_seed.clone();
         let now = current_timestamp_secs();
 
-        // 2. Validate session existence and non-terminal state
+        // Check anti-oracle shadow session (wrong / consumed / cancelled 6-digit device PIN)
+        let shadow_meta = lock
+            .shadow_sessions
+            .iter()
+            .position(|s| s.session_id == payload.session_id);
+        if let Some(idx) = shadow_meta {
+            let (current_round, total_rounds, expires_at, state, payload_digest) = {
+                let s = &mut lock.shadow_sessions[idx];
+                if now >= s.expires_at {
+                    s.state = SessionState::Expired;
+                }
+                (
+                    s.current_round,
+                    s.total_rounds,
+                    s.expires_at,
+                    s.state,
+                    s.payload_digest.clone(),
+                )
+            };
+            if now >= expires_at || state == SessionState::Expired {
+                return Err(SignerError::SessionExpired);
+            }
+            if state != SessionState::Challenging && state != SessionState::Pending {
+                return Err(SignerError::SessionFailed);
+            }
+            if payload.round != current_round {
+                return Err(SignerError::InvalidPayload(format!(
+                    "Out of order round response: expected {}, got {}",
+                    current_round, payload.round
+                )));
+            }
+            if current_round < total_rounds {
+                lock.throttle_ssh
+                    .record_round_advance(&payload.session_id, current_round);
+                let next_round = current_round + 1;
+                let next_legend = generate_rotated_legend(&mut lock.enclave.trng);
+                let next_chal_num = lock.enclave.trng.next_u32_hardware();
+                let next_chal_id = format!("chal-{next_chal_num:08x}");
+                let remaining = expires_at.saturating_sub(now);
+                let dummy_target = *lock.password.first().unwrap_or(&DEFAULT_SECRET_CHAR);
+                let (mut next_data, _) = generate_multip_challenge_with_decoy(
+                    &payload.session_id,
+                    &next_chal_id,
+                    &payload_digest,
+                    &fingerprint,
+                    remaining,
+                    dummy_target,
+                    false,
+                    next_round,
+                    total_rounds,
+                    &next_legend,
+                    &mut lock.enclave.trng,
+                );
+                next_data.colors = lock.palette_colors.clone();
+                if let Some(s) = lock.shadow_sessions.get_mut(idx) {
+                    s.current_round = next_round;
+                    s.challenge_data = next_data;
+                    s.state = SessionState::Challenging;
+                }
+                return Ok(SubmitResponseResult {
+                    session_id: payload.session_id.clone(),
+                    status: SessionState::Challenging,
+                    message: format!(
+                        "Round {} verified. Proceeding to round {} of {}.",
+                        current_round, next_round, total_rounds
+                    ),
+                    code: None,
+                    admin_token: None,
+                });
+            } else {
+                // Final round of shadow session: fail uniformly without disclosing whether PIN or visual move failed
+                let _ = lock.throttle_ssh.record_failure();
+                if let Some(s) = lock.shadow_sessions.get_mut(idx) {
+                    s.state = SessionState::Failed;
+                }
+                lock.record_event(
+                    "shadow-pin",
+                    "[APPLICATION EVENT]",
+                    "AUTH_FAILED",
+                    "Authentication failed after constant-shape shadow challenge",
+                    None,
+                );
+                return Ok(SubmitResponseResult {
+                    session_id: payload.session_id.clone(),
+                    status: SessionState::Failed,
+                    message: "Authentication failed.".to_string(),
+                    code: Some(AUTH_FAILED_CODE.to_string()),
+                    admin_token: None,
+                });
+            }
+        }
+
+        // 2. Validate real session existence and non-terminal state
         let (expected_answer, sess_id, purpose, current_round, total_rounds, correlation_id) = {
             let session = lock
                 .active_session
@@ -1580,6 +1773,42 @@ impl SignerService {
         }
 
         let now = current_timestamp_secs();
+        let shadow_snap = if let Some(shadow) = lock
+            .shadow_sessions
+            .iter_mut()
+            .find(|s| s.session_id == session_id)
+        {
+            if now >= shadow.expires_at && shadow.state != SessionState::Failed {
+                shadow.state = SessionState::Expired;
+            }
+            Some((
+                shadow.session_id.clone(),
+                shadow.state,
+                shadow.payload_digest.clone(),
+                shadow.created_at,
+                shadow.expires_at,
+            ))
+        } else {
+            None
+        };
+        if let Some((sess_id, state, payload_digest, created_at, expires_at)) = shadow_snap {
+            let key_fp = lock
+                .keys
+                .get(lock.active_key_index)
+                .map(|k| k.pubkey_info.fingerprint.clone());
+            return Ok(SessionStatusResponse {
+                session_id: sess_id,
+                state,
+                payload_digest,
+                created_at,
+                expires_at,
+                message: format!("Session status: {:?}", state),
+                purpose: SessionPurpose::SshSigning,
+                key_fingerprint: key_fp,
+                correlation_id: None,
+            });
+        }
+
         let (sess_id, state, payload_digest, created_at, expires_at, purpose, correlation_id) = {
             let session = lock
                 .active_session
@@ -2273,7 +2502,7 @@ impl SignerService {
         let ssh_lockout = lock.throttle_ssh.lockout_remaining_secs();
         let admin_lockout = lock.throttle_admin.lockout_remaining_secs();
         let ssh_effective = if let Some(custom) = lock.custom_rounds {
-            custom.saturating_add(ssh_recent).clamp(1, 15)
+            custom.saturating_add(ssh_recent).clamp(1, 30)
         } else {
             lock.ssh_profile.compute_rounds(pw_len, ssh_recent)
         };
@@ -2293,6 +2522,7 @@ impl SignerService {
             password_configured: !lock.password.is_empty(),
             onboarded: lock.onboarded,
             palette_colors: lock.palette_colors.clone(),
+            round_timeout_secs: lock.round_timeout_secs,
         }
     }
 
@@ -2316,6 +2546,7 @@ impl SignerService {
                 password_configured: false,
                 onboarded: false,
                 palette_colors: default_color_hex_map(),
+                round_timeout_secs: 60,
             }
         }
     }
@@ -2343,11 +2574,14 @@ impl SignerService {
             }
 
             if let Some(ssh_min) = req.ssh_min_rounds {
-                lock.ssh_profile.min_rounds = ssh_min.clamp(1, 15);
+                lock.ssh_profile.min_rounds = ssh_min.clamp(1, 30);
                 lock.custom_rounds = None;
             }
             if let Some(admin_min) = req.admin_min_rounds {
-                lock.admin_profile.min_rounds = admin_min.clamp(3, 15);
+                lock.admin_profile.min_rounds = admin_min.clamp(3, 30);
+            }
+            if let Some(timeout_s) = req.round_timeout_secs {
+                lock.round_timeout_secs = timeout_s.clamp(10, 60);
             }
             if let Some(decoys) = req.decoy_rounds_enabled {
                 lock.decoy_rounds_enabled = decoys;
@@ -2423,8 +2657,11 @@ impl SignerService {
 
         lock.password = chars;
         if let Some(ssh_min) = req.ssh_min_rounds {
-            lock.ssh_profile.min_rounds = ssh_min.clamp(1, 15);
+            lock.ssh_profile.min_rounds = ssh_min.clamp(1, 30);
             lock.custom_rounds = None;
+        }
+        if let Some(timeout_s) = req.round_timeout_secs {
+            lock.round_timeout_secs = timeout_s.clamp(10, 60);
         }
         if let Some(decoys) = req.decoy_rounds_enabled {
             lock.decoy_rounds_enabled = decoys;
@@ -2528,6 +2765,8 @@ impl SignerService {
         lock.keys.push(hardcoded);
         lock.active_key_index = 0;
         lock.active_session = None;
+        lock.shadow_sessions.clear();
+        lock.round_timeout_secs = 60;
         lock.onboarded = false;
         lock.palette_colors = default_color_hex_map();
         lock.events.clear();
@@ -3340,6 +3579,7 @@ mod tests {
                 decoy_rounds_enabled: None,
                 new_password: Some("ha".to_string()),
                 palette_colors: None,
+                round_timeout_secs: None,
             })
             .unwrap_err();
         assert_eq!(unauth_err, SignerError::InvalidAdminToken);
@@ -3357,12 +3597,14 @@ mod tests {
                 decoy_rounds_enabled: Some(true),
                 new_password: Some("ha".to_string()),
                 palette_colors: None,
+                round_timeout_secs: Some(25),
             })
             .unwrap();
         assert_eq!(updated.ssh_min_rounds, 4);
         assert_eq!(updated.admin_min_rounds, 8);
         assert_eq!(updated.ssh_effective_rounds, 4);
         assert_eq!(updated.admin_effective_rounds, 8);
+        assert_eq!(updated.round_timeout_secs, 25);
     }
 
     #[test]
@@ -3520,40 +3762,76 @@ mod tests {
         assert_eq!(begin.device_code.len(), 6);
         assert!(begin.device_code.chars().all(|c| c.is_ascii_digit()));
 
-        // Invalid format rejected
+        // Invalid format rejected immediately
         assert_eq!(
             signer.claim_device_code("abc").unwrap_err(),
             SignerError::InvalidDeviceCode
         );
 
-        // Wrong 6-digit PIN rejected
+        // Wrong 6-digit PIN enters a constant-shape shadow challenge (HMB-2026-010 anti-oracle):
+        // returns rounds indistinguishable from real sessions and fails uniformly only at the final round!
         let wrong_code = if begin.device_code == "000000" {
             "999999"
         } else {
             "000000"
         };
+        let shadow_chal = signer.claim_device_code(wrong_code).unwrap();
+        assert_ne!(shadow_chal.session_id, begin.session_id);
+        assert_eq!(shadow_chal.round, 1);
+        assert_eq!(shadow_chal.total_rounds, 3);
+        for r in 1..shadow_chal.total_rounds {
+            let adv = signer
+                .submit_response(&SubmitResponsePayload::new(
+                    shadow_chal.session_id.clone(),
+                    r,
+                    "U",
+                ))
+                .unwrap();
+            assert_eq!(adv.status, SessionState::Challenging);
+        }
+        let shadow_final = signer
+            .submit_response(&SubmitResponsePayload::new(
+                shadow_chal.session_id.clone(),
+                shadow_chal.total_rounds,
+                "U",
+            ))
+            .unwrap();
+        assert_eq!(shadow_final.status, SessionState::Failed);
+        assert_eq!(shadow_final.code.as_deref(), Some(AUTH_FAILED_CODE));
         assert_eq!(
-            signer.claim_device_code(wrong_code).unwrap_err(),
-            SignerError::InvalidDeviceCode
+            signer.sign(payload).unwrap_err(),
+            SignerError::AuthorizationRequired
         );
 
-        // Hyphenated formatting (XXX-XXX) works once and burns the code in Dabao OWC
+        // Hyphenated formatting (XXX-XXX) matches real session once and burns the code in Dabao OWC
         let formatted = format!("{}-{}", &begin.device_code[..3], &begin.device_code[3..]);
         let chal = signer.claim_device_code(&formatted).unwrap();
         assert_eq!(chal.session_id, begin.session_id);
 
-        // Second claim with exact same code MUST fail closed
-        assert_eq!(
-            signer.claim_device_code(&begin.device_code).unwrap_err(),
-            SignerError::DeviceCodeConsumed
-        );
+        // Second claim with exact same consumed code MUST ALSO enter shadow challenge and never authorize
+        let replay_chal = signer.claim_device_code(&begin.device_code).unwrap();
+        assert_ne!(replay_chal.session_id, begin.session_id);
+        for r in 1..=replay_chal.total_rounds {
+            let res = signer
+                .submit_response(&SubmitResponsePayload::new(
+                    replay_chal.session_id.clone(),
+                    r,
+                    "U",
+                ))
+                .unwrap();
+            if r < replay_chal.total_rounds {
+                assert_eq!(res.status, SessionState::Challenging);
+            } else {
+                assert_eq!(res.status, SessionState::Failed);
+            }
+        }
 
-        // Dispatch via HMBL wire opcode 23 also rejects consumed code
+        // Dispatch via HMBL wire opcode 23 with malformed code still rejects immediately
         let req = Request::new(
             Opcode::ClaimDeviceCode,
             77,
             serde_json::to_vec(&ClaimDeviceCodePayload {
-                code: begin.device_code.clone(),
+                code: "bad".to_string(),
             })
             .unwrap(),
         )
@@ -3565,6 +3843,7 @@ mod tests {
     #[test]
     fn test_cancelled_session_burns_unclaimed_device_code() {
         let signer = SignerService::dabao_static();
+        signer.set_throttle_min_interval(Duration::ZERO);
         let begin = signer
             .begin_signing_request(&BeginSigningRequestPayload::new(
                 "00112233445566778899aabbccddeeff00112233445566778899aabbccddeeff",
@@ -3575,10 +3854,27 @@ mod tests {
 
         signer.cancel_request(&begin.session_id).unwrap();
 
-        // Attempting to claim a cancelled session's PIN must fail closed
+        // Attempting to claim a cancelled session's PIN enters a constant-shape shadow challenge
+        // that never recovers the cancelled session and fails uniformly on the final round.
+        let shadow = signer.claim_device_code(&begin.device_code).unwrap();
+        assert_ne!(shadow.session_id, begin.session_id);
+        for r in 1..=shadow.total_rounds {
+            let res = signer
+                .submit_response(&SubmitResponsePayload::new(
+                    shadow.session_id.clone(),
+                    r,
+                    "U",
+                ))
+                .unwrap();
+            if r < shadow.total_rounds {
+                assert_eq!(res.status, SessionState::Challenging);
+            } else {
+                assert_eq!(res.status, SessionState::Failed);
+            }
+        }
         assert_eq!(
-            signer.claim_device_code(&begin.device_code).unwrap_err(),
-            SignerError::DeviceCodeConsumed
+            signer.sign(b"cancelled").unwrap_err(),
+            SignerError::SessionCancelled
         );
     }
 
@@ -3600,12 +3896,14 @@ mod tests {
                 decoy_rounds_enabled: Some(true),
                 key_comment: Some("alice@acme.corp".to_string()),
                 palette_colors: Some(custom_palette),
+                round_timeout_secs: Some(30),
             })
             .expect("initial one-time onboarding succeeds");
 
         assert!(onboarded.onboarded);
         assert!(onboarded.policy.onboarded);
         assert_eq!(onboarded.policy.ssh_min_rounds, 3);
+        assert_eq!(onboarded.policy.round_timeout_secs, 30);
         assert_eq!(
             onboarded
                 .policy
@@ -3620,7 +3918,7 @@ mod tests {
             .ends_with("alice@acme.corp"));
         assert_eq!(signer.list_keys().unwrap().keys.len(), 1);
 
-        // Challenges emitted after onboarding carry the user's accessible palette colors
+        // Challenges emitted after onboarding carry custom palette colors and scaled round_timeout_secs
         let begin = signer
             .begin_signing_request(&BeginSigningRequestPayload::new(
                 "00112233445566778899aabbccddeeff00112233445566778899aabbccddeeff",
@@ -3630,6 +3928,7 @@ mod tests {
             .unwrap();
         let chal = signer.get_challenge(&begin.session_id).unwrap();
         assert_eq!(chal.colors.get("red").map(String::as_str), Some("#D55E00"));
+        assert!(chal.timeout_remaining_secs <= 90 && chal.timeout_remaining_secs >= 85);
 
         // Second onboarding attempt MUST fail closed
         let dup_err = signer
@@ -3639,6 +3938,7 @@ mod tests {
                 decoy_rounds_enabled: None,
                 key_comment: None,
                 palette_colors: None,
+                round_timeout_secs: None,
             })
             .unwrap_err();
         assert_eq!(dup_err, SignerError::NotPermitted);
@@ -3646,5 +3946,24 @@ mod tests {
         // ResetEnclave unseals onboarding for factory reprovisioning
         signer.reset_enclave().unwrap();
         assert!(!signer.get_auth_policy().onboarded);
+        assert_eq!(signer.get_auth_policy().round_timeout_secs, 60);
+    }
+
+    #[test]
+    fn test_round_bounds_1_to_30_cap() {
+        let signer = SignerService::dabao_static();
+        let res = signer
+            .complete_onboarding(&CompleteOnboardingPayload {
+                password: "ha".to_string(),
+                ssh_min_rounds: Some(99),
+                decoy_rounds_enabled: Some(true),
+                key_comment: None,
+                palette_colors: None,
+                round_timeout_secs: Some(5), // below 10s clamps to 10s
+            })
+            .unwrap();
+        assert_eq!(res.policy.ssh_min_rounds, 30);
+        assert_eq!(res.policy.ssh_effective_rounds, 30);
+        assert_eq!(res.policy.round_timeout_secs, 10);
     }
 }
