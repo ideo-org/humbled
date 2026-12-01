@@ -174,6 +174,60 @@ fn run_ssh_with_inline_prompt(args: &[String]) -> i32 {
     }
 }
 
+fn submit_paste_string(raw: &str) -> i32 {
+    use std::io::{Read, Write};
+    use std::net::TcpStream;
+
+    let paste = raw.trim();
+    if paste.is_empty() {
+        eprintln!("[humbled] Error: empty paste string. Usage: humbled paste <HMBL1:...>");
+        return 1;
+    }
+
+    let addr = env::var("HUMBLED_LOCAL_SERVER").unwrap_or_else(|_| "127.0.0.1:9999".to_string());
+    let addr = addr
+        .trim()
+        .trim_start_matches("http://")
+        .trim_start_matches("https://")
+        .trim_end_matches('/')
+        .to_string();
+
+    let body = serde_json::json!({ "paste": paste }).to_string();
+    let req = format!(
+        "POST /api/v1.1/paste HTTP/1.1\r\nHost: {addr}\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",
+        body.len()
+    );
+
+    let mut stream = match TcpStream::connect(&addr) {
+        Ok(s) => s,
+        Err(e) => {
+            eprintln!("[humbled] Failed to connect to local agent server at {addr}: {e}");
+            return 1;
+        }
+    };
+
+    if let Err(e) = stream.write_all(req.as_bytes()) {
+        eprintln!("[humbled] Failed to send paste payload: {e}");
+        return 1;
+    }
+
+    let mut resp = String::new();
+    let _ = stream.read_to_string(&mut resp);
+    let (head, resp_body) = resp.split_once("\r\n\r\n").unwrap_or((&resp, ""));
+    let ok_status = head.lines().next().unwrap_or("").contains(" 200 ");
+
+    if ok_status {
+        println!("[humbled] Paste signature accepted and verified by agent.");
+        0
+    } else {
+        eprintln!(
+            "[humbled] Agent rejected paste string: {}",
+            resp_body.trim()
+        );
+        1
+    }
+}
+
 fn main() {
     let args: Vec<String> = env::args().skip(1).collect();
     let invoked_name = env::args().next().unwrap_or_default().to_ascii_lowercase();
@@ -213,12 +267,22 @@ fn main() {
                 }
             }
         }
+        Some("paste") => {
+            let mut paste_input = args.get(1).cloned().unwrap_or_default();
+            if paste_input.trim().is_empty() {
+                use std::io::Read;
+                let _ = std::io::stdin().read_to_string(&mut paste_input);
+            }
+            let code = submit_paste_string(&paste_input);
+            std::process::exit(code);
+        }
         Some("--help") | Some("-h") | None => {
             println!("Humbled SSH Terminal Helper");
             println!();
             println!("Usage:");
             println!("  humbled ssh <ssh-args...>   Run OpenSSH and print the one-time 6-digit device code inline");
             println!("  humbled code                Show the active pending 6-digit device code & /oauth/device URL");
+            println!("  humbled paste <HMBL1:...>   Submit a fallback paste signature to the local Humbled agent");
             println!("  humbled askpass             SSH_ASKPASS hook to display pending device instructions");
         }
         Some(_) => {

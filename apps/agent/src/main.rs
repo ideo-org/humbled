@@ -140,6 +140,15 @@ fn main() -> io::Result<()> {
         .unwrap_or(humbled_agent::http_bridge::TransportMode::Both);
     let mut transport_locked = false;
     let mut unprotected_bypass = false;
+    let mut ble_browser_mode = env::var("HUMBLED_BLE_MODE")
+        .map(|v| v == "1" || v.eq_ignore_ascii_case("true"))
+        .unwrap_or(false);
+    let mut app_origin = env::var("HUMBLED_APP_ORIGIN")
+        .unwrap_or_else(|_| humbled_agent::v11_ble::DEFAULT_APP_ORIGIN.to_string());
+    let mut request_timeout_secs = env::var("HUMBLED_REQUEST_TIMEOUT_SECS")
+        .ok()
+        .and_then(|v| v.parse::<u64>().ok())
+        .unwrap_or(humbled_agent::v11_ble::DEFAULT_REQUEST_TIMEOUT_SECS);
 
     let mut i = 1;
     while i < args.len() {
@@ -204,6 +213,23 @@ fn main() -> io::Result<()> {
             }
             "--unprotected-v01-bypass" => {
                 unprotected_bypass = true;
+            }
+            "--ble" => {
+                ble_browser_mode = true;
+            }
+            "--app-origin" => {
+                if i + 1 < args.len() {
+                    app_origin = args[i + 1].clone();
+                    i += 1;
+                }
+            }
+            "--request-timeout" => {
+                if i + 1 < args.len() {
+                    if let Ok(secs) = args[i + 1].parse::<u64>() {
+                        request_timeout_secs = secs.max(1);
+                    }
+                    i += 1;
+                }
             }
             "--pipe" | "-p" => {
                 if i + 1 < args.len() {
@@ -281,6 +307,8 @@ fn main() -> io::Result<()> {
     }
 
     print_banner(is_mock, &signer_target);
+
+    let pending_registry = humbled_agent::v11_ble::PendingSignRegistry::new();
 
     let backend: Arc<dyn AgentBackend> = if is_mock {
         if use_dabao {
@@ -368,10 +396,14 @@ fn main() -> io::Result<()> {
                 "[WARN] Agent running with UNPROTECTED V0.1 BYPASS: Visual challenges disabled!"
             );
         }
-        Arc::new(HostedBackend::with_options(
+        Arc::new(HostedBackend::with_v11_options(
             &signer_target,
             &web_ui_url,
             !unprotected_bypass,
+            pending_registry.clone(),
+            &app_origin,
+            request_timeout_secs,
+            ble_browser_mode,
         ))
     };
 
@@ -477,6 +509,8 @@ fn main() -> io::Result<()> {
             totp_config: totp_cfg,
             transport_mode,
             transport_locked,
+            app_origin: app_origin.clone(),
+            pending_registry: pending_registry.clone(),
         };
         if let Err(e) = humbled_agent::http_bridge::start_http_bridge(bridge_cfg) {
             eprintln!("[ERROR] Failed to start built-in web2 HTTP bridge on {http_addr}: {e}");

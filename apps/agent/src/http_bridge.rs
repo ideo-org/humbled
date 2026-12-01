@@ -13,6 +13,10 @@ use std::sync::{Arc, Mutex};
 use std::thread;
 use std::time::{SystemTime, UNIX_EPOCH};
 
+use crate::v11_ble::{
+    normalize_origin, PendingSignRegistry, SubmitError, DEFAULT_APP_ORIGIN, MAX_V11_BODY_BYTES,
+};
+use data_encoding::BASE64;
 use humbled_protocol::config::DevelopmentConfig;
 use humbled_protocol::totp::{generate_totp, DEFAULT_TOTP_DIGITS, DEFAULT_TOTP_STEP_SECS};
 use humbled_protocol::{
@@ -68,6 +72,34 @@ pub struct HttpBridgeConfig {
     pub totp_config: Option<DevelopmentConfig>,
     pub transport_mode: TransportMode,
     pub transport_locked: bool,
+    pub app_origin: String,
+    pub pending_registry: PendingSignRegistry,
+}
+
+#[derive(Default)]
+struct V11RateLimiter {
+    window_start: Option<std::time::Instant>,
+    count: u32,
+}
+
+impl V11RateLimiter {
+    fn allow(&mut self) -> bool {
+        let now = std::time::Instant::now();
+        match self.window_start {
+            Some(start) if now.duration_since(start) < std::time::Duration::from_secs(10) => {
+                if self.count >= 30 {
+                    return false;
+                }
+                self.count += 1;
+                true
+            }
+            _ => {
+                self.window_start = Some(now);
+                self.count = 1;
+                true
+            }
+        }
+    }
 }
 
 struct ParsedRequest {
@@ -90,6 +122,7 @@ pub fn start_http_bridge(config: HttpBridgeConfig) -> io::Result<()> {
     let shared = Arc::new(config);
     let totp_lock = Arc::new(Mutex::new(()));
     let transport_state = Arc::new(Mutex::new(initial_mode));
+    let v11_rate_limiter = Arc::new(Mutex::new(V11RateLimiter::default()));
 
     thread::spawn(move || {
         for stream in listener.incoming() {
@@ -98,8 +131,9 @@ pub fn start_http_bridge(config: HttpBridgeConfig) -> io::Result<()> {
                     let cfg = Arc::clone(&shared);
                     let lock = Arc::clone(&totp_lock);
                     let t_state = Arc::clone(&transport_state);
+                    let limiter = Arc::clone(&v11_rate_limiter);
                     thread::spawn(move || {
-                        let _ = handle_http_connection(stream, &cfg, &lock, &t_state);
+                        let _ = handle_http_connection(stream, &cfg, &lock, &t_state, &limiter);
                     });
                 }
                 Err(e) => eprintln!("[WARN] HTTP accept error: {e}"),
@@ -115,6 +149,7 @@ fn handle_http_connection(
     cfg: &HttpBridgeConfig,
     totp_lock: &Mutex<()>,
     transport_state: &Mutex<TransportMode>,
+    v11_limiter: &Mutex<V11RateLimiter>,
 ) -> io::Result<()> {
     let req = match read_http_request(&mut stream) {
         Ok(Some(r)) => r,
@@ -127,6 +162,10 @@ fn handle_http_connection(
             );
         }
     };
+
+    if req.path.starts_with("/api/v1.1/") {
+        return handle_v11_request(&mut stream, &req, cfg, v11_limiter);
+    }
 
     if req.method.eq_ignore_ascii_case("OPTIONS") {
         return write_cors_preflight(&mut stream);
@@ -1078,6 +1117,276 @@ fn write_json(stream: &mut TcpStream, status: u16, value: &Value) -> io::Result<
 
 fn write_cors_preflight(stream: &mut TcpStream) -> io::Result<()> {
     let header = "HTTP/1.1 204 No Content\r\nAccess-Control-Allow-Origin: *\r\nAccess-Control-Allow-Methods: GET, POST, DELETE, OPTIONS\r\nAccess-Control-Allow-Headers: Content-Type, Authorization\r\nAccess-Control-Allow-Private-Network: true\r\nContent-Length: 0\r\nConnection: close\r\n\r\n";
+    stream.write_all(header.as_bytes())?;
+    stream.flush()
+}
+
+fn allowed_v11_origin(cfg: &HttpBridgeConfig) -> String {
+    if cfg.app_origin.trim().is_empty() {
+        DEFAULT_APP_ORIGIN.to_string()
+    } else {
+        normalize_origin(&cfg.app_origin)
+    }
+}
+
+fn check_v11_origin(req: &ParsedRequest, allowed_origin: &str) -> Result<(), String> {
+    let req_origin = req
+        .headers
+        .get("origin")
+        .map(|s| normalize_origin(s))
+        .unwrap_or_default();
+    if req_origin.is_empty() || req_origin != allowed_origin {
+        return Err(format!("Origin not permitted (expected {allowed_origin})"));
+    }
+    Ok(())
+}
+
+fn handle_v11_request(
+    stream: &mut TcpStream,
+    req: &ParsedRequest,
+    cfg: &HttpBridgeConfig,
+    v11_limiter: &Mutex<V11RateLimiter>,
+) -> io::Result<()> {
+    let allowed_origin = allowed_v11_origin(cfg);
+
+    if req.method.eq_ignore_ascii_case("OPTIONS") {
+        if check_v11_origin(req, &allowed_origin).is_err() {
+            return write_json_with_origin(
+                stream,
+                403,
+                &json!({ "ok": false, "error": "Forbidden origin" }),
+                &allowed_origin,
+            );
+        }
+        return write_cors_preflight_with_origin(stream, &allowed_origin);
+    }
+
+    {
+        let mut limiter = v11_limiter.lock().unwrap_or_else(|e| e.into_inner());
+        if !limiter.allow() {
+            return write_json_with_origin(
+                stream,
+                429,
+                &json!({ "ok": false, "error": "Rate limit exceeded" }),
+                &allowed_origin,
+            );
+        }
+    }
+
+    if req.body.len() > MAX_V11_BODY_BYTES {
+        return write_json_with_origin(
+            stream,
+            413,
+            &json!({ "ok": false, "error": "Payload too large" }),
+            &allowed_origin,
+        );
+    }
+
+    match (req.method.as_str(), req.path.as_str()) {
+        ("POST", "/api/v1.1/sign-result") => {
+            if let Err(err) = check_v11_origin(req, &allowed_origin) {
+                return write_json_with_origin(
+                    stream,
+                    403,
+                    &json!({ "ok": false, "error": err }),
+                    &allowed_origin,
+                );
+            }
+
+            let body: Value = match serde_json::from_slice(&req.body) {
+                Ok(v) => v,
+                Err(_) => {
+                    return write_json_with_origin(
+                        stream,
+                        400,
+                        &json!({ "ok": false, "error": "Invalid JSON body" }),
+                        &allowed_origin,
+                    );
+                }
+            };
+
+            let req_id = body
+                .get("req_id")
+                .and_then(|v| v.as_str())
+                .unwrap_or("")
+                .trim();
+            let mut token = body
+                .get("token")
+                .and_then(|v| v.as_str())
+                .unwrap_or("")
+                .trim()
+                .to_string();
+            if token.is_empty() {
+                if let Some(auth) = req.headers.get("authorization") {
+                    if let Some(bearer) = auth.strip_prefix("Bearer ") {
+                        token = bearer.trim().to_string();
+                    }
+                }
+            }
+            let sig_b64 = body
+                .get("signature_b64")
+                .and_then(|v| v.as_str())
+                .unwrap_or("")
+                .trim();
+
+            if req_id.is_empty() || token.is_empty() || sig_b64.is_empty() {
+                return write_json_with_origin(
+                    stream,
+                    400,
+                    &json!({ "ok": false, "error": "Missing req_id, token, or signature_b64" }),
+                    &allowed_origin,
+                );
+            }
+
+            let sig_blob = match BASE64.decode(sig_b64.as_bytes()) {
+                Ok(b) => b,
+                Err(_) => {
+                    return write_json_with_origin(
+                        stream,
+                        400,
+                        &json!({ "ok": false, "error": "Invalid base64 signature" }),
+                        &allowed_origin,
+                    );
+                }
+            };
+
+            match cfg
+                .pending_registry
+                .submit_with_token(req_id, &token, sig_blob)
+            {
+                Ok(()) => write_json_with_origin(
+                    stream,
+                    200,
+                    &json!({ "ok": true, "req_id": req_id }),
+                    &allowed_origin,
+                ),
+                Err(e) => {
+                    let status = match e {
+                        SubmitError::TokenInvalidOrReused | SubmitError::Expired => 401,
+                        SubmitError::NoPendingRequest | SubmitError::RequestMismatch => 409,
+                        _ => 400,
+                    };
+                    write_json_with_origin(
+                        stream,
+                        status,
+                        &json!({ "ok": false, "error": e.to_string() }),
+                        &allowed_origin,
+                    )
+                }
+            }
+        }
+        ("POST", "/api/v1.1/paste") => {
+            if req.headers.contains_key("origin") {
+                return write_json_with_origin(
+                    stream,
+                    403,
+                    &json!({ "ok": false, "error": "Paste endpoint is loopback CLI only" }),
+                    &allowed_origin,
+                );
+            }
+            let body: Value = match serde_json::from_slice(&req.body) {
+                Ok(v) => v,
+                Err(_) => {
+                    return write_json_with_origin(
+                        stream,
+                        400,
+                        &json!({ "ok": false, "error": "Invalid JSON body" }),
+                        &allowed_origin,
+                    );
+                }
+            };
+            let paste_str = body.get("paste").and_then(|v| v.as_str()).unwrap_or("");
+            match cfg.pending_registry.submit_paste(paste_str) {
+                Ok(req_id) => write_json_with_origin(
+                    stream,
+                    200,
+                    &json!({ "ok": true, "req_id": req_id }),
+                    &allowed_origin,
+                ),
+                Err(e) => write_json_with_origin(
+                    stream,
+                    400,
+                    &json!({ "ok": false, "error": e.to_string() }),
+                    &allowed_origin,
+                ),
+            }
+        }
+        ("GET", "/api/v1.1/pending") => {
+            if req.headers.contains_key("origin") {
+                if let Err(err) = check_v11_origin(req, &allowed_origin) {
+                    return write_json_with_origin(
+                        stream,
+                        403,
+                        &json!({ "ok": false, "error": err }),
+                        &allowed_origin,
+                    );
+                }
+            }
+            let req_id = req.query.get("req").map(|s| s.as_str()).unwrap_or("");
+            match cfg.pending_registry.peek_public_status(req_id) {
+                Some((id, fp, rem)) => write_json_with_origin(
+                    stream,
+                    200,
+                    &json!({
+                        "ok": true,
+                        "req_id": id,
+                        "key_fingerprint": fp,
+                        "remaining_secs": rem,
+                    }),
+                    &allowed_origin,
+                ),
+                None => write_json_with_origin(
+                    stream,
+                    404,
+                    &json!({ "ok": false, "error": "No active pending request" }),
+                    &allowed_origin,
+                ),
+            }
+        }
+        _ => write_json_with_origin(
+            stream,
+            404,
+            &json!({ "ok": false, "error": "v1.1 endpoint not found" }),
+            &allowed_origin,
+        ),
+    }
+}
+
+fn write_json_with_origin(
+    stream: &mut TcpStream,
+    status: u16,
+    value: &Value,
+    allowed_origin: &str,
+) -> io::Result<()> {
+    let body = serde_json::to_vec(value).unwrap_or_else(|_| b"{}".to_vec());
+    let reason = match status {
+        200 => "OK",
+        400 => "Bad Request",
+        401 => "Unauthorized",
+        403 => "Forbidden",
+        404 => "Not Found",
+        409 => "Conflict",
+        413 => "Payload Too Large",
+        429 => "Too Many Requests",
+        500 => "Internal Server Error",
+        _ => "Error",
+    };
+    let header = format!(
+        "HTTP/1.1 {status} {reason}\r\nContent-Type: application/json; charset=utf-8\r\nContent-Length: {}\r\nCache-Control: no-cache, no-store, must-revalidate\r\nX-Humbled-Client: web2\r\nAccess-Control-Allow-Origin: {allowed_origin}\r\nVary: Origin\r\nAccess-Control-Allow-Methods: GET, POST, OPTIONS\r\nAccess-Control-Allow-Headers: Content-Type, Authorization\r\nAccess-Control-Allow-Private-Network: true\r\nConnection: close\r\n\r\n",
+        body.len()
+    );
+    stream.write_all(header.as_bytes())?;
+    stream.write_all(&body)?;
+    stream.flush()
+}
+
+fn write_cors_preflight_with_origin(
+    stream: &mut TcpStream,
+    allowed_origin: &str,
+) -> io::Result<()> {
+    let header = format!(
+        "HTTP/1.1 204 No Content\r\nAccess-Control-Allow-Origin: {allowed_origin}\r\nVary: Origin\r\nAccess-Control-Allow-Methods: GET, POST, OPTIONS\r\nAccess-Control-Allow-Headers: Content-Type, Authorization\r\nAccess-Control-Allow-Private-Network: true\r\nContent-Length: 0\r\nConnection: close\r\n\r\n"
+    );
     stream.write_all(header.as_bytes())?;
     stream.flush()
 }
