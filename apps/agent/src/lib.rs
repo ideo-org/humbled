@@ -102,6 +102,7 @@ use rand::rngs::OsRng;
 pub mod authentication;
 pub use authentication::*;
 pub mod http_bridge;
+pub mod v11_ble;
 
 // OpenSSH Agent Protocol Message Numbers
 pub const SSH_AGENT_FAILURE: u8 = 5;
@@ -220,6 +221,10 @@ pub struct HostedBackend {
     web_ui_url: String,
     require_challenge: bool,
     signing_lock: Arc<std::sync::Mutex<()>>,
+    pending_registry: v11_ble::PendingSignRegistry,
+    app_origin: String,
+    request_timeout_secs: u64,
+    ble_browser_mode: bool,
 }
 
 impl HostedBackend {
@@ -229,6 +234,10 @@ impl HostedBackend {
             web_ui_url: "http://127.0.0.1:9999".to_string(),
             require_challenge: true,
             signing_lock: Arc::new(std::sync::Mutex::new(())),
+            pending_registry: v11_ble::PendingSignRegistry::new(),
+            app_origin: v11_ble::DEFAULT_APP_ORIGIN.to_string(),
+            request_timeout_secs: v11_ble::DEFAULT_REQUEST_TIMEOUT_SECS,
+            ble_browser_mode: false,
         }
     }
 
@@ -238,6 +247,31 @@ impl HostedBackend {
             web_ui_url: web_ui_url.to_string(),
             require_challenge,
             signing_lock: Arc::new(std::sync::Mutex::new(())),
+            pending_registry: v11_ble::PendingSignRegistry::new(),
+            app_origin: v11_ble::DEFAULT_APP_ORIGIN.to_string(),
+            request_timeout_secs: v11_ble::DEFAULT_REQUEST_TIMEOUT_SECS,
+            ble_browser_mode: false,
+        }
+    }
+
+    pub fn with_v11_options(
+        signer_addr: &str,
+        web_ui_url: &str,
+        require_challenge: bool,
+        pending_registry: v11_ble::PendingSignRegistry,
+        app_origin: &str,
+        request_timeout_secs: u64,
+        ble_browser_mode: bool,
+    ) -> Self {
+        Self {
+            signer_addr: signer_addr.to_string(),
+            web_ui_url: web_ui_url.to_string(),
+            require_challenge,
+            signing_lock: Arc::new(std::sync::Mutex::new(())),
+            pending_registry,
+            app_origin: v11_ble::normalize_origin(app_origin),
+            request_timeout_secs: request_timeout_secs.max(1),
+            ble_browser_mode,
         }
     }
 
@@ -332,7 +366,7 @@ impl AgentBackend for HostedBackend {
         let mut begin_resp = client.begin_signing_request_with_key_and_correlation(
             &payload_digest,
             data.len(),
-            60, // 60s base timeout (microkernel scales by number of rounds)
+            self.request_timeout_secs, // configurable timeout (default 60s)
             Some(&key_fingerprint),
             Some(&correlation_id),
         );
@@ -349,7 +383,7 @@ impl AgentBackend for HostedBackend {
                 begin_resp = client.begin_signing_request_with_key_and_correlation(
                     &payload_digest,
                     data.len(),
-                    60,
+                    self.request_timeout_secs,
                     Some(&key_fingerprint),
                     Some(&correlation_id),
                 );
@@ -361,10 +395,23 @@ impl AgentBackend for HostedBackend {
 
         let session_id = begin_resp.session_id;
         let device_code = begin_resp.device_code;
-        let session_timeout_secs = begin_resp.timeout_secs.max(60);
+        let session_timeout_secs = begin_resp.timeout_secs.max(self.request_timeout_secs);
+        let frag_token = self
+            .pending_registry
+            .begin(
+                correlation_id.clone(),
+                key_fingerprint.clone(),
+                wire_public_key.to_vec(),
+                data.to_vec(),
+                std::time::Duration::from_secs(session_timeout_secs),
+            )
+            .map_err(|e| AgentError::SigningFailed(e.to_string()))?;
+
         let base_web_url = self.web_ui_url.trim_end_matches('/');
         let device_url = format!("{}/oauth/device", base_web_url);
-        let auth_url = if device_code.is_empty() {
+        let auth_url = if self.ble_browser_mode {
+            v11_ble::build_sign_fragment_url(&self.app_origin, &correlation_id, &frag_token)
+        } else if device_code.is_empty() {
             format!("{}/?session={}", base_web_url, session_id)
         } else {
             format!("{}?code={}", device_url, device_code)
@@ -467,6 +514,17 @@ impl AgentBackend for HostedBackend {
 
         let signing_result = (|| -> Result<Vec<u8>, AgentError> {
             loop {
+                if let Some(verified_sig) = self
+                    .pending_registry
+                    .take_verified_signature(&correlation_id)
+                {
+                    println!(
+                        "[HUMBLED AUTH] Verified signature received via local server / paste fallback."
+                    );
+                    let _ = client.cancel_request(&session_id);
+                    return Ok(verified_sig);
+                }
+
                 if start_time.elapsed() > timeout {
                     println!(
                         "[HUMBLED AUTH] Visual challenge authorization timed out ({}s limit). Session cancelled.",
@@ -478,7 +536,7 @@ impl AgentBackend for HostedBackend {
                     )));
                 }
 
-                std::thread::sleep(std::time::Duration::from_millis(500));
+                std::thread::sleep(std::time::Duration::from_millis(250));
 
                 let status = client.get_session_status(&session_id).map_err(|e| {
                     AgentError::SigningFailed(format!("Session status check failed: {e}"))
@@ -523,9 +581,18 @@ impl AgentBackend for HostedBackend {
                 .sign_with_key(data, Some(&key_fingerprint))
                 .map_err(|e| AgentError::SigningFailed(format!("Signing failed: {e}")))?;
 
+            v11_ble::verify_ssh_ed25519_signature(
+                wire_public_key,
+                data,
+                &sign_resp.ssh_signature_blob,
+            )
+            .map_err(|e| AgentError::SigningFailed(format!("Agent verification failed: {e}")))?;
+
             println!("[HUMBLED AUTH] Signature generated and returned to OpenSSH client.");
             Ok(sign_resp.ssh_signature_blob)
         })();
+
+        self.pending_registry.clear(&correlation_id);
 
         // AG-08: Abandoned/disconnected connection handling — cancel backend session if failed
         if signing_result.is_err() {
