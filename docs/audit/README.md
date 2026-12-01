@@ -18,6 +18,8 @@ Hardware-backed authentication systems only deserve trust when their protocol as
 | **[002](002-1p-star-remediation-verification.md)** | 2026-11-29 | Baseline `95f2142` -> `52f45a2` | Full remediation to **1P\*** protocol ([`docs/1p-star-protocol.md`](../1p-star-protocol.md)) & regression verification | **5 / 5 findings remediated & verified** |
 | **[003](003-post-onboarding-security-audit.md)** | 2026-11-29 | `52f45a2` | Post-onboarding deep audit (admin reset, CORS TODO, `1–30` rounds / `10–60s` window, anti-oracle wrong-PIN shadow sessions) | **4 remediated, 1 tracked CORS TODO** |
 | **[004](004-baochip-dev-chip-security-audit.md)** | 2026-11-29 | `a4331eb` | Baochip-1x / Dabao dev chip (`Slot 3`) threat model, KDF vs static key boundary & full-stack simulator E2E proof | **Documented & 128/128 + OpenSSH E2E verified** |
+| **[005](005-v1.1.0-ble-wireless-audit.md)** | 2026-12-01 | `47014a9` | v1.1.0 browser-mediated BLE wireless, local origin-restricted server, paste fallback & ESP32 `XX5R69` 30-pin bridge/emulator | **7 findings identified** (1 Critical gap, 3 High, 2 Medium, 1 Open-Pairing exception) |
+| **[006](006-v1.1.0-ble-remediation-verification.md)** | 2026-12-01 | `47014a9` -> working tree | Remediation of `HMB-2026-016` through `021` (virtual BLE GATT, NimBLE UART2 firmware, `#port=` / `tok=` / pure `--ble` fixes); `HMB-2026-015` open pairing retained | **6 / 7 remediated & E2E verified** (1 policy exception kept open) |
 
 ---
 
@@ -28,3 +30,4 @@ Hardware-backed authentication systems only deserve trust when their protocol as
 - `95f2142220732b76c5f0dc9bfc5888c4656b86dd` (`95f2142`) — Single-use 6-digit device PIN & direct USB serial surface (**audited baseline for Report 001**).
 - `52f45a2` — `1P*` protocol, one-time accessible onboarding, and single-key UX (**audited baseline for Report 003**).
 - `a4331eb` — Anti-oracle shadow sessions, `1–30` rounds, light header theme & crack flow (**audited baseline for Report 004**).
+- `47014a9` — Browser-mediated v1.1.0 BLE signing, origin-restricted local server, and `HMBL1:` paste fallback (**audited baseline for Report 005**).

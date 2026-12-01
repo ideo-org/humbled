@@ -396,15 +396,24 @@ fn main() -> io::Result<()> {
                 "[WARN] Agent running with UNPROTECTED V0.1 BYPASS: Visual challenges disabled!"
             );
         }
-        Arc::new(HostedBackend::with_v11_options(
-            &signer_target,
-            &web_ui_url,
-            !unprotected_bypass,
-            pending_registry.clone(),
-            &app_origin,
-            request_timeout_secs,
-            ble_browser_mode,
-        ))
+        let extracted_port = http_listen
+            .as_deref()
+            .and_then(|addr| addr.rsplit(':').next())
+            .and_then(|p| p.parse::<u16>().ok())
+            .filter(|&p| p >= 1024)
+            .unwrap_or(9999);
+        Arc::new(
+            HostedBackend::with_v11_options(
+                &signer_target,
+                &web_ui_url,
+                !unprotected_bypass,
+                pending_registry.clone(),
+                &app_origin,
+                request_timeout_secs,
+                ble_browser_mode,
+            )
+            .with_local_http_port(extracted_port),
+        )
     };
 
     // Auto-export public key for setup and OpenSSH authorized_keys

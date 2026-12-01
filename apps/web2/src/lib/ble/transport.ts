@@ -1,19 +1,69 @@
-// Humbled v1.1.0: Web Bluetooth (BLE GATT) Transport & Paste Fallback Codec
-// Matches docs/v1.1.0-ble-spec.md and apps/agent/src/v11_ble.rs
+// Humbled v1.1.0: Hardened Web Bluetooth (BLE GATT) Transport & Paste Fallback Codec
+// Matches docs/v1.1.0-ble-spec.md, apps/agent/src/v11_ble.rs, and sim/esp32/runner.py
 
 export const BLE_SERVICE_UUID = '7a540001-686d-626c-6564-313130000001';
 export const BLE_RX_CHAR_UUID = '7a540001-686d-626c-6564-313130000002';
 export const BLE_TX_CHAR_UUID = '7a540001-686d-626c-6564-313130000003';
 export const BLE_STATUS_CHAR_UUID = '7a540001-686d-626c-6564-313130000004';
 
+export const HMBL_MAGIC = [0x48, 0x4d, 0x42, 0x4c] as const; // "HMBL"
+export const HMBL_VERSION = 1;
+export const HMBL_HEADER_LEN = 14;
+export const HMBL_OP_SIGN = 5;
+
 export const BLE_MAX_CHUNK_BYTES = 512;
 export const BLE_MAX_FRAME_BYTES = 4096;
+export const DEFAULT_LOCAL_PORT = '9999';
 export const DEFAULT_LOCAL_AGENT_URL = 'http://127.0.0.1:9999';
+export const DEFAULT_ESP32_SIM_URL = 'http://127.0.0.1:8080';
 
 export interface FragmentParams {
 	reqId: string;
 	token: string;
 	localPort: string;
+	simUrl: string;
+}
+
+export interface BleSignRequestInput {
+	reqId: string;
+	keyFingerprint: string;
+	payloadDigest: string;
+	dataToSignB64: string;
+}
+
+/**
+ * Validates `#port=` strictly as an unprivileged TCP port (`1024..=65535`) to prevent
+ * URL/path/userinfo injection into loopback fetches (HMB-2026-016).
+ */
+export function validateLocalPort(rawPort: string | null | undefined): string {
+	const trimmed = (rawPort ?? '').trim();
+	if (!/^\d{1,5}$/.test(trimmed)) return DEFAULT_LOCAL_PORT;
+	const parsed = Number(trimmed);
+	if (!Number.isInteger(parsed) || parsed < 1024 || parsed > 65535) {
+		return DEFAULT_LOCAL_PORT;
+	}
+	return String(parsed);
+}
+
+/**
+ * Validates optional loopback ESP32 BLE simulator URL (`http://127.0.0.1:<port>` or `localhost`).
+ */
+export function validateLoopbackSimUrl(rawUrl: string | null | undefined): string {
+	const trimmed = (rawUrl ?? '').trim();
+	if (!trimmed) return DEFAULT_ESP32_SIM_URL;
+	try {
+		const u = new URL(trimmed);
+		if (
+			u.protocol === 'http:' &&
+			u.hostname === '127.0.0.1' &&
+			(!u.port || validateLocalPort(u.port) === u.port)
+		) {
+			return `${u.protocol}//${u.host}`;
+		}
+	} catch {
+		// Fall back to default loopback simulator endpoint
+	}
+	return DEFAULT_ESP32_SIM_URL;
 }
 
 /**
@@ -25,9 +75,92 @@ export function parseSignFragment(hash: string): FragmentParams | null {
 	const params = new URLSearchParams(cleaned);
 	const reqId = (params.get('req') ?? '').trim();
 	const token = (params.get('tok') ?? '').trim();
-	const localPort = (params.get('port') ?? '9999').trim();
+	const localPort = validateLocalPort(params.get('port'));
+	const simUrl = validateLoopbackSimUrl(params.get('sim'));
 	if (!reqId || !token) return null;
-	return { reqId, token, localPort };
+	return { reqId, token, localPort, simUrl };
+}
+
+export function base64ToBytes(b64: string): Uint8Array {
+	const bin = atob(b64);
+	const bytes = new Uint8Array(bin.length);
+	for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
+	return bytes;
+}
+
+export function bytesToBase64(bytes: Uint8Array): string {
+	let bin = '';
+	for (let i = 0; i < bytes.length; i++) {
+		bin += String.fromCharCode(bytes[i]);
+	}
+	return btoa(bin);
+}
+
+function bytesToBase64UrlNoPad(bytes: Uint8Array): string {
+	return bytesToBase64(bytes).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/g, '');
+}
+
+async function sha256Hex(text: string): Promise<string> {
+	const encoded = new TextEncoder().encode(text);
+	const digest = await crypto.subtle.digest('SHA-256', encoded);
+	return Array.from(new Uint8Array(digest))
+		.map((b) => b.toString(16).padStart(2, '0'))
+		.join('');
+}
+
+/**
+ * Encodes a v1 `HMBL` wire packet (`"HMBL" + ver + op + req_id + len + json_payload`).
+ */
+export function encodeHmblPacket(opcode: number, payload: unknown, reqId = 1): Uint8Array {
+	const jsonBytes = new TextEncoder().encode(JSON.stringify(payload));
+	const packet = new Uint8Array(HMBL_HEADER_LEN + jsonBytes.byteLength);
+	packet.set(HMBL_MAGIC, 0);
+	packet[4] = HMBL_VERSION;
+	packet[5] = opcode & 0xff;
+	const view = new DataView(packet.buffer);
+	view.setUint32(6, reqId >>> 0, false);
+	view.setUint32(10, jsonBytes.byteLength, false);
+	packet.set(jsonBytes, HMBL_HEADER_LEN);
+	return packet;
+}
+
+/**
+ * Decodes and validates a v1 `HMBL` response packet from the ESP32 / Dabao bridge.
+ */
+export function decodeHmblResponsePacket(bytes: Uint8Array): {
+	status: number;
+	reqId: number;
+	bodyText: string;
+	json: Record<string, unknown> | null;
+} {
+	if (bytes.byteLength < HMBL_HEADER_LEN) {
+		throw new Error(`Truncated HMBL response (${bytes.byteLength} bytes)`);
+	}
+	for (let i = 0; i < 4; i++) {
+		if (bytes[i] !== HMBL_MAGIC[i]) {
+			throw new Error('Invalid HMBL magic bytes in BLE response');
+		}
+	}
+	if (bytes[4] !== HMBL_VERSION) {
+		throw new Error(`Unsupported HMBL version: ${bytes[4]}`);
+	}
+	const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
+	const status = bytes[5];
+	const reqId = view.getUint32(6, false);
+	const payloadLen = view.getUint32(10, false);
+	if (bytes.byteLength < HMBL_HEADER_LEN + payloadLen) {
+		throw new Error('Incomplete HMBL response payload');
+	}
+	const bodyText = new TextDecoder().decode(
+		bytes.subarray(HMBL_HEADER_LEN, HMBL_HEADER_LEN + payloadLen)
+	);
+	let json: Record<string, unknown> | null = null;
+	try {
+		json = JSON.parse(bodyText) as Record<string, unknown>;
+	} catch {
+		json = null;
+	}
+	return { status, reqId, bodyText, json };
 }
 
 /**
@@ -49,24 +182,41 @@ export function chunkBleFrame(payload: Uint8Array): Uint8Array[] {
 	return chunks;
 }
 
-function bytesToBase64(bytes: Uint8Array): string {
-	let bin = '';
-	for (let i = 0; i < bytes.length; i++) {
-		bin += String.fromCharCode(bytes[i]);
+/**
+ * Reassembles length-prefixed BLE TX notification chunks into a complete HMBL frame.
+ */
+export class BleFrameReassembler {
+	private buf: number[] = [];
+	private expectedLen: number | null = null;
+
+	pushChunk(chunk: Uint8Array): Uint8Array | null {
+		if (chunk.byteLength > BLE_MAX_CHUNK_BYTES) {
+			throw new Error(`BLE RX/TX chunk exceeds ${BLE_MAX_CHUNK_BYTES} bytes`);
+		}
+		for (let i = 0; i < chunk.byteLength; i++) {
+			this.buf.push(chunk[i]);
+		}
+		if (this.expectedLen === null && this.buf.length >= 4) {
+			const header = new Uint8Array(this.buf.slice(0, 4));
+			const len = new DataView(header.buffer).getUint32(0, false);
+			if (len === 0 || len > BLE_MAX_FRAME_BYTES) {
+				this.reset();
+				throw new Error(`Invalid BLE frame length: ${len}`);
+			}
+			this.expectedLen = len;
+		}
+		if (this.expectedLen !== null && this.buf.length >= 4 + this.expectedLen) {
+			const frame = new Uint8Array(this.buf.slice(4, 4 + this.expectedLen));
+			this.reset();
+			return frame;
+		}
+		return null;
 	}
-	return btoa(bin);
-}
 
-function bytesToBase64UrlNoPad(bytes: Uint8Array): string {
-	return bytesToBase64(bytes).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/g, '');
-}
-
-async function sha256Hex(text: string): Promise<string> {
-	const encoded = new TextEncoder().encode(text);
-	const digest = await crypto.subtle.digest('SHA-256', encoded);
-	return Array.from(new Uint8Array(digest))
-		.map((b) => b.toString(16).padStart(2, '0'))
-		.join('');
+	reset(): void {
+		this.buf = [];
+		this.expectedLen = null;
+	}
 }
 
 /**
@@ -96,11 +246,55 @@ export function isWebBluetoothAvailable(): boolean {
 export interface BleDeviceSession {
 	mode: 'device' | 'simulator';
 	deviceName: string;
+	statusText: string;
+	signPayload: (input: BleSignRequestInput) => Promise<Uint8Array>;
 	disconnect: () => void;
 }
 
+function buildSignHmblFrame(input: BleSignRequestInput): Uint8Array {
+	const rawData = input.dataToSignB64
+		? base64ToBytes(input.dataToSignB64)
+		: new TextEncoder().encode(input.payloadDigest || input.reqId);
+	return encodeHmblPacket(
+		HMBL_OP_SIGN,
+		{
+			data: Array.from(rawData),
+			key_fingerprint:
+				input.keyFingerprint && input.keyFingerprint !== 'unknown'
+					? input.keyFingerprint
+					: undefined
+		},
+		1
+	);
+}
+
+function extractSshSignatureFromHmbl(frame: Uint8Array): Uint8Array {
+	const resp = decodeHmblResponsePacket(frame);
+	if (resp.status !== 0) {
+		throw new Error(
+			(resp.json?.error as string) || resp.bodyText || 'ESP32 / Dabao rejected signing frame'
+		);
+	}
+	const sigArr = resp.json?.ssh_signature_blob;
+	if (!Array.isArray(sigArr) || sigArr.length === 0) {
+		throw new Error('Missing ssh_signature_blob in BLE HMBL response');
+	}
+	return new Uint8Array(sigArr.map((n) => Number(n) & 0xff));
+}
+
+interface WebBtCharacteristic {
+	value?: DataView | null;
+	readValue?: () => Promise<DataView>;
+	writeValueWithResponse?: (value: BufferSource) => Promise<void>;
+	writeValue: (value: BufferSource) => Promise<void>;
+	startNotifications: () => Promise<WebBtCharacteristic>;
+	addEventListener: (type: string, listener: (ev: Event) => void) => void;
+	removeEventListener: (type: string, listener: (ev: Event) => void) => void;
+}
+
 /**
- * Starts Chrome's Web Bluetooth chooser from a user click gesture.
+ * Connects Chrome's Web Bluetooth GATT session to the ESP32 XX5R69 BLE bridge,
+ * subscribes to TX/STATUS notifications, and executes length-prefixed HMBL frame exchange.
  */
 export async function connectPhysicalBleBridge(): Promise<BleDeviceSession> {
 	if (!isWebBluetoothAvailable()) {
@@ -113,7 +307,9 @@ export async function connectPhysicalBleBridge(): Promise<BleDeviceSession> {
 				gatt?: {
 					connect: () => Promise<{
 						disconnect: () => void;
-						getPrimaryService: (uuid: string) => Promise<unknown>;
+						getPrimaryService: (uuid: string) => Promise<{
+							getCharacteristic: (uuid: string) => Promise<WebBtCharacteristic>;
+						}>;
 					}>;
 				};
 			}>;
@@ -128,10 +324,160 @@ export async function connectPhysicalBleBridge(): Promise<BleDeviceSession> {
 		throw new Error('Selected BLE device has no GATT server');
 	}
 	const server = await device.gatt.connect();
-	await server.getPrimaryService(BLE_SERVICE_UUID);
+	const service = await server.getPrimaryService(BLE_SERVICE_UUID);
+	const rxChar = await service.getCharacteristic(BLE_RX_CHAR_UUID);
+	const txChar = await service.getCharacteristic(BLE_TX_CHAR_UUID);
+	const statusChar = await service.getCharacteristic(BLE_STATUS_CHAR_UUID);
+
+	await txChar.startNotifications();
+	await statusChar.startNotifications();
+
+	let statusText = 'READY';
+	if (statusChar.readValue) {
+		const initialStatus = await statusChar.readValue();
+		statusText = new TextDecoder().decode(initialStatus.buffer) || 'READY';
+	}
+
 	return {
 		mode: 'device',
-		deviceName: device.name || 'Humbled ESP32 BLE Bridge',
+		deviceName: device.name || 'Humbled ESP32 BLE Bridge (XX5R69)',
+		statusText,
+		signPayload: async (input: BleSignRequestInput) => {
+			const hmblPacket = buildSignHmblFrame(input);
+			const chunks = chunkBleFrame(hmblPacket);
+			const reassembler = new BleFrameReassembler();
+
+			const responsePromise = new Promise<Uint8Array>((resolve, reject) => {
+				const timer = setTimeout(() => {
+					txChar.removeEventListener('characteristicvaluechanged', onTxNotify);
+					reject(new Error('Timed out waiting for ESP32 BLE TX notification'));
+				}, 15000);
+
+				const onTxNotify = (ev: Event) => {
+					try {
+						const target = ev.target as unknown as WebBtCharacteristic;
+						const view = target?.value;
+						if (!view) return;
+						const chunk = new Uint8Array(view.buffer, view.byteOffset, view.byteLength);
+						const fullFrame = reassembler.pushChunk(chunk);
+						if (fullFrame) {
+							clearTimeout(timer);
+							txChar.removeEventListener('characteristicvaluechanged', onTxNotify);
+							resolve(fullFrame);
+						}
+					} catch (err) {
+						clearTimeout(timer);
+						txChar.removeEventListener('characteristicvaluechanged', onTxNotify);
+						reject(err);
+					}
+				};
+
+				txChar.addEventListener('characteristicvaluechanged', onTxNotify);
+			});
+
+			for (const chunk of chunks) {
+				const buf = new Uint8Array(chunk).buffer;
+				if (rxChar.writeValueWithResponse) {
+					await rxChar.writeValueWithResponse(buf);
+				} else {
+					await rxChar.writeValue(buf);
+				}
+			}
+
+			const fullResponse = await responsePromise;
+			return extractSshSignatureFromHmbl(fullResponse);
+		},
 		disconnect: () => server.disconnect()
+	};
+}
+
+/**
+ * Connects to the Humbled ESP32 Virtual BLE GATT Emulator (`sim/esp32/runner.py`)
+ * or test hook (`window.__humbledSimSign`) for CI and browser development without radio hardware.
+ */
+export async function connectVirtualBleSimulator(simBaseUrl: string): Promise<BleDeviceSession> {
+	const validatedBase = validateLoopbackSimUrl(simBaseUrl);
+	let bridgeReachable = false;
+	let statusText = 'SIM_HOOK_READY';
+	let deviceLabel = 'Simulated ESP32-WROOM-32 (XX5R69 BLE Emulator)';
+
+	try {
+		const res = await fetch(`${validatedBase}/api/esp32/ble/status`);
+		if (res.ok) {
+			const json = (await res.json()) as {
+				ok?: boolean;
+				state?: string;
+				device?: string;
+			};
+			if (json.ok) {
+				bridgeReachable = true;
+				statusText = json.state || 'READY';
+				if (json.device) deviceLabel = `${json.device} (Virtual GATT Emulator)`;
+			}
+		}
+	} catch {
+		// Virtual ESP32 server offline; E2E hook fallback still available
+	}
+
+	return {
+		mode: 'simulator',
+		deviceName: deviceLabel,
+		statusText,
+		signPayload: async (input: BleSignRequestInput) => {
+			const testSigHook = (window as unknown as { __humbledSimSign?: () => Promise<string> })
+				.__humbledSimSign;
+			if (typeof testSigHook === 'function') {
+				const b64 = await testSigHook();
+				return base64ToBytes(b64);
+			}
+
+			if (!bridgeReachable) {
+				throw new Error(
+					`ESP32 BLE emulator unreachable at ${validatedBase} and no simulator hook attached`
+				);
+			}
+
+			const hmblPacket = buildSignHmblFrame(input);
+			const chunks = chunkBleFrame(hmblPacket);
+			const reassembler = new BleFrameReassembler();
+			let fullResponse: Uint8Array | null = null;
+
+			for (let idx = 0; idx < chunks.length; idx++) {
+				const res = await fetch(`${validatedBase}/api/esp32/ble/rx`, {
+					method: 'POST',
+					headers: { 'Content-Type': 'application/json' },
+					body: JSON.stringify({
+						chunk_b64: bytesToBase64(chunks[idx]),
+						chunk_index: idx,
+						total_chunks: chunks.length
+					})
+				});
+				const json = (await res.json().catch(() => ({}))) as {
+					ok?: boolean;
+					error?: string;
+					complete?: boolean;
+					tx_chunks_b64?: string[];
+				};
+				if (!res.ok || !json.ok) {
+					throw new Error(json.error || `ESP32 BLE emulator rejected RX chunk (${res.status})`);
+				}
+				if (json.complete && Array.isArray(json.tx_chunks_b64)) {
+					for (const txB64 of json.tx_chunks_b64) {
+						const decodedChunk = base64ToBytes(txB64);
+						const assembled = reassembler.pushChunk(decodedChunk);
+						if (assembled) {
+							fullResponse = assembled;
+							break;
+						}
+					}
+				}
+			}
+
+			if (!fullResponse) {
+				throw new Error('ESP32 BLE emulator did not emit a complete TX response frame');
+			}
+			return extractSshSignatureFromHmbl(fullResponse);
+		},
+		disconnect: () => {}
 	};
 }

@@ -215,7 +215,8 @@ impl AgentBackend for MockBackend {
     }
 }
 
-/// Hosted backend that relays queries to the Humbled Xous signer over TCP.
+/// Hosted backend that relays queries to the Humbled Xous signer over TCP,
+/// or runs browser-mediated BLE signing with local public-key metadata fallback (`--ble`).
 pub struct HostedBackend {
     signer_addr: String,
     web_ui_url: String,
@@ -225,6 +226,9 @@ pub struct HostedBackend {
     app_origin: String,
     request_timeout_secs: u64,
     ble_browser_mode: bool,
+    local_http_port: u16,
+    fallback_pubkey_path: Option<std::path::PathBuf>,
+    disable_browser_launch: bool,
 }
 
 impl HostedBackend {
@@ -238,6 +242,9 @@ impl HostedBackend {
             app_origin: v11_ble::DEFAULT_APP_ORIGIN.to_string(),
             request_timeout_secs: v11_ble::DEFAULT_REQUEST_TIMEOUT_SECS,
             ble_browser_mode: false,
+            local_http_port: 9999,
+            fallback_pubkey_path: None,
+            disable_browser_launch: false,
         }
     }
 
@@ -251,6 +258,9 @@ impl HostedBackend {
             app_origin: v11_ble::DEFAULT_APP_ORIGIN.to_string(),
             request_timeout_secs: v11_ble::DEFAULT_REQUEST_TIMEOUT_SECS,
             ble_browser_mode: false,
+            local_http_port: 9999,
+            fallback_pubkey_path: None,
+            disable_browser_launch: false,
         }
     }
 
@@ -272,18 +282,89 @@ impl HostedBackend {
             app_origin: v11_ble::normalize_origin(app_origin),
             request_timeout_secs: request_timeout_secs.max(1),
             ble_browser_mode,
+            local_http_port: 9999,
+            fallback_pubkey_path: None,
+            disable_browser_launch: false,
         }
+    }
+
+    pub fn with_local_http_port(mut self, port: u16) -> Self {
+        if port >= 1024 {
+            self.local_http_port = port;
+        }
+        self
+    }
+
+    pub fn with_fallback_pubkey_path<P: Into<std::path::PathBuf>>(mut self, path: P) -> Self {
+        self.fallback_pubkey_path = Some(path.into());
+        self
+    }
+
+    pub fn with_browser_launch_disabled(mut self, disabled: bool) -> Self {
+        self.disable_browser_launch = disabled;
+        self
     }
 
     fn connect(&self) -> Result<HumbledClient, AgentError> {
         HumbledClient::connect(&self.signer_addr)
             .map_err(|e| AgentError::BackendUnavailable(format!("{}: {}", self.signer_addr, e)))
     }
+
+    fn load_ble_fallback_identities(&self) -> Result<Vec<(Vec<u8>, String)>, AgentError> {
+        let mut candidates = Vec::new();
+        if let Some(ref custom) = self.fallback_pubkey_path {
+            candidates.push(custom.clone());
+        }
+        if let Ok(home) = std::env::var("USERPROFILE").or_else(|_| std::env::var("HOME")) {
+            let keys_dir = std::path::PathBuf::from(home).join(".humbled").join("keys");
+            candidates.push(keys_dir.join("demo.pub"));
+            candidates.push(keys_dir.join("default.pub"));
+        }
+        candidates.push(std::path::PathBuf::from(".ai/demo.pub"));
+
+        let mut loaded = Vec::new();
+        for path in candidates {
+            if let Ok(contents) = std::fs::read_to_string(&path) {
+                for line in contents.lines() {
+                    let parts: Vec<&str> = line.split_whitespace().collect();
+                    if parts.len() >= 2 && parts[0] == "ssh-ed25519" {
+                        if let Ok(wire_blob) = data_encoding::BASE64.decode(parts[1].as_bytes()) {
+                            let comment = parts.get(2).copied().unwrap_or("humbled-ble@device");
+                            if !loaded.iter().any(|(b, _)| b == &wire_blob) {
+                                loaded.push((wire_blob, comment.to_string()));
+                            }
+                        }
+                    }
+                }
+            }
+            if !loaded.is_empty() {
+                break;
+            }
+        }
+
+        if loaded.is_empty() {
+            Err(AgentError::BackendUnavailable(
+                "Local signer offline and no exported public key found in ~/.humbled/keys/demo.pub for pure --ble mode"
+                    .into(),
+            ))
+        } else {
+            Ok(loaded)
+        }
+    }
 }
 
 impl AgentBackend for HostedBackend {
     fn get_identities(&self) -> Result<Vec<(Vec<u8>, String)>, AgentError> {
-        let mut client = self.connect()?;
+        let client_res = self.connect();
+        let mut client = match client_res {
+            Ok(c) => c,
+            Err(err) => {
+                if self.ble_browser_mode {
+                    return self.load_ble_fallback_identities();
+                }
+                return Err(err);
+            }
+        };
         if let Ok(keys_resp) = client.list_keys() {
             if !keys_resp.keys.is_empty() {
                 let mut keys = keys_resp.keys;
@@ -323,20 +404,47 @@ impl AgentBackend for HostedBackend {
         data: &[u8],
         _flags: u32,
     ) -> Result<Vec<u8>, AgentError> {
-        let mut client = self.connect()?;
-        let keys_resp = client
-            .list_keys()
-            .map_err(|e| AgentError::BackendUnavailable(e.to_string()))?;
+        let mut tcp_client = match self.connect() {
+            Ok(c) => Some(c),
+            Err(err) => {
+                if self.ble_browser_mode {
+                    None
+                } else {
+                    return Err(err);
+                }
+            }
+        };
 
-        let matching_key = keys_resp
-            .keys
-            .iter()
-            .find(|k| k.ssh_wire_blob.as_slice() == wire_public_key)
-            .ok_or(AgentError::KeyNotFound)?;
+        let (key_fingerprint, key_comment) = if let Some(ref mut client) = tcp_client {
+            let keys_resp = client
+                .list_keys()
+                .map_err(|e| AgentError::BackendUnavailable(e.to_string()))?;
 
-        let key_fingerprint = matching_key.fingerprint.clone();
+            let matching_key = keys_resp
+                .keys
+                .iter()
+                .find(|k| k.ssh_wire_blob.as_slice() == wire_public_key)
+                .ok_or(AgentError::KeyNotFound)?;
+
+            (
+                matching_key.fingerprint.clone(),
+                matching_key.comment.clone(),
+            )
+        } else {
+            let fallback_ids = self.load_ble_fallback_identities()?;
+            let (_, comment) = fallback_ids
+                .into_iter()
+                .find(|(blob, _)| blob.as_slice() == wire_public_key)
+                .ok_or(AgentError::KeyNotFound)?;
+            (calculate_fingerprint(wire_public_key), comment)
+        };
 
         if !self.require_challenge {
+            let client = tcp_client.as_mut().ok_or_else(|| {
+                AgentError::BackendUnavailable(
+                    "Unprotected v0.1 bypass requires local TCP signer".into(),
+                )
+            })?;
             let sign_resp = client
                 .sign_with_key(data, Some(&key_fingerprint))
                 .map_err(|e| AgentError::SigningFailed(e.to_string()))?;
@@ -349,10 +457,10 @@ impl AgentBackend for HostedBackend {
             .lock()
             .map_err(|e| AgentError::SigningFailed(format!("Lock error: {e}")))?;
 
-        // v0.2 / v0.7 Challenge-Gated Signing Flow
+        // v0.2 / v0.7 / v1.1 Challenge-Gated Signing Flow
         use sha2::{Digest, Sha256};
         let payload_digest = hex::encode(Sha256::digest(data));
-        let correlation_id = format!("req-{:08x}", rand::random::<u32>());
+        let correlation_id = v11_ble::generate_req_id();
 
         println!(
             "\n================================================================================"
@@ -360,42 +468,66 @@ impl AgentBackend for HostedBackend {
         println!("[HUMBLED AUTH] Visual Challenge Authorization Required for SSH Signing!");
         println!("[HUMBLED AUTH] Correlation ID:   {}", correlation_id);
         println!("[HUMBLED AUTH] Key Fingerprint:  {}", key_fingerprint);
-        println!("[HUMBLED AUTH] Key Comment:      {}", matching_key.comment);
+        println!("[HUMBLED AUTH] Key Comment:      {}", key_comment);
         println!("[HUMBLED AUTH] Payload Digest:   {}", payload_digest);
 
-        let mut begin_resp = client.begin_signing_request_with_key_and_correlation(
-            &payload_digest,
-            data.len(),
-            self.request_timeout_secs, // configurable timeout (default 60s)
-            Some(&key_fingerprint),
-            Some(&correlation_id),
-        );
+        let now_secs = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .map(|d| d.as_secs())
+            .unwrap_or(0);
 
-        // Auto-heal: If signer is busy from a stale/abandoned session, cancel it and retry immediately
-        if let Err(ref e) = begin_resp {
-            let err_str = e.to_string();
-            if err_str.contains("busy") || err_str.contains("Busy") {
-                eprintln!(
-                    "[HUMBLED AUTH] Stale session on signer detected, clearing for new request..."
-                );
-                let _ = client.cancel_request("");
-                std::thread::sleep(std::time::Duration::from_millis(150));
-                begin_resp = client.begin_signing_request_with_key_and_correlation(
+        let (session_id, device_code, session_timeout_secs, expires_at, signer_session_active) =
+            if let Some(ref mut client) = tcp_client {
+                let mut begin_resp = client.begin_signing_request_with_key_and_correlation(
                     &payload_digest,
                     data.len(),
-                    self.request_timeout_secs,
+                    self.request_timeout_secs, // configurable timeout (default 60s)
                     Some(&key_fingerprint),
                     Some(&correlation_id),
                 );
-            }
-        }
 
-        let begin_resp = begin_resp
-            .map_err(|e| AgentError::SigningFailed(format!("Failed to initiate challenge: {e}")))?;
+                // Auto-heal: If signer is busy from a stale/abandoned session, cancel it and retry immediately
+                if let Err(ref e) = begin_resp {
+                    let err_str = e.to_string();
+                    if err_str.contains("busy") || err_str.contains("Busy") {
+                        eprintln!(
+                            "[HUMBLED AUTH] Stale session on signer detected, clearing for new request..."
+                        );
+                        let _ = client.cancel_request("");
+                        std::thread::sleep(std::time::Duration::from_millis(150));
+                        begin_resp = client.begin_signing_request_with_key_and_correlation(
+                            &payload_digest,
+                            data.len(),
+                            self.request_timeout_secs,
+                            Some(&key_fingerprint),
+                            Some(&correlation_id),
+                        );
+                    }
+                }
 
-        let session_id = begin_resp.session_id;
-        let device_code = begin_resp.device_code;
-        let session_timeout_secs = begin_resp.timeout_secs.max(self.request_timeout_secs);
+                let begin_resp = begin_resp.map_err(|e| {
+                    AgentError::SigningFailed(format!("Failed to initiate challenge: {e}"))
+                })?;
+
+                let timeout_secs = begin_resp.timeout_secs.max(self.request_timeout_secs);
+                (
+                    begin_resp.session_id,
+                    begin_resp.device_code,
+                    timeout_secs,
+                    begin_resp.expires_at,
+                    true,
+                )
+            } else {
+                // Pure browser-mediated BLE signing without requiring local TCP signer
+                (
+                    format!("ble-{}", &correlation_id[4..12]),
+                    String::new(),
+                    self.request_timeout_secs,
+                    now_secs + self.request_timeout_secs,
+                    false,
+                )
+            };
+
         let frag_token = self
             .pending_registry
             .begin(
@@ -409,12 +541,23 @@ impl AgentBackend for HostedBackend {
 
         let base_web_url = self.web_ui_url.trim_end_matches('/');
         let device_url = format!("{}/oauth/device", base_web_url);
-        let auth_url = if self.ble_browser_mode {
-            v11_ble::build_sign_fragment_url(&self.app_origin, &correlation_id, &frag_token)
+        let launch_url = if self.ble_browser_mode {
+            v11_ble::build_sign_fragment_url_with_port(
+                &self.app_origin,
+                &correlation_id,
+                &frag_token,
+                self.local_http_port,
+            )
         } else if device_code.is_empty() {
             format!("{}/?session={}", base_web_url, session_id)
         } else {
             format!("{}?code={}", device_url, device_code)
+        };
+        // HMB-2026-018: Never persist or log the single-use `tok=` secret to disk or TTYs.
+        let safe_display_url = if self.ble_browser_mode {
+            v11_ble::build_redacted_sign_url(&self.app_origin, &correlation_id)
+        } else {
+            launch_url.clone()
         };
         let formatted_code = if device_code.len() == 6 {
             format!("{}-{}", &device_code[..3], &device_code[3..])
@@ -427,15 +570,16 @@ impl AgentBackend for HostedBackend {
             "device_code": device_code,
             "formatted_code": formatted_code,
             "device_url": device_url,
-            "auth_url": auth_url,
+            "auth_url": safe_display_url,
             "correlation_id": correlation_id,
             "payload_digest": payload_digest,
             "key_fingerprint": key_fingerprint,
-            "key_comment": matching_key.comment,
+            "key_comment": key_comment,
             "timeout_secs": session_timeout_secs,
-            "expires_at": begin_resp.expires_at,
+            "expires_at": expires_at,
+            "ble_browser_mode": self.ble_browser_mode,
             "status": "pending",
-            "timestamp": std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_secs()).unwrap_or(0),
+            "timestamp": now_secs,
         });
         let _ = std::fs::create_dir_all(".ai");
         let _ = std::fs::write(".ai/humbled_active_session.json", active_info.to_string());
@@ -468,7 +612,7 @@ impl AgentBackend for HostedBackend {
         } else {
             println!("[HUMBLED AUTH] Please open in your browser to complete authorization:");
         }
-        println!("               ==> {}", auth_url);
+        println!("               ==> {}", safe_display_url);
         println!(
             "================================================================================"
         );
@@ -479,34 +623,41 @@ impl AgentBackend for HostedBackend {
                     let _ = writeln!(
                         tty,
                         "\n[HUMBLED AUTH] Complete authorization in your browser:\n  ==> {}",
-                        auth_url
+                        safe_display_url
                     );
                 }
             }
         });
 
-        #[cfg(target_os = "windows")]
-        {
-            // Direct ShellExecute via explorer.exe (immune to CMD syntax and quoting issues)
-            let launched = std::process::Command::new("explorer.exe")
-                .arg(&auth_url)
-                .spawn();
-            if launched.is_err() {
-                // Fallback: cmd /c start "" <url>
-                let _ = std::process::Command::new("cmd")
-                    .args(["/c", "start", "", &auth_url])
+        let skip_browser = self.disable_browser_launch
+            || matches!(
+                std::env::var("HUMBLED_NO_BROWSER").as_deref(),
+                Ok("1") | Ok("true")
+            );
+        if !skip_browser {
+            #[cfg(target_os = "windows")]
+            {
+                // Direct ShellExecute via explorer.exe (immune to CMD syntax and quoting issues)
+                let launched = std::process::Command::new("explorer.exe")
+                    .arg(&launch_url)
+                    .spawn();
+                if launched.is_err() {
+                    // Fallback: cmd /c start "" <url>
+                    let _ = std::process::Command::new("cmd")
+                        .args(["/c", "start", "", &launch_url])
+                        .spawn();
+                }
+            }
+            #[cfg(target_os = "macos")]
+            {
+                let _ = std::process::Command::new("open").arg(&launch_url).spawn();
+            }
+            #[cfg(all(not(target_os = "windows"), not(target_os = "macos")))]
+            {
+                let _ = std::process::Command::new("xdg-open")
+                    .arg(&launch_url)
                     .spawn();
             }
-        }
-        #[cfg(target_os = "macos")]
-        {
-            let _ = std::process::Command::new("open").arg(&auth_url).spawn();
-        }
-        #[cfg(all(not(target_os = "windows"), not(target_os = "macos")))]
-        {
-            let _ = std::process::Command::new("xdg-open")
-                .arg(&auth_url)
-                .spawn();
         }
 
         let start_time = std::time::Instant::now();
@@ -521,7 +672,11 @@ impl AgentBackend for HostedBackend {
                     println!(
                         "[HUMBLED AUTH] Verified signature received via local server / paste fallback."
                     );
-                    let _ = client.cancel_request(&session_id);
+                    if let Some(ref mut client) = tcp_client {
+                        if signer_session_active {
+                            let _ = client.cancel_request(&session_id);
+                        }
+                    }
                     return Ok(verified_sig);
                 }
 
@@ -538,45 +693,52 @@ impl AgentBackend for HostedBackend {
 
                 std::thread::sleep(std::time::Duration::from_millis(250));
 
-                let status = client.get_session_status(&session_id).map_err(|e| {
-                    AgentError::SigningFailed(format!("Session status check failed: {e}"))
-                })?;
+                if signer_session_active {
+                    if let Some(ref mut client) = tcp_client {
+                        let status = client.get_session_status(&session_id).map_err(|e| {
+                            AgentError::SigningFailed(format!("Session status check failed: {e}"))
+                        })?;
 
-                match status.state {
-                    SessionState::Authorized => {
-                        println!(
-                            "[HUMBLED AUTH] Microkernel verification succeeded! Signing payload..."
-                        );
-                        break;
-                    }
-                    SessionState::Failed => {
-                        println!("[HUMBLED AUTH] Visual challenge failed: authorization denied by microkernel.");
-                        return Err(AgentError::SigningFailed(
-                            "Visual challenge authorization denied".into(),
-                        ));
-                    }
-                    SessionState::Expired => {
-                        println!("[HUMBLED AUTH] Visual challenge session expired.");
-                        return Err(AgentError::SigningFailed(
-                            "Visual challenge session expired".into(),
-                        ));
-                    }
-                    SessionState::Cancelled => {
-                        println!("[HUMBLED AUTH] Visual challenge cancelled by user.");
-                        return Err(AgentError::SigningFailed(
-                            "Visual challenge cancelled".into(),
-                        ));
-                    }
-                    SessionState::Pending | SessionState::Challenging => {}
-                    SessionState::Completed | SessionState::Signing => {
-                        println!("[HUMBLED AUTH] Authorization already consumed.");
-                        return Err(AgentError::SigningFailed(
-                            "Authorization already consumed".into(),
-                        ));
+                        match status.state {
+                            SessionState::Authorized => {
+                                println!(
+                                    "[HUMBLED AUTH] Microkernel verification succeeded! Signing payload..."
+                                );
+                                break;
+                            }
+                            SessionState::Failed => {
+                                println!("[HUMBLED AUTH] Visual challenge failed: authorization denied by microkernel.");
+                                return Err(AgentError::SigningFailed(
+                                    "Visual challenge authorization denied".into(),
+                                ));
+                            }
+                            SessionState::Expired => {
+                                println!("[HUMBLED AUTH] Visual challenge session expired.");
+                                return Err(AgentError::SigningFailed(
+                                    "Visual challenge session expired".into(),
+                                ));
+                            }
+                            SessionState::Cancelled => {
+                                println!("[HUMBLED AUTH] Visual challenge cancelled by user.");
+                                return Err(AgentError::SigningFailed(
+                                    "Visual challenge cancelled".into(),
+                                ));
+                            }
+                            SessionState::Pending | SessionState::Challenging => {}
+                            SessionState::Completed | SessionState::Signing => {
+                                println!("[HUMBLED AUTH] Authorization already consumed.");
+                                return Err(AgentError::SigningFailed(
+                                    "Authorization already consumed".into(),
+                                ));
+                            }
+                        }
                     }
                 }
             }
 
+            let client = tcp_client.as_mut().ok_or_else(|| {
+                AgentError::SigningFailed("No active TCP signer for post-challenge sign".into())
+            })?;
             let sign_resp = client
                 .sign_with_key(data, Some(&key_fingerprint))
                 .map_err(|e| AgentError::SigningFailed(format!("Signing failed: {e}")))?;
@@ -595,8 +757,10 @@ impl AgentBackend for HostedBackend {
         self.pending_registry.clear(&correlation_id);
 
         // AG-08: Abandoned/disconnected connection handling — cancel backend session if failed
-        if signing_result.is_err() {
-            let _ = client.cancel_request(&session_id);
+        if signing_result.is_err() && signer_session_active {
+            if let Some(ref mut client) = tcp_client {
+                let _ = client.cancel_request(&session_id);
+            }
         }
 
         let final_status = if signing_result.is_ok() {

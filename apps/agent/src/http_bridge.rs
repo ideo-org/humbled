@@ -77,17 +77,17 @@ pub struct HttpBridgeConfig {
 }
 
 #[derive(Default)]
-struct V11RateLimiter {
+struct V11WindowBucket {
     window_start: Option<std::time::Instant>,
     count: u32,
 }
 
-impl V11RateLimiter {
-    fn allow(&mut self) -> bool {
+impl V11WindowBucket {
+    fn allow(&mut self, max_per_10s: u32) -> bool {
         let now = std::time::Instant::now();
         match self.window_start {
             Some(start) if now.duration_since(start) < std::time::Duration::from_secs(10) => {
-                if self.count >= 30 {
+                if self.count >= max_per_10s {
                     return false;
                 }
                 self.count += 1;
@@ -99,6 +99,23 @@ impl V11RateLimiter {
                 true
             }
         }
+    }
+}
+
+/// Separate read vs mutation buckets so `GET /pending` polling cannot starve `POST /sign-result` (`HMB-2026-021`).
+#[derive(Default)]
+struct V11RateLimiter {
+    read_bucket: V11WindowBucket,
+    write_bucket: V11WindowBucket,
+}
+
+impl V11RateLimiter {
+    fn allow_read(&mut self) -> bool {
+        self.read_bucket.allow(120)
+    }
+
+    fn allow_write(&mut self) -> bool {
+        self.write_bucket.allow(30)
     }
 }
 
@@ -1086,10 +1103,15 @@ fn content_type_for(path: &Path) -> &'static str {
 fn write_file_response(stream: &mut TcpStream, path: &Path, cache_control: &str) -> io::Result<()> {
     let bytes = fs::read(path)?;
     let ctype = content_type_for(path);
+    let security_hdrs = if ctype.starts_with("text/html") {
+        "X-Frame-Options: DENY\r\nX-Content-Type-Options: nosniff\r\nContent-Security-Policy: frame-ancestors 'none'\r\n"
+    } else {
+        "X-Content-Type-Options: nosniff\r\n"
+    };
     // TODO(security/HMB-2026-007): Scope Access-Control-Allow-Origin to explicit ephemeral host /
     // ESP32 origins instead of wildcard `*` once static web hosting moves off fixed loopback ports.
     let header = format!(
-        "HTTP/1.1 200 OK\r\nContent-Type: {ctype}\r\nContent-Length: {}\r\nCache-Control: {cache_control}\r\nX-Humbled-Client: web2\r\nAccess-Control-Allow-Origin: *\r\nAccess-Control-Allow-Methods: GET, POST, DELETE, OPTIONS\r\nAccess-Control-Allow-Headers: Content-Type, Authorization\r\nAccess-Control-Allow-Private-Network: true\r\nConnection: close\r\n\r\n",
+        "HTTP/1.1 200 OK\r\nContent-Type: {ctype}\r\nContent-Length: {}\r\nCache-Control: {cache_control}\r\n{security_hdrs}X-Humbled-Client: web2\r\nAccess-Control-Allow-Origin: *\r\nAccess-Control-Allow-Methods: GET, POST, DELETE, OPTIONS\r\nAccess-Control-Allow-Headers: Content-Type, Authorization\r\nAccess-Control-Allow-Private-Network: true\r\nConnection: close\r\n\r\n",
         bytes.len()
     );
     stream.write_all(header.as_bytes())?;
@@ -1163,7 +1185,12 @@ fn handle_v11_request(
 
     {
         let mut limiter = v11_limiter.lock().unwrap_or_else(|e| e.into_inner());
-        if !limiter.allow() {
+        let allowed = if req.method.eq_ignore_ascii_case("POST") {
+            limiter.allow_write()
+        } else {
+            limiter.allow_read()
+        };
+        if !allowed {
             return write_json_with_origin(
                 stream,
                 429,
@@ -1323,15 +1350,17 @@ fn handle_v11_request(
                 }
             }
             let req_id = req.query.get("req").map(|s| s.as_str()).unwrap_or("");
-            match cfg.pending_registry.peek_public_status(req_id) {
-                Some((id, fp, rem)) => write_json_with_origin(
+            match cfg.pending_registry.peek_pending_details(req_id) {
+                Some(details) => write_json_with_origin(
                     stream,
                     200,
                     &json!({
                         "ok": true,
-                        "req_id": id,
-                        "key_fingerprint": fp,
-                        "remaining_secs": rem,
+                        "req_id": details.req_id,
+                        "key_fingerprint": details.key_fingerprint,
+                        "remaining_secs": details.remaining_secs,
+                        "payload_digest": details.payload_digest,
+                        "data_to_sign_b64": details.data_to_sign_b64,
                     }),
                     &allowed_origin,
                 ),
