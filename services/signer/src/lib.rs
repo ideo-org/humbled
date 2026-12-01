@@ -309,9 +309,17 @@ impl SignerService {
         }
     }
 
+    #[cfg(not(feature = "hardware"))]
     /// Creates a signer service initialized with the hardcoded Dabao static identity as key #0.
     pub fn new() -> Self {
         Self::with_seed(DABAO_STATIC_SEED, "dabao@humbled-chip")
+    }
+
+    #[cfg(feature = "hardware")]
+    /// In physical hardware builds (HMB-2026-013), static test seeds are strictly compiled out.
+    /// The signer starts empty and requires an attached physical silicon enclave or on-chip TRNG key generation.
+    pub fn new() -> Self {
+        Self::empty()
     }
 
     /// Creates a signer service initialized with the resolved primary key (.env, environment, or fallback).
@@ -2707,6 +2715,19 @@ impl SignerService {
     /// Retrieves live Dabao hardware telemetry snapshot.
     pub fn dabao_telemetry(&self) -> DabaoSiliconTelemetry {
         if let Ok(lock) = self.inner.lock() {
+            if let Some(ref hw) = lock.hardware {
+                let port = hw.port_path().to_string();
+                if let Ok(info) = hw.query_info() {
+                    lock.enclave.owc.reset(info.owc);
+                    if info.tampered {
+                        lock.enclave.tamper.trigger_tamper("Hardware reported tampered state");
+                    }
+                    let mut telem = lock.enclave.telemetry();
+                    telem.silicon_target = format!("Baochip-1x (Physical Silicon: {})", port);
+                    telem.hardware_enclave_active = true;
+                    return telem;
+                }
+            }
             lock.enclave.telemetry()
         } else {
             DabaoEnclave::new().telemetry()
@@ -2752,17 +2773,51 @@ impl SignerService {
             let _ = hw.reset_enclave();
             if let Ok(info) = hw.query_info() {
                 lock.hardware_pubkey_raw = Some(info.public_key);
+                if let Ok(verifying_key) = VerifyingKey::from_bytes(&info.public_key) {
+                    let raw_bytes = verifying_key.to_bytes();
+                    let ssh_wire_blob = encode_ed25519_public_wire(&raw_bytes);
+                    let fingerprint = calculate_fingerprint(&ssh_wire_blob);
+                    let comment = "dabao@humbled-chip";
+                    let authorized_keys_line = format!(
+                        "{} {} {}",
+                        SSH_KEY_TYPE,
+                        base64_encode(&ssh_wire_blob),
+                        comment
+                    );
+                    let pubkey_info = PublicKeyInfo {
+                        algorithm: SSH_KEY_TYPE.to_string(),
+                        public_key_raw: raw_bytes.to_vec(),
+                        ssh_wire_blob,
+                        authorized_keys_line,
+                        fingerprint,
+                    };
+                    let dummy_sk = SigningKey::from_bytes(&[0u8; 32]);
+                    let hw_managed = ManagedKey {
+                        signing_key: dummy_sk,
+                        verifying_key,
+                        comment: comment.to_string(),
+                        pubkey_info,
+                        is_hardcoded: true,
+                        created_at: current_timestamp_secs(),
+                    };
+                    lock.keys.clear();
+                    lock.keys.push(hw_managed);
+                }
+            }
+        } else {
+            lock.keys.clear();
+            #[cfg(not(feature = "hardware"))]
+            {
+                let hardcoded = Self::create_managed_key(
+                    SigningKey::from_bytes(&DABAO_STATIC_SEED),
+                    "dabao@humbled-chip",
+                    true,
+                );
+                lock.keys.push(hardcoded);
             }
         }
         lock.enclave.tamper.reset();
         lock.enclave.owc.reset(0);
-        lock.keys.clear();
-        let hardcoded = Self::create_managed_key(
-            SigningKey::from_bytes(&DABAO_STATIC_SEED),
-            "dabao@humbled-chip",
-            true,
-        );
-        lock.keys.push(hardcoded);
         lock.active_key_index = 0;
         lock.active_session = None;
         lock.shadow_sessions.clear();
@@ -2777,7 +2832,11 @@ impl SignerService {
             "Enclave reprovisioned to clean factory state",
             Some("Tamper latch cleared, OWC reset, primary identity re-instantiated."),
         );
-        let active_fp = lock.keys[0].pubkey_info.fingerprint.clone();
+        let active_fp = lock
+            .keys
+            .first()
+            .map(|k| k.pubkey_info.fingerprint.clone())
+            .unwrap_or_default();
         Ok(ResetEnclaveResponse {
             success: true,
             message: "Secure enclave successfully reset and reprovisioned".to_string(),

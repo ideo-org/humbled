@@ -21,5 +21,9 @@ data-encoding = { workspace = true }
 subtle = { workspace = true }
 toml = { workspace = true }
 
+[features]
+default = []
+hardware = []
+
 [dev-dependencies]
 humbled-test-support = { path = "../../crates/test-support" }
