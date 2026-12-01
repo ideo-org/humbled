@@ -65,6 +65,13 @@ uv run --with pyserial <script.py>
 
 ## 3. Connecting & Verifying Dabao Hardware
 
+> [!CAUTION]
+> **DEVELOPER BOARD SAFETY: NEVER REVOKE KEY SLOT 3 / NEVER RUN `lockdown`**
+> On Baochip-1x development evaluation hardware, **Slot 3** contains the public `dev.key`. Key slot revocations in Baochip silicon are enforced by **irreversible hardware eFuses (OTP)**.
+> - **NEVER** run `lockdown` or commands that increment revocation counters for `Slot 3`.
+> - Revoking `Slot 3` permanently bricks custom developer builds on this silicon forever (unless you possess factory private keys for Slots 0–2).
+> - Keep `audit` reporting `Stage: next stage -> key3: enabled`.
+
 ### Mode 1: UF2 Bootloader (Flashing Firmware)
 1. **Hold down the `PROG` button** (closest to the USB-C connector on the Dabao board).
 2. While holding `PROG`, **plug the USB-C cable into your Mac** (or tap `RESET` while holding `PROG`), then release `PROG`.

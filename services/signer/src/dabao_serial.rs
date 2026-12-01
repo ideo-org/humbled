@@ -67,7 +67,8 @@ impl DabaoSerialHardware {
         &self.port_path
     }
 
-    /// Auto-detects a connected Baochip Dabao USB serial device on macOS or Linux.
+    /// Auto-detects a connected Baochip Dabao USB serial device on macOS, Linux, or Windows.
+    #[cfg(unix)]
     pub fn autodetect_port() -> Option<String> {
         if let Ok(entries) = std::fs::read_dir("/dev") {
             let mut candidates: Vec<String> = entries
@@ -83,6 +84,19 @@ impl DabaoSerialHardware {
                 .collect();
             candidates.sort();
             return candidates.into_iter().next();
+        }
+        None
+    }
+
+    /// Auto-detects a connected Baochip Dabao COM port on Windows.
+    #[cfg(windows)]
+    pub fn autodetect_port() -> Option<String> {
+        for i in 1..=32 {
+            let port = format!("COM{i}");
+            if let Ok(file) = std::fs::OpenOptions::new().read(true).write(true).open(&port) {
+                drop(file);
+                return Some(port);
+            }
         }
         None
     }
