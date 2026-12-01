@@ -3,11 +3,21 @@
   "author": "Humbled Team",
   "editor": "wokwi",
   "parts": [
-    { "type": "board-esp32-devkit-c-v4", "id": "esp", "top": 0, "left": 0, "attrs": {} }
+    {
+      "type": "wokwi-esp32-devkit-v1",
+      "id": "esp",
+      "top": 0,
+      "left": 0,
+      "attrs": {
+        "board": "ESP32-WROOM-32 (XX5R69 30-Pin)"
+      }
+    }
   ],
   "connections": [
-    [ "esp:TX", "$serial:rx", "", [] ],
-    [ "esp:RX", "$serial:tx", "", [] ]
+    [ "esp:TX0", "$serial:rx", "", [] ],
+    [ "esp:RX0", "$serial:tx", "", [] ],
+    [ "esp:D17", "$dabao_uart2:rx", "green", [] ],
+    [ "esp:D16", "$dabao_uart2:tx", "blue", [] ]
   ],
   "dependencies": {}
 }

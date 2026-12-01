@@ -42,6 +42,22 @@ pub struct DecodedPaste {
     pub signature_blob: Vec<u8>,
 }
 
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PendingPublicDetails {
+    pub req_id: String,
+    pub key_fingerprint: String,
+    pub remaining_secs: u64,
+    pub payload_digest: String,
+    pub data_to_sign_b64: String,
+}
+
+/// Generates a 128-bit CSPRNG request ID (`req-<32 hex chars>`).
+pub fn generate_req_id() -> String {
+    let mut raw = [0u8; 16];
+    rand::thread_rng().fill_bytes(&mut raw);
+    format!("req-{}", hex::encode(raw))
+}
+
 #[derive(Debug, Clone)]
 pub struct PendingSignEntry {
     pub req_id: String,
@@ -134,8 +150,19 @@ impl PendingSignRegistry {
         }
     }
 
-    /// Returns lightweight public metadata for an active pending request (never returns token/data).
+    /// Returns lightweight public metadata for an active pending request (never returns token).
     pub fn peek_public_status(&self, req_id: &str) -> Option<(String, String, u64)> {
+        let details = self.peek_pending_details(req_id)?;
+        Some((
+            details.req_id,
+            details.key_fingerprint,
+            details.remaining_secs,
+        ))
+    }
+
+    /// Returns public metadata + signing payload/digest for an active 128-bit `req_id`.
+    /// Never returns the one-time fragment token.
+    pub fn peek_pending_details(&self, req_id: &str) -> Option<PendingPublicDetails> {
         let guard = self.inner.lock().unwrap_or_else(|e| e.into_inner());
         let entry = guard.as_ref()?;
         if entry.req_id != req_id || entry.consumed {
@@ -146,7 +173,15 @@ impl PendingSignRegistry {
             return None;
         }
         let rem = (entry.expires_at - now).as_secs();
-        Some((entry.req_id.clone(), entry.key_fingerprint.clone(), rem))
+        let payload_digest = hex::encode(Sha256::digest(&entry.data_to_sign));
+        let data_to_sign_b64 = BASE64.encode(&entry.data_to_sign);
+        Some(PendingPublicDetails {
+            req_id: entry.req_id.clone(),
+            key_fingerprint: entry.key_fingerprint.clone(),
+            remaining_secs: rem,
+            payload_digest,
+            data_to_sign_b64,
+        })
     }
 
     /// Submits a signature from the local server (`POST /api/v1.1/sign-result`),
@@ -365,6 +400,26 @@ pub fn normalize_origin(raw: &str) -> String {
 /// Builds the browser authorization URL (`<app_origin>/sign#req=<id>&tok=<token>`).
 /// Note: URL fragments (`#...`) are never transmitted to the HTTPS server.
 pub fn build_sign_fragment_url(app_origin: &str, req_id: &str, token: &str) -> String {
+    build_sign_fragment_url_with_port(app_origin, req_id, token, 9999)
+}
+
+/// Builds the browser authorization URL with an optional custom loopback HTTP bridge port.
+pub fn build_sign_fragment_url_with_port(
+    app_origin: &str,
+    req_id: &str,
+    token: &str,
+    local_port: u16,
+) -> String {
     let origin = normalize_origin(app_origin);
-    format!("{origin}/sign#req={req_id}&tok={token}")
+    if local_port >= 1024 && local_port != 9999 {
+        format!("{origin}/sign#req={req_id}&tok={token}&port={local_port}")
+    } else {
+        format!("{origin}/sign#req={req_id}&tok={token}")
+    }
+}
+
+/// Builds a token-scrubbed URL for workspace session files and terminal logs (`HMB-2026-018`).
+pub fn build_redacted_sign_url(app_origin: &str, req_id: &str) -> String {
+    let origin = normalize_origin(app_origin);
+    format!("{origin}/sign#req={req_id}")
 }

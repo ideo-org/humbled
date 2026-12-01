@@ -10,9 +10,11 @@ Verifies:
 """
 
 import argparse
+import base64
 import json
 import os
 import socket
+import struct
 import subprocess
 import sys
 import tempfile
@@ -143,13 +145,56 @@ def main():
 
             base = f"http://127.0.0.1:{args.esp32_port}"
 
-            # 3. Verify /api/esp32/diagnostics and /api/info
-            print("[3/5] Verifying ESP32 diagnostics & public key relay...")
+            # 3. Verify /api/esp32/diagnostics, BLE GATT status/rx relay, and /api/info
+            print("[3/5] Verifying ESP32 diagnostics, BLE GATT chunked HMBL relay & public key relay...")
             with urllib.request.urlopen(f"{base}/api/esp32/diagnostics", timeout=3.0) as resp:
                 diag = json.loads(resp.read().decode("utf-8"))
                 assert resp.headers.get("X-ESP32-Simulation") == "true"
                 assert resp.headers.get("X-ESP32-Device") == "ESP32-WROOM-32"
                 assert diag["ok"] and diag["simulation"]["device"] == "ESP32-WROOM-32"
+                assert diag["simulation"]["board"] == "XX5R69 30-Pin DevKit V1"
+                assert diag["ble_gatt"]["active"] is True
+                assert diag["ble_gatt"]["pairing_policy"] == "open"
+
+            with urllib.request.urlopen(f"{base}/api/esp32/ble/status", timeout=3.0) as resp:
+                ble_stat = json.loads(resp.read().decode("utf-8"))
+                assert ble_stat["ok"] and ble_stat["state"] == "READY"
+                assert ble_stat["pairing_policy"] == "open"
+
+            # Verify multi-chunk BLE RX -> Signer HMBL -> TX chunk reassembly (OP_PING = 0)
+            ping_pkt = struct.pack(">4sBBII", b"HMBL", 1, 0, 42, 0)
+            framed_ping = struct.pack(">I", len(ping_pkt)) + ping_pkt
+            split_at = 7
+            for part in (framed_ping[:split_at], framed_ping[split_at:]):
+                req_rx = urllib.request.Request(
+                    f"{base}/api/esp32/ble/rx",
+                    data=json.dumps({"chunk_b64": base64.b64encode(part).decode("ascii")}).encode("utf-8"),
+                    headers={"Content-Type": "application/json"},
+                    method="POST",
+                )
+                with urllib.request.urlopen(req_rx, timeout=3.0) as rx_resp:
+                    rx_json = json.loads(rx_resp.read().decode("utf-8"))
+                    assert rx_json["ok"]
+                    last_rx = rx_json
+            assert last_rx["complete"] is True and len(last_rx["tx_chunks_b64"]) >= 1
+            tx_raw = b"".join(base64.b64decode(c) for c in last_rx["tx_chunks_b64"])
+            tx_len = struct.unpack(">I", tx_raw[:4])[0]
+            tx_pkt = tx_raw[4 : 4 + tx_len]
+            assert tx_pkt[:4] == b"HMBL" and tx_pkt[4] == 1 and tx_pkt[5] == 0
+
+            # Verify oversized (>512 B) BLE RX chunk is rejected cleanly with 400
+            oversize_ok = False
+            try:
+                req_big = urllib.request.Request(
+                    f"{base}/api/esp32/ble/rx",
+                    data=json.dumps({"chunk_b64": base64.b64encode(b"A" * 513).decode("ascii")}).encode("utf-8"),
+                    headers={"Content-Type": "application/json"},
+                    method="POST",
+                )
+                urllib.request.urlopen(req_big, timeout=3.0)
+            except urllib.error.HTTPError as e:
+                oversize_ok = (e.code == 400)
+            assert oversize_ok, "ESP32 BLE RX accepted oversized >512B chunk!"
 
             with urllib.request.urlopen(f"{base}/api/info", timeout=3.0) as resp:
                 info = json.loads(resp.read().decode("utf-8"))

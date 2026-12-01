@@ -2,8 +2,11 @@
 	import { onMount, onDestroy } from 'svelte';
 	import {
 		BLE_SERVICE_UUID,
+		DEFAULT_ESP32_SIM_URL,
 		buildPasteFallbackString,
+		bytesToBase64,
 		connectPhysicalBleBridge,
+		connectVirtualBleSimulator,
 		isWebBluetoothAvailable,
 		parseSignFragment,
 		type BleDeviceSession
@@ -12,10 +15,14 @@
 	let reqId = $state('');
 	let token = $state('');
 	let localPort = $state('9999');
+	let simUrl = $state(DEFAULT_ESP32_SIM_URL);
+	let currentOrigin = $state('https://humble.ideomind.org');
 
 	let mode = $state<'device' | 'simulator'>('simulator');
 	let bleSession = $state<BleDeviceSession | null>(null);
 	let keyFingerprint = $state('unknown');
+	let payloadDigest = $state('');
+	let dataToSignB64 = $state('');
 	let remainingSecs = $state<number>(60);
 	let challengeNote = $state('Approve SSH signing request on your Humbled device');
 	let statusMessage = $state('Waiting for BLE device connection...');
@@ -29,18 +36,44 @@
 	const localApiBase = $derived(`http://127.0.0.1:${localPort}`);
 	const buildHash = 'v1.1.0-ble';
 
-	onMount(async () => {
+	async function applyFragmentFromLocation() {
 		const parsed = parseSignFragment(window.location.hash);
 		if (parsed) {
+			if (bleSession) {
+				bleSession.disconnect();
+				bleSession = null;
+			}
+			completed = false;
+			cancelled = false;
+			submitting = false;
+			errorMessage = '';
+			pasteString = '';
+			keyFingerprint = 'unknown';
+			payloadDigest = '';
+			dataToSignB64 = '';
+			remainingSecs = 60;
+			statusMessage = 'Waiting for BLE device connection...';
+
 			reqId = parsed.reqId;
 			token = parsed.token;
 			localPort = parsed.localPort;
+			simUrl = parsed.simUrl;
 			// Scrub fragment from URL bar immediately so token is not left in history
 			history.replaceState(null, '', window.location.pathname);
 			await refreshPendingMetadata();
-		} else {
+		} else if (!reqId) {
 			statusMessage = 'No active #req=<id>&tok=<token> fragment found in URL.';
 		}
+	}
+
+	onMount(() => {
+		currentOrigin = window.location.origin;
+		void applyFragmentFromLocation();
+
+		const onHashChange = () => {
+			void applyFragmentFromLocation();
+		};
+		window.addEventListener('hashchange', onHashChange);
 
 		timer = setInterval(() => {
 			if (!completed && !cancelled && remainingSecs > 0) {
@@ -51,6 +84,10 @@
 				}
 			}
 		}, 1000);
+
+		return () => {
+			window.removeEventListener('hashchange', onHashChange);
+		};
 	});
 
 	onDestroy(() => {
@@ -61,6 +98,7 @@
 
 	function clearSensitiveState() {
 		token = '';
+		dataToSignB64 = '';
 	}
 
 	async function refreshPendingMetadata() {
@@ -74,6 +112,12 @@
 					if (typeof json.remaining_secs === 'number') {
 						remainingSecs = json.remaining_secs;
 					}
+					if (typeof json.payload_digest === 'string') {
+						payloadDigest = json.payload_digest;
+					}
+					if (typeof json.data_to_sign_b64 === 'string') {
+						dataToSignB64 = json.data_to_sign_b64;
+					}
 				}
 			}
 		} catch {
@@ -81,25 +125,33 @@
 		}
 	}
 
+	function selectMode(next: 'device' | 'simulator') {
+		if (bleSession) {
+			bleSession.disconnect();
+			bleSession = null;
+		}
+		mode = next;
+		errorMessage = '';
+		statusMessage =
+			next === 'device'
+				? 'Ready to pair with physical ESP32 (XX5R69 30-pin BLE Bridge).'
+				: 'Ready to connect to ESP32 Virtual BLE Emulator.';
+	}
+
 	async function handleConnectDevice() {
 		errorMessage = '';
-		if (isWebBluetoothAvailable() && mode === 'device') {
+		if (mode === 'device') {
 			try {
 				bleSession = await connectPhysicalBleBridge();
 				statusMessage = `Connected to ${bleSession.deviceName} (${BLE_SERVICE_UUID})`;
-				return;
 			} catch (err) {
 				errorMessage = err instanceof Error ? err.message : String(err);
-				return;
 			}
+			return;
 		}
-		mode = 'simulator';
-		bleSession = {
-			mode: 'simulator',
-			deviceName: 'Simulated ESP32 BLE Bridge (Baochip-1x)',
-			disconnect: () => {}
-		};
-		statusMessage = 'Connected to Simulated ESP32 BLE Bridge.';
+
+		bleSession = await connectVirtualBleSimulator(simUrl);
+		statusMessage = `Connected to ${bleSession.deviceName} (${bleSession.statusText}).`;
 	}
 
 	async function submitSignatureBytes(sigBytes: Uint8Array) {
@@ -107,7 +159,7 @@
 		errorMessage = '';
 		pasteString = '';
 		try {
-			const sigB64 = btoa(String.fromCharCode(...sigBytes));
+			const sigB64 = bytesToBase64(sigBytes);
 			const res = await fetch(`${localApiBase}/api/v1.1/sign-result`, {
 				method: 'POST',
 				headers: { 'Content-Type': 'application/json' },
@@ -136,21 +188,26 @@
 		}
 	}
 
-	async function handleSimulatorApprove() {
+	async function handleApproveAndSign() {
 		if (!reqId) return;
-		errorMessage = '';
-		// In simulator mode, request signature from local simulator signer or test driver hook
-		const testSigHook = (window as unknown as { __humbledSimSign?: () => Promise<string> })
-			.__humbledSimSign;
-		if (typeof testSigHook === 'function') {
-			const b64 = await testSigHook();
-			const bin = atob(b64);
-			const bytes = new Uint8Array(bin.length);
-			for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
-			await submitSignatureBytes(bytes);
+		if (!bleSession) {
+			errorMessage = 'Connect a BLE bridge or emulator first.';
 			return;
 		}
-		statusMessage = 'Simulator BLE bridge ready — use physical/simulated signer session or E2E driver.';
+		submitting = true;
+		errorMessage = '';
+		try {
+			const sigBytes = await bleSession.signPayload({
+				reqId,
+				keyFingerprint,
+				payloadDigest,
+				dataToSignB64
+			});
+			await submitSignatureBytes(sigBytes);
+		} catch (err) {
+			errorMessage = err instanceof Error ? err.message : String(err);
+			submitting = false;
+		}
 	}
 
 	function handleCancel() {
@@ -165,7 +222,7 @@
 	<title>Humbled v1.1.0 — BLE Signing Approval</title>
 	<meta
 		http-equiv="content-security-policy"
-		content="default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; connect-src 'self' http://127.0.0.1:*; object-src 'none'; base-uri 'none';"
+		content="default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; connect-src 'self' http://127.0.0.1:*; object-src 'none'; base-uri 'none'; form-action 'none';"
 	/>
 </svelte:head>
 
@@ -188,10 +245,39 @@
 	</header>
 
 	<section class="rounded-xl border border-slate-200 bg-white p-5 shadow-sm space-y-3">
+		<div class="flex flex-wrap items-center justify-between gap-2 border-b border-slate-100 pb-3">
+			<div class="inline-flex rounded-lg border border-slate-200 p-0.5 text-xs font-medium">
+				<button
+					type="button"
+					data-testid="mode-simulator-btn"
+					onclick={() => selectMode('simulator')}
+					class="rounded-md px-3 py-1 transition-colors {mode === 'simulator'
+						? 'bg-slate-900 text-white'
+						: 'text-slate-600 hover:bg-slate-100'}"
+				>
+					ESP32 BLE Emulator
+				</button>
+				<button
+					type="button"
+					data-testid="mode-device-btn"
+					onclick={() => selectMode('device')}
+					disabled={!isWebBluetoothAvailable()}
+					class="rounded-md px-3 py-1 transition-colors disabled:opacity-40 {mode === 'device'
+						? 'bg-emerald-700 text-white'
+						: 'text-slate-600 hover:bg-slate-100'}"
+				>
+					Physical BLE (XX5R69)
+				</button>
+			</div>
+			<span class="text-[11px] font-mono text-slate-500">
+				Pairing: Open (M0 Bring-Up)
+			</span>
+		</div>
+
 		<div class="grid grid-cols-2 gap-3 text-sm">
 			<div>
 				<span class="text-slate-500">Request ID:</span>
-				<code data-testid="req-id" class="ml-1 font-mono font-semibold">{reqId || 'none'}</code>
+				<code data-testid="req-id" class="ml-1 font-mono font-semibold break-all">{reqId || 'none'}</code>
 			</div>
 			<div>
 				<span class="text-slate-500">Expires in:</span>
@@ -201,6 +287,12 @@
 				<span class="text-slate-500">Key Fingerprint:</span>
 				<code class="ml-1 font-mono text-xs">{keyFingerprint}</code>
 			</div>
+			{#if payloadDigest}
+				<div class="col-span-2">
+					<span class="text-slate-500">Payload SHA-256:</span>
+					<code data-testid="payload-digest" class="ml-1 font-mono text-xs break-all">{payloadDigest}</code>
+				</div>
+			{/if}
 			<div class="col-span-2 text-slate-700">{challengeNote}</div>
 		</div>
 
@@ -219,11 +311,11 @@
 				<button
 					type="button"
 					data-testid="approve-ble-btn"
-					onclick={handleSimulatorApprove}
+					onclick={handleApproveAndSign}
 					disabled={submitting}
 					class="rounded-lg bg-emerald-600 px-4 py-2 text-sm font-medium text-white hover:bg-emerald-500 disabled:opacity-50"
 				>
-					Approve & Sign over BLE
+					Approve &amp; Sign over BLE
 				</button>
 			{/if}
 
@@ -265,6 +357,6 @@
 
 	<footer class="pt-4 text-xs text-slate-400 flex justify-between">
 		<span>Build: {buildHash}</span>
-		<span>Origin: humble.ideomind.org</span>
+		<span>Origin: {currentOrigin}</span>
 	</footer>
 </main>
