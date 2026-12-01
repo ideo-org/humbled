@@ -2720,7 +2720,9 @@ impl SignerService {
                 if let Ok(info) = hw.query_info() {
                     lock.enclave.owc.reset(info.owc);
                     if info.tampered {
-                        lock.enclave.tamper.trigger_tamper("Hardware reported tampered state");
+                        lock.enclave
+                            .tamper
+                            .trigger_tamper("Hardware reported tampered state");
                     }
                     let mut telem = lock.enclave.telemetry();
                     telem.silicon_target = format!("Baochip-1x (Physical Silicon: {})", port);

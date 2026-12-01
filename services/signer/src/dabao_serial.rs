@@ -93,7 +93,11 @@ impl DabaoSerialHardware {
     pub fn autodetect_port() -> Option<String> {
         for i in 1..=32 {
             let port = format!("COM{i}");
-            if let Ok(file) = std::fs::OpenOptions::new().read(true).write(true).open(&port) {
+            if let Ok(file) = std::fs::OpenOptions::new()
+                .read(true)
+                .write(true)
+                .open(&port)
+            {
                 drop(file);
                 return Some(port);
             }
