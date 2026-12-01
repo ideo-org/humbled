@@ -149,6 +149,7 @@ task e2e:fullstack     # Self-contained OpenSSH + TOTP + Headless Playwright + D
 | **[docs/HACKATHON_DEMO_SCRIPT_v0.7.md](docs/HACKATHON_DEMO_SCRIPT_v0.7.md)** & **[docs/demo.md](docs/demo.md)** | Narrated 4-act demo script & step-by-step reproduction runbook |
 | **[docs/release-v0.7.md](docs/release-v0.7.md)** & **[docs/deployment-matrix.md](docs/deployment-matrix.md)** | v0.7 release summary & cross-platform / embedded target matrix |
 | **[docs/esp32-simulation.md](docs/esp32-simulation.md)** & **[firmware/esp32-web-bridge/](firmware/esp32-web-bridge/README.md)** | ESP32 SPIFFS flash layout, simulator & physical board flashing path |
+| **[docs/enterprise-firmware-customization.md](docs/enterprise-firmware-customization.md)** | Enterprise guide: fork the repo, build custom firmware, flash your own Dabao boards under GPLv3 |
 | **[docs/environment.md](docs/environment.md)**, **[docs/simulator-bringup.md](docs/simulator-bringup.md)** & **[docs/hosted-development.md](docs/hosted-development.md)** | Upstream Baochip BIO simulation (`smoke-trace.fst`, `blink-trace.fst`) & Xous hosted IPC |
 | **[docs/macos-dabao-setup.md](docs/macos-dabao-setup.md)** | macOS drivers, Homebrew/`uv`/Rust setup, UF2/serial flashing & UNIX socket SSH config for Baochip Dabao |
 | **[docs/Humbled v0.7 — Native SSH Agent and Live Hardware.pdf](docs/Humbled%20v0.7%20—%20Native%20SSH%20Agent%20and%20Live%20Hardware.pdf)** | Full v0.7 specification document |
@@ -198,4 +199,14 @@ All host software, enclave simulation, OpenSSH IPC, Playwright E2E, documentatio
 
 ## License
 
-Apache-2.0
+[GNU General Public License v3.0 (GPLv3)](LICENSE) — Free as in freedom.
+
+Humbled is **open-source hardware security you own and control**. The GPLv3 license guarantees that every user and enterprise customer receives the complete source code — Rust workspace, SvelteKit console, ESP32 bridge firmware, enclave signer, and test suites — with the irrevocable right to study, modify, build custom firmware, and redistribute improvements.
+
+### Fork It, Build It, Ship It
+
+We sell the silicon. **You own the stack.**
+
+Ambitious enterprises can fork this repository, build custom firmware images, adapt the 1P\* protocol to their compliance requirements, and flash their own Baochip-1x / Dabao boards — while every improvement flows back to the community. Dev chips remain reprogrammable via `Slot 3` by design ([Security Audit 004](docs/audit/004-baochip-dev-chip-security-audit.md)), so purchased silicon is never wasted: re-flash, re-provision, re-purpose.
+
+> *"Like Linux for the kernel, like Dabao's crossbar for the silicon — we believe security hardware must be open, auditable, and community-driven. That's the only way to earn real trust."*

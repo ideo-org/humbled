@@ -51,11 +51,11 @@
 				</a>
 				<a
 					class="text-on-surface-variant hover:text-primary transition-colors"
-					href="{GITHUB_REPO_URL}/blob/main/Cargo.toml"
+					href="{GITHUB_REPO_URL}/blob/main/LICENSE"
 					rel="noopener noreferrer"
 					target="_blank"
 				>
-					Licence (Apache-2.0)
+					Licence (GPL-3.0)
 				</a>
 				<a
 					class="text-on-surface-variant hover:text-primary transition-colors"
