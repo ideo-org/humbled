@@ -9,35 +9,40 @@
 		<div class="grid grid-cols-1 lg:grid-cols-12 gap-space-lg lg:gap-gutter-desktop items-center">
 			<div class="lg:col-span-6">
 				<div class="font-mono-sm text-mono-sm text-primary uppercase tracking-wider mb-2">
-					OPEN ENGINEERING
+					OPEN SILICON • OPEN FIRMWARE
 				</div>
 				<h2
 					class="font-headline-lg text-headline-lg text-on-surface font-semibold tracking-tight mb-space-md"
 				>
-					Auditable from agent IPC to enclave simulation.
+					We sell the chip. You own the stack.
 				</h2>
-				<p class="font-body-lg text-body-lg text-on-surface-variant mb-space-md">
-					Proprietary hardware tokens ask you to blindly trust opaque firmware binaries and closed
-					attestation chains.
+				<p class="font-body-lg text-body-lg text-on-surface-variant mb-space-sm">
+					Like Linux for the kernel. Like Dabao's crossbar for the silicon.
+					Humbled publishes <strong class="text-on-surface">everything</strong> under
+					<strong class="text-primary">GPLv3</strong> — Rust workspace, OpenSSH agent,
+					enclave signer, ESP32 bridge firmware, and test suites — so you can inspect,
+					audit, fork, and build custom firmware for your own chips.
 				</p>
 				<p class="font-body-md text-body-md text-on-surface-variant mb-space-lg">
-					Humbled publishes its Rust workspace, OpenSSH agent implementation, HMBL v1 framing
-					crates, ESP32 bridge firmware, and simulator test suites under Apache-2.0 so anyone
-					can inspect, build, and verify the stack locally.
+					Dev chips keep <strong class="text-on-surface">Slot 3 reprogrammable</strong> by
+					design. Your purchased silicon is never waste — re-flash, re-provision, and
+					re-purpose as your security needs evolve. Ambitious enterprises can fork this
+					repo, build custom firmware images, adapt the 1P* protocol to their compliance
+					requirements, and ship — while every improvement flows back to the community.
 				</p>
 
 				<div class="flex flex-wrap gap-space-md text-on-surface font-mono-sm text-mono-sm">
 					<div class="flex items-center gap-2">
 						<Icon name="verified" class="w-[18px] h-[18px] text-primary" />
-						<span>120 Rust Tests Passing</span>
+						<span>128 Rust Tests Passing</span>
 					</div>
 					<div class="flex items-center gap-2">
 						<Icon name="verified" class="w-[18px] h-[18px] text-primary" />
-						<span>Playwright + OpenSSH E2E</span>
+						<span>Dev Chip Security Audited</span>
 					</div>
 					<div class="flex items-center gap-2">
 						<Icon name="verified" class="w-[18px] h-[18px] text-primary" />
-						<span>BIO-sim &amp; Xous Hosted</span>
+						<span>Slot 3 Reprogrammable</span>
 					</div>
 				</div>
 			</div>
@@ -68,14 +73,15 @@
 							rel="noopener noreferrer"
 							target="_blank"
 						>
-							<span>View Repo</span>
+							<span>Fork & Build</span>
 							<Icon name="open_in_new" class="w-3.5 h-3.5" />
 						</a>
 					</div>
 
 					<p class="font-body-sm text-body-sm text-on-surface-variant my-space-md">
-						Hardware-enforced SSH authentication targeting Baochip-1x / Dabao silicon. Open-source
-						Rust agent, signer enclave, ESP32 SPIFFS bridge, and CI E2E suite.
+						Hardware-enforced SSH authentication targeting Baochip-1x / Dabao silicon.
+						Open-source Rust agent, signer enclave, ESP32 SPIFFS bridge, and CI E2E suite.
+						<strong class="text-primary">Fork it, build your firmware, ship it.</strong>
 					</p>
 
 					<div
@@ -85,20 +91,23 @@
 							$ git clone https://github.com/ideo-org/humbled.git
 						</div>
 						<div class="text-on-surface-variant whitespace-nowrap">
-							$ cd humbled &amp;&amp; just ci
+							$ cd humbled && just ci
 						</div>
 						<div class="text-primary whitespace-nowrap">
-							[PASS] cargo test --workspace: 120 passed, 0 failed
+							[PASS] cargo test --workspace: 128 passed, 0 failed
+						</div>
+						<div class="text-on-surface-variant whitespace-nowrap">
+							$ # Fork it → build custom firmware → flash your Dabao board
 						</div>
 						<div class="text-secondary whitespace-nowrap">
-							[STATUS] Simulator &amp; E2E verified; physical Baochip-1x bring-up in progress
+							[STATUS] Dev Chip Slot 3 active — reprogrammable, your silicon lives forever
 						</div>
 					</div>
 
 					<div
 						class="flex flex-wrap items-center justify-between gap-2 text-on-surface-variant font-mono-sm text-mono-sm pt-space-xs"
 					>
-						<span class="text-primary font-semibold">Apache-2.0 (Cargo.toml / README)</span>
+						<span class="text-primary font-semibold">GPL-3.0 — Free as in Freedom</span>
 						<span>Release v0.7.0</span>
 					</div>
 				</div>

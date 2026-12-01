@@ -154,14 +154,14 @@ export const NAV_LINKS: NavLink[] = [
 	{ id: 'telemetry', label: 'Telemetry Cockpit', href: '#telemetry' },
 	{ id: 'features', label: 'Features', href: '#features' },
 	{ id: 'open-source', label: 'Open Silicon', href: '#open-source' },
-	{ id: 'pricing', label: 'Pilot Batch', href: '#pricing' },
+	{ id: 'pricing', label: 'Enterprise', href: '#pricing' },
 	{ id: 'faq', label: 'FAQ', href: '#faq' }
 ];
 
 export const TRUST_ITEMS: TrustItem[] = [
 	{
-		title: 'APACHE-2.0 OPEN SOURCE',
-		subtitle: 'Host Agent, Signer & Simulator RTL'
+		title: 'GPL-3.0 OPEN SOURCE',
+		subtitle: 'Fork it, build your firmware, ship it'
 	},
 	{
 		title: 'SIMULATOR-TESTED v0.7',
@@ -518,55 +518,56 @@ export const COMPATIBILITY_ROWS: CompatibilityRow[] = [
 export const PRICING_TIERS: PricingTier[] = [
 	{
 		id: 'developer',
-		tierLabel: 'DEVELOPER',
-		badge: 'PILOT BATCH',
-		price: '$65',
-		unit: '/ est. unit',
+		tierLabel: 'OPEN SOURCE / DIY',
+		badge: 'GPLv3',
+		price: 'Free',
+		unit: 'source & simulator',
 		description:
-			'For individual software engineers, site reliability engineers, and security researchers.',
+			'For individual engineers and security researchers running the simulator or flashing their own Dabao boards.',
 		features: [
-			'1x Humbled Baochip-1x Pilot Unit (when hardware ships)',
+			'Full GPLv3 Rust Workspace & Enclave Source',
 			'Open-Source Native OpenSSH Agent Daemon',
-			'Simulator & Hosted Enclave Build Access',
-			'Open Schematics & Hardware Docs'
+			'Hosted Enclave & BIO/Vex Simulator Suites',
+			'Open Schematics, Hardware Docs & Reprogrammable Slot 3'
 		],
-		ctaLabel: 'Request early access',
-		tierHint: 'Developer (1 unit)'
+		ctaLabel: 'Request pilot hardware',
+		tierHint: 'Developer / DIY'
 	},
 	{
 		id: 'team',
 		tierLabel: 'ENGINEERING TEAM',
-		badge: 'PACK OF 5',
-		price: '$290',
-		unit: '/ est. 5 units',
+		badge: 'PILOT BATCH',
+		price: 'Contact Sales',
+		unit: 'pilot allocation',
 		description:
-			'For infrastructure teams and platform groups evaluating hardware-enforced SSH workflows.',
+			'For infrastructure teams and platform groups evaluating hardware-enforced SSH workflows across teams.',
 		features: [
-			'5x Humbled Baochip-1x Pilot Units (when hardware ships)',
+			'Pilot Batch Baochip-1x / Dabao Evaluation Units',
 			'Multi-Key & TOTP Enrollment Tooling',
 			'Backup Key Policy Guidance',
 			'Direct Engineering Feedback Channel'
 		],
-		ctaLabel: 'Request early access',
+		ctaLabel: 'Contact sales',
 		featured: true,
-		tierHint: 'Engineering Team (Pack of 5)'
+		tierHint: 'Engineering Team Pilot'
 	},
 	{
 		id: 'enterprise',
-		tierLabel: 'ENTERPRISE / PILOT',
-		badge: 'CUSTOM',
-		price: 'Custom',
-		unit: 'evaluation',
+		tierLabel: 'ENTERPRISE / CUSTOM',
+		badge: 'CONTACT SALES',
+		price: 'Contact Sales',
+		unit: 'custom deployment',
 		description:
-			'For organizations evaluating custom infrastructure integration and early pilot hardware batches.',
+			'For organizations buying chips in volume, building custom GPLv3 firmware forks, or integrating with bastion infrastructure.',
 		features: [
-			'Dedicated Pilot Evaluation Coordination',
+			'Volume Hardware & Pilot Batch Allocation',
+			'Custom Firmware / Fork Build Support (GPLv3)',
 			'Custom OpenSSH / Bastion Integration Review',
 			'Threat Model & Architecture Walkthrough',
 			'Direct Contact with Project Maintainers'
 		],
-		ctaLabel: 'Contact enterprise',
-		tierHint: 'Enterprise / Pilot evaluation'
+		ctaLabel: 'Contact sales',
+		tierHint: 'Enterprise / Contact Sales'
 	}
 ];
 
@@ -594,7 +595,7 @@ export const FAQ_ITEMS: FaqItem[] = [
 	{
 		question: 'Is Humbled open source?',
 		answer:
-			'Yes. The repository at github.com/ideo-org/humbled specifies Apache-2.0 in Cargo.toml and README.md, containing the Rust workspace, SvelteKit console, ESP32 bridge firmware, and test suites.'
+			'Yes. The entire Humbled stack is published under the GNU General Public License v3.0 (GPLv3). This means enterprises who buy our chips can fork the repository, build custom firmware, adapt the 1P* protocol to their compliance needs, and flash their own Baochip-1x / Dabao boards — with the guarantee that improvements flow back to the community. Dev chips remain reprogrammable via Slot 3 by design, so purchased silicon is never wasted.'
 	},
 	{
 		question: 'When will pilot evaluation units ship?',

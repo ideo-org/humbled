@@ -14,14 +14,14 @@
 	<div class="max-w-7xl mx-auto px-margin lg:px-margin-desktop">
 		<div class="max-w-3xl mb-space-xl">
 			<div class="font-mono-sm text-mono-sm text-primary uppercase tracking-wider mb-2">
-				ACCESS &amp; ALLOCATION
+				PILOT &amp; ENTERPRISE ACCESS
 			</div>
 			<h2 class="font-headline-lg text-headline-lg text-on-surface font-semibold tracking-tight">
-				Reserve your pilot evaluation batch.
+				Deploy Humbled across your team.
 			</h2>
 			<p class="font-body-lg text-body-lg text-on-surface-variant mt-2">
-				Humbled is an open-source prototype in active hardware validation. Early-access pilot
-				allocations are limited and prioritized for engineering teams and contributors.
+				Run the GPLv3 software stack and simulator today, or contact sales for pilot hardware
+				batches and custom enterprise firmware deployments.
 			</p>
 		</div>
 

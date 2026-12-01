@@ -11,7 +11,7 @@
   },
   "keywords": ["humbled", "ssh", "hardware-signer", "contract"],
   "author": "Humbled Team",
-  "license": "Apache-2.0",
+  "license": "GPL-3.0-only",
   "devDependencies": {
     "typescript": "^5.0.0"
   }

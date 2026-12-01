@@ -13,7 +13,7 @@ members = [
 version = "0.1.0"
 edition = "2021"
 authors = ["Hiro", "Humbled Contributors"]
-license = "Apache-2.0"
+license = "GPL-3.0-only"
 
 [workspace.dependencies]
 ed25519-dalek = { version = "2.1", features = ["rand_core", "std"] }

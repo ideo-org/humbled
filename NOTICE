@@ -4,3 +4,11 @@ Address: 590 8th Avenue, Apt 5, San Francisco, CA 94118, US
 
 This project is licensed under the GNU General Public License v3.0 (GPLv3).
 See the LICENSE file at the root of this repository for the full license text.
+
+OPEN-SOURCE ENTERPRISE COMMITMENT
+──────────────────────────────────
+Humbled is designed so that every chip we sell remains useful forever.
+Dev chips keep Slot 3 reprogrammable by design — your silicon is never
+e-waste. Enterprises can fork this repository, build custom firmware,
+and flash their own Baochip-1x / Dabao boards under GPLv3 terms.
+We sell the hardware. You own the stack.
