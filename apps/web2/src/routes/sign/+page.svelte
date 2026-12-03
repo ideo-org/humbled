@@ -1,7 +1,10 @@
 <script lang="ts">
 	import { onMount, onDestroy } from 'svelte';
+	import ChallengeGrid from '#lib/components/ChallengeGrid.svelte';
+	import DirectionPad from '#lib/components/DirectionPad.svelte';
+	import SessionCard from '#lib/components/SessionCard.svelte';
+	import { ChallengeStore } from '#lib/stores/challenge.svelte.js';
 	import {
-		BLE_SERVICE_UUID,
 		DEFAULT_ESP32_SIM_URL,
 		buildPasteFallbackString,
 		bytesToBase64,
@@ -12,11 +15,18 @@
 		type BleDeviceSession
 	} from '../../lib/ble/transport';
 
+	const challengeStore = new ChallengeStore();
+
 	let reqId = $state('');
 	let token = $state('');
 	let localPort = $state('9999');
 	let simUrl = $state(DEFAULT_ESP32_SIM_URL);
-	let currentOrigin = $state('https://humble.ideomind.org');
+	let hasExplicitSim = $state(false);
+	let currentOrigin = $state('https://app.humbled.ideomind.org');
+
+	let skip1pProtocol = $state(true);
+	let signerSessionId = $state('');
+	let autoSignedOnce = $state(false);
 
 	let mode = $state<'device' | 'simulator'>('simulator');
 	let bleSession = $state<BleDeviceSession | null>(null);
@@ -34,15 +44,22 @@
 	let timer: ReturnType<typeof setInterval> | null = null;
 
 	const localApiBase = $derived(`http://127.0.0.1:${localPort}`);
+	const is1pAuthorized = $derived(skip1pProtocol || challengeStore.status === 'Authorized');
 	const buildHash = 'v1.1.0-ble';
 
 	async function applyFragmentFromLocation() {
-		const parsed = parseSignFragment(window.location.hash);
+		const rawHash = window.location.hash;
+		const parsed = parseSignFragment(rawHash);
 		if (parsed) {
 			if (bleSession) {
 				bleSession.disconnect();
 				bleSession = null;
 			}
+			challengeStore.reset();
+			skip1pProtocol = true;
+			signerSessionId = '';
+			autoSignedOnce = false;
+			hasExplicitSim = /(?:^|[#&])sim=/.test(rawHash);
 			completed = false;
 			cancelled = false;
 			submitting = false;
@@ -66,6 +83,50 @@
 		}
 	}
 
+	function handleChallengeKeydown(e: KeyboardEvent) {
+		if (skip1pProtocol || challengeStore.status !== 'Challenging') return;
+		const key = e.key;
+		if (key === 'ArrowUp' || key === 'w' || key === 'W') {
+			e.preventDefault();
+			challengeStore.selectDirection('U');
+		} else if (key === 'ArrowDown' || key === 's' || key === 'S') {
+			e.preventDefault();
+			challengeStore.selectDirection('D');
+		} else if (key === 'ArrowLeft' || key === 'a' || key === 'A') {
+			e.preventDefault();
+			challengeStore.selectDirection('L');
+		} else if (key === 'ArrowRight' || key === 'd' || key === 'D') {
+			e.preventDefault();
+			challengeStore.selectDirection('R');
+		} else if (key === 'x' || key === 'X') {
+			e.preventDefault();
+			challengeStore.selectDirection('S');
+		} else if (key === 'Enter' || key === ' ') {
+			e.preventDefault();
+			if (challengeStore.canSubmit) {
+				void challengeStore.submit();
+			}
+		} else if (key === 'Escape') {
+			e.preventDefault();
+			void handleCancel();
+		}
+	}
+
+	$effect(() => {
+		if (
+			!skip1pProtocol &&
+			challengeStore.status === 'Authorized' &&
+			bleSession &&
+			!autoSignedOnce &&
+			!completed &&
+			!cancelled &&
+			!submitting
+		) {
+			autoSignedOnce = true;
+			void handleApproveAndSign();
+		}
+	});
+
 	onMount(() => {
 		currentOrigin = window.location.origin;
 		void applyFragmentFromLocation();
@@ -74,6 +135,7 @@
 			void applyFragmentFromLocation();
 		};
 		window.addEventListener('hashchange', onHashChange);
+		window.addEventListener('keydown', handleChallengeKeydown);
 
 		timer = setInterval(() => {
 			if (!completed && !cancelled && remainingSecs > 0) {
@@ -87,11 +149,13 @@
 
 		return () => {
 			window.removeEventListener('hashchange', onHashChange);
+			window.removeEventListener('keydown', handleChallengeKeydown);
 		};
 	});
 
 	onDestroy(() => {
 		if (timer) clearInterval(timer);
+		challengeStore.destroy();
 		bleSession?.disconnect();
 		clearSensitiveState();
 	});
@@ -118,6 +182,25 @@
 					if (typeof json.data_to_sign_b64 === 'string') {
 						dataToSignB64 = json.data_to_sign_b64;
 					}
+					if (typeof json.skip_1p_protocol === 'boolean') {
+						skip1pProtocol = json.skip_1p_protocol;
+					}
+					if (typeof json.session_id === 'string' && json.session_id) {
+						signerSessionId = json.session_id;
+					}
+					const hasSimHook =
+						typeof (window as unknown as { __humbledSimSign?: unknown }).__humbledSimSign ===
+						'function';
+					if (!hasExplicitSim && !hasSimHook && isWebBluetoothAvailable() && !bleSession) {
+						mode = 'device';
+						statusMessage = skip1pProtocol
+							? 'Ready to pair with physical ESP32 BLE Bridge.'
+							: '1) Connect physical ESP32 BLE Bridge & 2) Solve 1P* visual challenge.';
+					}
+					if (!skip1pProtocol && signerSessionId && challengeStore.status === 'Idle') {
+						challengeStore.apiBase = localApiBase;
+						await challengeStore.loadSession(signerSessionId);
+					}
 				}
 			}
 		} catch {
@@ -142,10 +225,14 @@
 		errorMessage = '';
 		if (mode === 'device') {
 			try {
+				statusMessage = 'Opening browser Bluetooth chooser...';
 				bleSession = await connectPhysicalBleBridge();
-				statusMessage = `Connected to ${bleSession.deviceName} (${BLE_SERVICE_UUID})`;
+				statusMessage = bleSession.dabaoOnline
+					? `Connected to ${bleSession.deviceName} (Dabao READY)`
+					: `Connected to ${bleSession.deviceName} (${bleSession.statusText})`;
 			} catch (err) {
 				errorMessage = err instanceof Error ? err.message : String(err);
+				statusMessage = 'BLE connection failed or cancelled.';
 			}
 			return;
 		}
@@ -190,6 +277,10 @@
 
 	async function handleApproveAndSign() {
 		if (!reqId) return;
+		if (!is1pAuthorized) {
+			errorMessage = 'Complete the 1P* visual challenge before signing over BLE.';
+			return;
+		}
 		if (!bleSession) {
 			errorMessage = 'Connect a BLE bridge or emulator first.';
 			return;
@@ -197,6 +288,17 @@
 		submitting = true;
 		errorMessage = '';
 		try {
+			if (bleSession.mode === 'device' && !dataToSignB64) {
+				await refreshPendingMetadata();
+				if (!dataToSignB64) {
+					throw new Error(
+						`Pending SSH challenge not found on ${localApiBase}. Check agent port and expiry.`
+					);
+				}
+			}
+			if (bleSession.mode === 'device') {
+				statusMessage = 'Signing SSH challenge on Baochip Dabao over BLE...';
+			}
 			const sigBytes = await bleSession.signPayload({
 				reqId,
 				keyFingerprint,
@@ -206,12 +308,16 @@
 			await submitSignatureBytes(sigBytes);
 		} catch (err) {
 			errorMessage = err instanceof Error ? err.message : String(err);
+			if (bleSession.mode === 'device') {
+				statusMessage = 'Hardware BLE signing failed.';
+			}
 			submitting = false;
 		}
 	}
 
-	function handleCancel() {
+	async function handleCancel() {
 		cancelled = true;
+		await challengeStore.cancel();
 		bleSession?.disconnect();
 		clearSensitiveState();
 		statusMessage = 'Signing request cancelled. No secrets retained.';
@@ -222,7 +328,7 @@
 	<title>Humbled v1.1.0 — BLE Signing Approval</title>
 	<meta
 		http-equiv="content-security-policy"
-		content="default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; connect-src 'self' http://127.0.0.1:*; object-src 'none'; base-uri 'none'; form-action 'none';"
+		content="default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; connect-src 'self' http://127.0.0.1:* http://localhost:* ws://127.0.0.1:* ws://localhost:*; object-src 'none'; base-uri 'none'; form-action 'none';"
 	/>
 </svelte:head>
 
@@ -312,10 +418,10 @@
 					type="button"
 					data-testid="approve-ble-btn"
 					onclick={handleApproveAndSign}
-					disabled={submitting}
+					disabled={submitting || !is1pAuthorized}
 					class="rounded-lg bg-emerald-600 px-4 py-2 text-sm font-medium text-white hover:bg-emerald-500 disabled:opacity-50"
 				>
-					Approve &amp; Sign over BLE
+					{is1pAuthorized ? 'Approve & Sign over BLE' : 'Complete 1P* Challenge First'}
 				</button>
 			{/if}
 
@@ -330,6 +436,72 @@
 			</button>
 		</div>
 	</section>
+
+	{#if !skip1pProtocol && !completed && !cancelled}
+		<section
+			data-testid="v11-1p-challenge-section"
+			class="rounded-2xl border border-outline-variant/60 bg-surface-container-low p-5 text-on-surface space-y-5 shadow-lg"
+		>
+			<div class="flex flex-wrap items-center justify-between gap-2 border-b border-outline-variant/40 pb-3">
+				<div class="flex items-center gap-2">
+					<span class="inline-flex h-2 w-2 rounded-full {is1pAuthorized ? 'bg-emerald-400' : 'bg-primary animate-pulse'}"></span>
+					<span class="text-xs font-mono font-semibold uppercase tracking-wider text-primary">
+						1P* Visual Challenge Protocol
+					</span>
+				</div>
+				<span class="text-[11px] font-mono text-on-surface-variant">
+					{challengeStore.status === 'Challenging'
+						? `Round ${challengeStore.round} of ${challengeStore.totalRounds}`
+						: `Status: ${challengeStore.status}`}
+				</span>
+			</div>
+
+			{#if challengeStore.status === 'Loading'}
+				<div class="py-8 text-center text-xs font-mono text-on-surface-variant">
+					Loading 1P* visual challenge from Humbled enclave...
+				</div>
+			{:else if challengeStore.status === 'Challenging'}
+				<SessionCard
+					sessionId={challengeStore.sessionId || signerSessionId}
+					fingerprint={challengeStore.fingerprint || keyFingerprint}
+					digest={challengeStore.digest || payloadDigest}
+					remainingSeconds={challengeStore.remainingSeconds}
+					urgency={challengeStore.timerUrgency}
+					round={challengeStore.round}
+					totalRounds={challengeStore.totalRounds}
+					status={challengeStore.status}
+					deviceCode={challengeStore.deviceCode}
+				/>
+
+				<ChallengeGrid buckets={challengeStore.buckets} legend={challengeStore.legend} />
+
+				{#if challengeStore.errorMessage}
+					<div class="rounded-lg border border-amber-500/40 bg-amber-500/10 px-4 py-2.5 text-xs font-mono text-amber-300">
+						{challengeStore.errorMessage}
+					</div>
+				{/if}
+
+				<DirectionPad
+					selectedDirection={challengeStore.selectedDirection}
+					canSubmit={challengeStore.canSubmit}
+					isSubmitting={challengeStore.isSubmitting}
+					onSelect={(dir) => challengeStore.selectDirection(dir)}
+					onSubmit={() => challengeStore.submit()}
+					onCancel={() => handleCancel()}
+				/>
+			{:else if challengeStore.status === 'Authorized'}
+				<div class="rounded-lg border border-emerald-500/40 bg-emerald-500/10 px-4 py-3 text-xs font-mono text-emerald-300">
+					1P* visual challenge authorized! {bleSession
+						? 'Signing SSH payload via BLE...'
+						: 'Click "Connect device" above to sign via Humbled-ESP32-BLE.'}
+				</div>
+			{:else if challengeStore.errorMessage || challengeStore.status === 'Failed' || challengeStore.status === 'Expired' || challengeStore.status === 'Error'}
+				<div class="rounded-lg border border-rose-500/40 bg-rose-500/10 px-4 py-3 text-xs font-mono text-rose-300">
+					1P* challenge {challengeStore.status.toLowerCase()}: {challengeStore.errorMessage || 'Authorization denied. Re-run ssh humbled to start a new session.'}
+				</div>
+			{/if}
+		</section>
+	{/if}
 
 	<section class="rounded-lg bg-slate-50 p-4 text-sm space-y-2 border border-slate-200">
 		<div data-testid="status-msg" class="font-medium text-slate-800">{statusMessage}</div>

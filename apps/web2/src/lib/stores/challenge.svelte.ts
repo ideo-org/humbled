@@ -19,6 +19,7 @@ import {
 import { paletteStore } from './palette.svelte.js';
 
 export class ChallengeStore {
+	apiBase = $state<string | undefined>(undefined);
 	sessionId = $state<string>('');
 	deviceCode = $state<string>('');
 	round = $state<number>(1);
@@ -98,7 +99,7 @@ export class ChallengeStore {
 				return;
 			}
 			try {
-				const res = await fetchSessionStatus(this.sessionId);
+				const res = await fetchSessionStatus(this.sessionId, this.apiBase);
 				if (res.ok && res.data) {
 					const state = (res.data.status || res.data.state || '').toLowerCase();
 					if (state.includes('authoriz') || state.includes('complete')) {
@@ -189,7 +190,7 @@ export class ChallengeStore {
 			return;
 		}
 
-		const res = await claimDeviceCode(clean);
+		const res = await claimDeviceCode(clean, this.apiBase);
 
 		if (!res.ok || !res.data) {
 			const err = res.error || 'Unable to verify one-time device code.';
@@ -236,7 +237,7 @@ export class ChallengeStore {
 
 		this.status = 'Loading';
 
-		const res = await fetchChallenge(this.sessionId);
+		const res = await fetchChallenge(this.sessionId, this.apiBase);
 
 		if (!res.ok || !res.data) {
 			const err = res.error || 'Failed to retrieve challenge from enclave';
@@ -309,7 +310,8 @@ export class ChallengeStore {
 			const res = await submitDirectionResponse(
 				this.sessionId,
 				this.round,
-				this.selectedDirection
+				this.selectedDirection,
+				this.apiBase
 			);
 			this.clearTimers();
 			this.isSubmitting = false;
@@ -357,7 +359,7 @@ export class ChallengeStore {
 
 		if (!this.isMock && currentSessionId) {
 			try {
-				await cancelSigningRequest(currentSessionId);
+				await cancelSigningRequest(currentSessionId, this.apiBase);
 			} catch {
 				// Best-effort cancel
 			}

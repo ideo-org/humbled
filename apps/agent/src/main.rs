@@ -115,7 +115,38 @@ fn print_banner(is_mock: bool, backend_target: &str) {
     println!("================================================================================");
 }
 
+/// Load `KEY=VALUE` pairs from `.env` in the current working directory if not already set.
+fn load_dotenv() {
+    let Ok(contents) = std::fs::read_to_string(".env") else {
+        return;
+    };
+    for raw_line in contents.lines() {
+        let line = raw_line.trim();
+        if line.is_empty() || line.starts_with('#') {
+            continue;
+        }
+        let line = line.strip_prefix("export ").map(str::trim).unwrap_or(line);
+        let Some((k, v)) = line.split_once('=') else {
+            continue;
+        };
+        let key = k.trim();
+        if key.is_empty() || env::var_os(key).is_some() {
+            continue;
+        }
+        let val = v.trim();
+        let unquoted = if (val.starts_with('"') && val.ends_with('"') && val.len() >= 2)
+            || (val.starts_with('\'') && val.ends_with('\'') && val.len() >= 2)
+        {
+            &val[1..val.len() - 1]
+        } else {
+            val
+        };
+        env::set_var(key, unquoted);
+    }
+}
+
 fn main() -> io::Result<()> {
+    load_dotenv();
     let args: Vec<String> = env::args().collect();
     let mut is_mock = false;
     let mut use_dabao = false;
@@ -143,7 +174,11 @@ fn main() -> io::Result<()> {
     let mut ble_browser_mode = env::var("HUMBLED_BLE_MODE")
         .map(|v| v == "1" || v.eq_ignore_ascii_case("true"))
         .unwrap_or(false);
-    let mut app_origin = env::var("HUMBLED_APP_ORIGIN")
+    let mut skip_1p_protocol = env::var("SKIP_1P_PROTOCOL")
+        .map(|v| v == "1" || v.eq_ignore_ascii_case("true"))
+        .unwrap_or(false);
+    let mut app_origin = env::var("HUMBLED_APP_URL")
+        .or_else(|_| env::var("HUMBLED_APP_ORIGIN"))
         .unwrap_or_else(|_| humbled_agent::v11_ble::DEFAULT_APP_ORIGIN.to_string());
     let mut request_timeout_secs = env::var("HUMBLED_REQUEST_TIMEOUT_SECS")
         .ok()
@@ -217,7 +252,10 @@ fn main() -> io::Result<()> {
             "--ble" => {
                 ble_browser_mode = true;
             }
-            "--app-origin" => {
+            "--skip-1p" => {
+                skip_1p_protocol = true;
+            }
+            "--app-origin" | "--app-url" => {
                 if i + 1 < args.len() {
                     app_origin = args[i + 1].clone();
                     i += 1;
@@ -275,7 +313,16 @@ fn main() -> io::Result<()> {
                     "  --web-ui, -w <URL>         URL of visual challenge UI (default: http://127.0.0.1:9999)"
                 );
                 println!(
-                    "  --http-listen, -H <ADDR>   Start built-in web2 REST/static coordinator bridge (e.g. 127.0.0.1:9999)"
+                    "  --http-listen, -H <ADDR>   Start built-in web2 REST/static coordinator bridge (e.g. 127.0.0.1:44556)"
+                );
+                println!(
+                    "  --ble                      Enable v1.1.0 BLE browser signing flow (defaults --http-listen to 127.0.0.1:44556)"
+                );
+                println!(
+                    "  --skip-1p                  Skip 1P* visual challenge in BLE mode (or set SKIP_1P_PROTOCOL=1)"
+                );
+                println!(
+                    "  --app-origin, --app-url <URL> Web app origin/URL for BLE signing (or HUMBLED_APP_URL env / .env)"
                 );
                 println!(
                     "  --web-dir <DIR>            Static web2 directory to serve (default: apps/web2/build)"
@@ -304,6 +351,11 @@ fn main() -> io::Result<()> {
             _ => {}
         }
         i += 1;
+    }
+
+    app_origin = app_origin.trim_end_matches('/').to_string();
+    if ble_browser_mode && http_listen.is_none() {
+        http_listen = Some("127.0.0.1:44556".to_string());
     }
 
     print_banner(is_mock, &signer_target);
@@ -412,7 +464,8 @@ fn main() -> io::Result<()> {
                 request_timeout_secs,
                 ble_browser_mode,
             )
-            .with_local_http_port(extracted_port),
+            .with_local_http_port(extracted_port)
+            .with_skip_1p_protocol(skip_1p_protocol),
         )
     };
 

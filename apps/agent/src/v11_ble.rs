@@ -1,7 +1,7 @@
 //! Humbled v1.1.0: Browser-Mediated BLE Signing & Paste Fallback Primitives
 //!
 //! Implements:
-//! - Configurable app origin (`https://humble.ideomind.org` default) and request expiry
+//! - Configurable app origin (`https://app.humbled.ideomind.org` default) and request expiry
 //! - One-time fragment token generation & single-use validation
 //! - Agent-side OpenSSH Ed25519 signature verification (PRD Section 4)
 //! - `HMBL1:<base64url>` paste fallback encoding, checksum verification, and decoding
@@ -16,7 +16,7 @@ use rand::RngCore;
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 
-pub const DEFAULT_APP_ORIGIN: &str = "https://humble.ideomind.org";
+pub const DEFAULT_APP_ORIGIN: &str = "https://app.humbled.ideomind.org";
 pub const DEFAULT_REQUEST_TIMEOUT_SECS: u64 = 60;
 pub const MAX_V11_BODY_BYTES: usize = 16 * 1024;
 pub const MAX_PASTE_STRING_BYTES: usize = 4096;
@@ -49,6 +49,8 @@ pub struct PendingPublicDetails {
     pub remaining_secs: u64,
     pub payload_digest: String,
     pub data_to_sign_b64: String,
+    pub signer_session_id: Option<String>,
+    pub skip_1p_protocol: bool,
 }
 
 /// Generates a 128-bit CSPRNG request ID (`req-<32 hex chars>`).
@@ -68,6 +70,8 @@ pub struct PendingSignEntry {
     pub expires_at: Instant,
     pub consumed: bool,
     pub submitted_signature: Option<Vec<u8>>,
+    pub signer_session_id: Option<String>,
+    pub skip_1p_protocol: bool,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -116,6 +120,28 @@ impl PendingSignRegistry {
         data_to_sign: Vec<u8>,
         timeout: Duration,
     ) -> Result<String, SubmitError> {
+        self.begin_with_1p(
+            req_id,
+            key_fingerprint,
+            ssh_public_key_blob,
+            data_to_sign,
+            timeout,
+            None,
+            true,
+        )
+    }
+
+    /// Registers a new pending request with optional linked 1P* signer session tracking.
+    pub fn begin_with_1p(
+        &self,
+        req_id: String,
+        key_fingerprint: String,
+        ssh_public_key_blob: Vec<u8>,
+        data_to_sign: Vec<u8>,
+        timeout: Duration,
+        signer_session_id: Option<String>,
+        skip_1p_protocol: bool,
+    ) -> Result<String, SubmitError> {
         let mut guard = self.inner.lock().unwrap_or_else(|e| e.into_inner());
         if let Some(existing) = guard.as_ref() {
             if !existing.consumed && Instant::now() < existing.expires_at {
@@ -137,9 +163,21 @@ impl PendingSignRegistry {
             expires_at: Instant::now() + timeout,
             consumed: false,
             submitted_signature: None,
+            signer_session_id,
+            skip_1p_protocol,
         });
 
         Ok(token)
+    }
+
+    /// Returns `(signer_session_id, skip_1p_protocol)` for an active pending request.
+    pub fn check_1p_requirement(&self, req_id: &str) -> Option<(Option<String>, bool)> {
+        let guard = self.inner.lock().unwrap_or_else(|e| e.into_inner());
+        let entry = guard.as_ref()?;
+        if entry.req_id != req_id || entry.consumed || Instant::now() >= entry.expires_at {
+            return None;
+        }
+        Some((entry.signer_session_id.clone(), entry.skip_1p_protocol))
     }
 
     /// Clears the pending request if `req_id` matches (or unconditionally if empty) (AG-09).
@@ -181,6 +219,8 @@ impl PendingSignRegistry {
             remaining_secs: rem,
             payload_digest,
             data_to_sign_b64,
+            signer_session_id: entry.signer_session_id.clone(),
+            skip_1p_protocol: entry.skip_1p_protocol,
         })
     }
 

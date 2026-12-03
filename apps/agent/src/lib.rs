@@ -229,6 +229,7 @@ pub struct HostedBackend {
     local_http_port: u16,
     fallback_pubkey_path: Option<std::path::PathBuf>,
     disable_browser_launch: bool,
+    skip_1p_protocol: bool,
 }
 
 impl HostedBackend {
@@ -245,6 +246,7 @@ impl HostedBackend {
             local_http_port: 9999,
             fallback_pubkey_path: None,
             disable_browser_launch: false,
+            skip_1p_protocol: false,
         }
     }
 
@@ -261,6 +263,7 @@ impl HostedBackend {
             local_http_port: 9999,
             fallback_pubkey_path: None,
             disable_browser_launch: false,
+            skip_1p_protocol: false,
         }
     }
 
@@ -285,6 +288,7 @@ impl HostedBackend {
             local_http_port: 9999,
             fallback_pubkey_path: None,
             disable_browser_launch: false,
+            skip_1p_protocol: false,
         }
     }
 
@@ -302,6 +306,11 @@ impl HostedBackend {
 
     pub fn with_browser_launch_disabled(mut self, disabled: bool) -> Self {
         self.disable_browser_launch = disabled;
+        self
+    }
+
+    pub fn with_skip_1p_protocol(mut self, skip: bool) -> Self {
+        self.skip_1p_protocol = skip;
         self
     }
 
@@ -530,12 +539,18 @@ impl AgentBackend for HostedBackend {
 
         let frag_token = self
             .pending_registry
-            .begin(
+            .begin_with_1p(
                 correlation_id.clone(),
                 key_fingerprint.clone(),
                 wire_public_key.to_vec(),
                 data.to_vec(),
                 std::time::Duration::from_secs(session_timeout_secs),
+                if signer_session_active {
+                    Some(session_id.clone())
+                } else {
+                    None
+                },
+                self.skip_1p_protocol,
             )
             .map_err(|e| AgentError::SigningFailed(e.to_string()))?;
 
@@ -662,6 +677,7 @@ impl AgentBackend for HostedBackend {
 
         let start_time = std::time::Instant::now();
         let timeout = std::time::Duration::from_secs(session_timeout_secs);
+        let mut announced_1p_auth = false;
 
         let signing_result = (|| -> Result<Vec<u8>, AgentError> {
             loop {
@@ -701,10 +717,19 @@ impl AgentBackend for HostedBackend {
 
                         match status.state {
                             SessionState::Authorized => {
-                                println!(
-                                    "[HUMBLED AUTH] Microkernel verification succeeded! Signing payload..."
-                                );
-                                break;
+                                if self.ble_browser_mode {
+                                    if !announced_1p_auth {
+                                        println!(
+                                            "[HUMBLED AUTH] 1P* visual challenge authorized! Waiting for hardware BLE signature..."
+                                        );
+                                        announced_1p_auth = true;
+                                    }
+                                } else {
+                                    println!(
+                                        "[HUMBLED AUTH] Microkernel verification succeeded! Signing payload..."
+                                    );
+                                    break;
+                                }
                             }
                             SessionState::Failed => {
                                 println!("[HUMBLED AUTH] Visual challenge failed: authorization denied by microkernel.");
