@@ -1,0 +1,20 @@
+{
+  "name": "humbled-wasm-enclave",
+  "type": "module",
+  "collaborators": [
+    "Hiro",
+    "Humbled Contributors"
+  ],
+  "version": "0.1.0",
+  "license": "GPL-3.0-only",
+  "files": [
+    "humbled_wasm_enclave_bg.wasm",
+    "humbled_wasm_enclave.js",
+    "humbled_wasm_enclave.d.ts"
+  ],
+  "main": "humbled_wasm_enclave.js",
+  "types": "humbled_wasm_enclave.d.ts",
+  "sideEffects": [
+    "./snippets/*"
+  ]
+}

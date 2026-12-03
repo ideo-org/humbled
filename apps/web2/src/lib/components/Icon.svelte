@@ -27,7 +27,10 @@
 		| 'refresh'
 		| 'settings'
 		| 'arrow_right'
-		| 'arrow_back';
+		| 'arrow_back'
+		| 'bluetooth'
+		| 'open_in_new'
+		| 'power';
 
 	interface Props {
 		name: IconName;
@@ -125,5 +128,14 @@
 	{:else if name === 'arrow_back'}
 		<line x1="19" y1="12" x2="5" y2="12" />
 		<polyline points="12 19 5 12 12 5" />
+	{:else if name === 'bluetooth'}
+		<polyline points="6.5 6.5 17.5 17.5 12 23 12 1 17.5 6.5 6.5 17.5" />
+	{:else if name === 'open_in_new'}
+		<path d="M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6" />
+		<polyline points="15 3 21 3 21 9" />
+		<line x1="10" y1="14" x2="21" y2="3" />
+	{:else if name === 'power'}
+		<path d="M18.36 6.64a9 9 0 1 1-12.73 0" />
+		<line x1="12" y1="2" x2="12" y2="12" />
 	{/if}
 </svg>

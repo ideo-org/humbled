@@ -1,6 +1,6 @@
 <script lang="ts">
 	import logo from '#lib/assets/humbled-logo.png';
-	import { GITHUB_REPO_URL, SECURITY_EMAIL } from '#lib/data/landing.js';
+	import { APP_URL, GITHUB_REPO_URL, SECURITY_EMAIL } from '#lib/data/landing.js';
 </script>
 
 <footer class="w-full bg-surface-container-lowest border-t border-outline-variant/40">
@@ -11,11 +11,11 @@
 			<div class="flex items-center gap-space-sm">
 				<span class="w-2 h-2 rounded-full bg-primary shrink-0"></span>
 				<span class="font-mono-sm text-mono-sm text-on-surface font-medium uppercase tracking-wider">
-					Prototype Stage
+					v1.1 Wireless + Hardware
 				</span>
 				<span class="text-on-surface-variant font-mono-sm text-mono-sm">
-					— Simulator-tested software stack (v0.7.0); physical Baochip-1x hardware validation in
-					progress.
+					— Native OpenSSH IPC, Chrome Web Bluetooth BLE Bridge, and in-browser Rust WASM enclave at
+					<a href={APP_URL} target="_blank" rel="noopener noreferrer" class="text-primary hover:underline">app.humbled.ideomind.org</a>.
 				</span>
 			</div>
 			<div class="font-mono-sm text-mono-sm text-on-surface-variant shrink-0">
@@ -26,8 +26,10 @@
 		<div class="flex flex-col md:flex-row items-start md:items-center justify-between gap-space-lg mb-space-xl">
 			<div class="space-y-space-xs">
 				<div class="flex items-center gap-space-sm">
-					<img src={logo} alt="Humbled" class="h-6 w-auto object-contain brightness-0 invert" />
-					<span class="font-mono-sm text-mono-sm text-on-surface-variant">v0.7.0</span>
+					<a href="/" aria-label="Humbled landing page" class="hover:opacity-90 transition-opacity">
+						<img src={logo} alt="Humbled" class="h-6 w-auto object-contain brightness-0 invert" />
+					</a>
+					<span class="font-mono-sm text-mono-sm text-primary">v1.1.0</span>
 				</div>
 				<p class="font-body-sm text-body-sm text-on-surface-variant">
 					Open-source enclave-enforced OpenSSH authentication.
@@ -35,6 +37,17 @@
 			</div>
 
 			<nav class="flex flex-wrap items-center gap-space-md font-mono-sm text-mono-sm" aria-label="Footer">
+				<a
+					class="text-primary font-semibold hover:underline"
+					href={APP_URL}
+					rel="noopener noreferrer"
+					target="_blank"
+				>
+					Web App (app.humbled.ideomind.org)
+				</a>
+				<a class="text-on-surface-variant hover:text-primary transition-colors" href="/#pricing">
+					Enterprise
+				</a>
 				<a class="text-on-surface-variant hover:text-primary transition-colors" href="/privacy">
 					Privacy
 				</a>

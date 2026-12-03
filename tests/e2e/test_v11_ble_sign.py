@@ -97,7 +97,10 @@ def main() -> int:
             assert current_hash == "", f"Expected scrubbed hash, got {current_hash!r}"
 
             badge = page.get_by_test_id("mode-badge").inner_text().strip()
-            assert badge.lower() == "simulator", f"Expected Simulator badge, got {badge!r}"
+            assert badge.lower() == "physical", f"Expected physical default badge, got {badge!r}"
+            page.get_by_test_id("mode-simulator-btn").click()
+            sim_badge = page.get_by_test_id("mode-badge").inner_text().strip()
+            assert sim_badge.lower() == "simulator", f"Expected Simulator badge after switch, got {sim_badge!r}"
             req_text = page.get_by_test_id("req-id").inner_text().strip()
             assert req_text == "req-e2e-001", f"Expected req-e2e-001, got {req_text!r}"
 
@@ -165,6 +168,7 @@ def main() -> int:
                 assert wait_for_port(esp32_port), "sim/esp32/runner.py failed to start"
 
                 page.unroute("**/api/v1.1/sign-result")
+                page.evaluate("() => { delete window.__humbledSimSign; }")
                 sim_url = f"http://127.0.0.1:{esp32_port}"
                 page.goto(
                     f"{origin}/sign#req=req-e2e-ble-real&tok=tok-real-789&port=59998&sim={sim_url}",

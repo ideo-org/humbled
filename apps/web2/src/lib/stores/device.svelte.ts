@@ -1,0 +1,406 @@
+import {
+	connectPhysicalBleBridge,
+	isWebBluetoothAvailable,
+	type BleDeviceSession,
+	type BleTelemetryInfo
+} from '../ble/transport.js';
+import type { DabaoSiliconTelemetry, SignerInfo } from '../types/protocol.js';
+import { relayStore } from './relay.svelte.js';
+import { WASM_OP, wasmEnclave } from './wasm.svelte.js';
+
+export type DeviceConnectionMode = 'disconnected' | 'ble' | 'local' | 'wasm';
+
+const MODE_STORAGE_KEY = 'humbled_preferred_connection';
+
+class DeviceStore {
+	mode = $state<DeviceConnectionMode>('disconnected');
+	connecting = $state(false);
+	connectingTarget = $state<'ble' | 'local' | 'wasm' | null>(null);
+	modalOpen = $state(false);
+	error = $state<string | null>(null);
+
+	deviceName = $state('');
+	firmwareVersion = $state('');
+	statusText = $state('DISCONNECTED');
+	dabaoOnline = $state(false);
+	fingerprint = $state('');
+	authorizedKeysLine = $state('');
+	owcCounter = $state<number | null>(null);
+	hardwareAttached = $state(false);
+	totpAugmented = $state(false);
+
+	bleSession = $state<BleDeviceSession | null>(null);
+	private detachBleDisconnect: (() => void) | null = null;
+	private startupPromise: Promise<void> | null = null;
+
+	get isConnected(): boolean {
+		return this.mode !== 'disconnected';
+	}
+
+	get isSimulated(): boolean {
+		return this.mode === 'wasm';
+	}
+
+	get shortFingerprint(): string {
+		if (!this.fingerprint) return '';
+		const clean = this.fingerprint.replace(/^SHA256:/, '');
+		if (clean.length <= 12) return clean;
+		return `${clean.slice(0, 6)}…${clean.slice(-4)}`;
+	}
+
+	get transportBadge(): string {
+		switch (this.mode) {
+			case 'ble':
+				return 'BLE GATT';
+			case 'local':
+				return this.hardwareAttached ? 'USB-C' : 'LOCAL';
+			case 'wasm':
+				return 'WASM SIM';
+			default:
+				return 'OFFLINE';
+		}
+	}
+
+	get webBluetoothSupported(): boolean {
+		return isWebBluetoothAvailable();
+	}
+
+	openConnectModal() {
+		this.error = null;
+		this.modalOpen = true;
+	}
+
+	closeConnectModal() {
+		this.modalOpen = false;
+	}
+
+	async connectBle(): Promise<boolean> {
+		this.error = null;
+		this.connecting = true;
+		this.connectingTarget = 'ble';
+		try {
+			this.cleanupBleOnly();
+			relayStore.setRelayUrl('');
+			const session = await connectPhysicalBleBridge();
+			this.bleSession = session;
+			this.detachBleDisconnect =
+				session.onDisconnect?.(() => {
+					if (this.mode === 'ble') {
+						this.resetState();
+						this.error = 'ESP32 BLE bridge disconnected.';
+					}
+				}) ?? null;
+
+			this.mode = 'ble';
+			this.deviceName = session.deviceName || 'Humbled-ESP32-BLE';
+			this.firmwareVersion = session.firmwareVersion || 'esp32-ble v1.1.0';
+			this.dabaoOnline = Boolean(session.dabaoOnline);
+			this.statusText = session.dabaoOnline ? 'READY' : session.statusText || 'DEVICE_ABSENT';
+			this.hardwareAttached = Boolean(session.dabaoOnline);
+			this.totpAugmented = false;
+			if (session.publicKeyInfo) {
+				this.fingerprint = session.publicKeyInfo.fingerprint;
+				this.authorizedKeysLine = session.publicKeyInfo.authorizedKeysLine;
+				this.owcCounter = session.publicKeyInfo.owc;
+			}
+			this.savePreferredMode('ble');
+			return true;
+		} catch (err) {
+			this.error = err instanceof Error ? err.message : String(err);
+			return false;
+		} finally {
+			this.connecting = false;
+			this.connectingTarget = null;
+		}
+	}
+
+	async connectLocal(customUrl?: string, silent = false): Promise<boolean> {
+		if (!silent) {
+			this.error = null;
+			this.connecting = true;
+			this.connectingTarget = 'local';
+		}
+		try {
+			if (customUrl !== undefined) {
+				relayStore.setRelayUrl(customUrl);
+			}
+			const candidates = customUrl !== undefined
+				? [relayStore.apiBase]
+				: Array.from(
+						new Set([
+							relayStore.apiBase,
+							'',
+							'http://127.0.0.1:9999',
+							'http://127.0.0.1:44556'
+						])
+					);
+
+			for (const base of candidates) {
+				if (base === '' && typeof window !== 'undefined' && window.location.hostname.endsWith('ideomind.org')) {
+					// On static Cloudflare production hosting, same-origin has no local agent API
+					continue;
+				}
+				try {
+					const infoRes = await fetch(`${base}/api/info`, {
+						headers: { Accept: 'application/json' },
+						signal: AbortSignal.timeout(1500)
+					});
+					const contentType = infoRes.headers.get('content-type') || '';
+					if (!infoRes.ok || !contentType.includes('application/json')) continue;
+					const infoJson = (await infoRes.json()) as {
+						ok?: boolean;
+						data?: SignerInfo;
+						version?: SignerInfo['version'];
+						public_key?: SignerInfo['public_key'];
+						auth?: SignerInfo['auth'];
+						transport?: SignerInfo['transport'];
+					};
+					if (!infoJson.ok) continue;
+					const info: SignerInfo = infoJson.data ?? {
+						version: infoJson.version,
+						public_key: infoJson.public_key,
+						auth: infoJson.auth,
+						transport: infoJson.transport
+					};
+					if (!info.version && !info.public_key) continue;
+					if (silent && (this.mode !== 'disconnected' || this.modalOpen)) return false;
+
+					this.cleanupBleOnly();
+					if (base && base !== relayStore.apiBase) {
+						relayStore.setRelayUrl(base);
+					}
+					this.mode = 'local';
+					this.hardwareAttached = Boolean(info.transport?.hardware_serial_attached);
+					this.deviceName = this.hardwareAttached
+						? 'Baochip Dabao (USB-C)'
+						: base
+							? `Humbled Agent (${base.replace(/^https?:\/\//, '')})`
+							: 'Humbled Local Relay';
+					this.firmwareVersion = info.version
+						? `${info.version.implementation || info.version.name || 'humbled-signer'} v${info.version.version || '1.1'}`
+						: 'humbled-signer';
+					this.fingerprint = info.public_key?.fingerprint || '';
+					this.authorizedKeysLine = info.public_key?.authorized_keys_line || '';
+					this.totpAugmented = Boolean(info.auth?.totp_augmented);
+					this.dabaoOnline = true;
+					this.statusText = 'READY';
+
+					// Best-effort telemetry fetch for OWC counter
+					try {
+						const tRes = await fetch(`${base}/api/telemetry`, {
+							headers: { Accept: 'application/json' },
+							signal: AbortSignal.timeout(1200)
+						});
+						if (tRes.ok) {
+							const tJson = (await tRes.json()) as { ok?: boolean; data?: DabaoSiliconTelemetry };
+							if (tJson.ok && tJson.data) {
+								this.owcCounter = tJson.data.owc_monotonic_counter;
+								if (tJson.data.tamper_mesh_status?.includes('BREACHED')) {
+									this.statusText = 'TAMPERED';
+								}
+							}
+						}
+					} catch {
+						// Ignore telemetry failure
+					}
+
+					this.savePreferredMode('local');
+					return true;
+				} catch {
+					// Try next candidate
+				}
+			}
+
+			if (!silent) {
+				this.error =
+					'No local humbled-agent or ESP32 HTTP bridge detected on localhost:9999 / :44556.';
+			}
+			return false;
+		} finally {
+			if (!silent) {
+				this.connecting = false;
+				this.connectingTarget = null;
+			}
+		}
+	}
+
+	async connectWasm(): Promise<boolean> {
+		this.error = null;
+		this.connecting = true;
+		this.connectingTarget = 'wasm';
+		try {
+			this.cleanupBleOnly();
+			relayStore.setRelayUrl('');
+			const res = await wasmEnclave.getInfo<{
+				version?: { name?: string; version?: string };
+				public_key?: { fingerprint?: string; authorized_keys_line?: string };
+				telemetry?: DabaoSiliconTelemetry;
+			}>();
+			if (!res.ok || !res.data) {
+				throw new Error(res.error || 'Failed to start Rust WASM enclave');
+			}
+			this.mode = 'wasm';
+			this.deviceName = 'Rust WASM Enclave (Simulated)';
+			this.firmwareVersion = `${res.data.version?.name || 'humbled-wasm'} v${res.data.version?.version || '1.1'}`;
+			this.fingerprint = res.data.public_key?.fingerprint || '';
+			this.authorizedKeysLine = res.data.public_key?.authorized_keys_line || '';
+			this.owcCounter = res.data.telemetry?.owc_monotonic_counter ?? 0;
+			this.dabaoOnline = true;
+			this.hardwareAttached = false;
+			this.totpAugmented = false;
+			this.statusText = res.data.telemetry?.tamper_mesh_status?.includes('BREACHED')
+				? 'TAMPERED'
+				: 'SIMULATED';
+			this.savePreferredMode('wasm');
+			return true;
+		} catch (err) {
+			this.error = err instanceof Error ? err.message : String(err);
+			return false;
+		} finally {
+			this.connecting = false;
+			this.connectingTarget = null;
+		}
+	}
+
+	async refresh(): Promise<void> {
+		if (this.mode === 'ble' && this.bleSession) {
+			try {
+				const pingInfo = await this.bleSession.ping?.();
+				this.dabaoOnline = Boolean(pingInfo?.dabao_online);
+				this.statusText = this.dabaoOnline ? 'READY' : 'DEVICE_ABSENT';
+				this.hardwareAttached = this.dabaoOnline;
+				if (this.dabaoOnline && this.bleSession.getPublicKey) {
+					const pk = await this.bleSession.getPublicKey();
+					this.fingerprint = pk.fingerprint;
+					this.authorizedKeysLine = pk.authorizedKeysLine;
+					this.owcCounter = pk.owc;
+				}
+			} catch (err) {
+				this.error = err instanceof Error ? err.message : String(err);
+			}
+		} else if (this.mode === 'local') {
+			await this.connectLocal(relayStore.apiBase || undefined, false);
+		} else if (this.mode === 'wasm') {
+			await this.refreshWasmSnapshot();
+		}
+	}
+
+	async probeBleTelemetry(): Promise<BleTelemetryInfo | null> {
+		if (this.mode !== 'ble' || !this.bleSession?.getTelemetry) return null;
+		this.error = null;
+		try {
+			const tel = await this.bleSession.getTelemetry();
+			this.dabaoOnline = true;
+			this.hardwareAttached = true;
+			this.statusText = tel.status || 'READY';
+			this.owcCounter = tel.owc;
+			return tel;
+		} catch (err) {
+			this.dabaoOnline = false;
+			this.hardwareAttached = false;
+			this.statusText = 'DEVICE_ABSENT';
+			this.error = err instanceof Error ? err.message : String(err);
+			return null;
+		}
+	}
+
+	async refreshWasmSnapshot(): Promise<void> {
+		if (this.mode !== 'wasm') return;
+		const telemRes = await wasmEnclave.callOpcode<DabaoSiliconTelemetry>(WASM_OP.GET_DABAO_TELEMETRY);
+		const pkRes = await wasmEnclave.callOpcode<{ fingerprint?: string; authorized_keys_line?: string }>(
+			WASM_OP.GET_PUBLIC_KEY
+		);
+		if (telemRes.ok && telemRes.data) {
+			this.owcCounter = telemRes.data.owc_monotonic_counter;
+			this.statusText = telemRes.data.tamper_mesh_status?.includes('BREACHED')
+				? 'TAMPERED'
+				: 'SIMULATED';
+		}
+		if (pkRes.ok && pkRes.data) {
+			this.fingerprint = pkRes.data.fingerprint || '';
+			this.authorizedKeysLine = pkRes.data.authorized_keys_line || '';
+		} else {
+			this.fingerprint = '';
+			this.authorizedKeysLine = '';
+		}
+	}
+
+	disconnect() {
+		this.cleanupBleOnly();
+		this.resetState();
+		relayStore.setRelayUrl('');
+		this.savePreferredMode('disconnected');
+	}
+
+	async autoProbeOnStartup(): Promise<void> {
+		if (this.startupPromise) return this.startupPromise;
+		this.startupPromise = (async () => {
+			let savedMode: string | null = null;
+			if (typeof window !== 'undefined') {
+				try {
+					savedMode = window.localStorage.getItem(MODE_STORAGE_KEY);
+				} catch {
+					// Ignore storage access restrictions
+				}
+			}
+
+			// 1. Honor explicit WASM sandbox or explicit Disconnect across page navigations
+			if (savedMode === 'wasm') {
+				await this.connectWasm();
+				return;
+			}
+			if (savedMode === 'disconnected') {
+				return;
+			}
+
+			// 2. Otherwise probe live local HTTP agent / Dabao if reachable
+			await this.connectLocal(undefined, true);
+		})();
+		return this.startupPromise;
+	}
+
+	async whenReady(): Promise<void> {
+		if (this.startupPromise) {
+			await this.startupPromise;
+		}
+	}
+
+	private cleanupBleOnly() {
+		if (this.detachBleDisconnect) {
+			this.detachBleDisconnect();
+			this.detachBleDisconnect = null;
+		}
+		if (this.bleSession) {
+			try {
+				this.bleSession.disconnect();
+			} catch {
+				// Ignore disconnect error
+			}
+			this.bleSession = null;
+		}
+	}
+
+	private resetState() {
+		this.mode = 'disconnected';
+		this.deviceName = '';
+		this.firmwareVersion = '';
+		this.statusText = 'DISCONNECTED';
+		this.dabaoOnline = false;
+		this.fingerprint = '';
+		this.authorizedKeysLine = '';
+		this.owcCounter = null;
+		this.hardwareAttached = false;
+		this.totpAugmented = false;
+	}
+
+	private savePreferredMode(mode: DeviceConnectionMode) {
+		if (typeof window === 'undefined') return;
+		try {
+			window.localStorage.setItem(MODE_STORAGE_KEY, mode);
+		} catch {
+			// Ignore storage restrictions
+		}
+	}
+}
+
+export const deviceStore = new DeviceStore();

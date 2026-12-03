@@ -290,10 +290,7 @@ fn test_v11_128bit_req_id_port_urls_and_redaction() {
     let redacted = build_redacted_sign_url(DEFAULT_APP_ORIGIN, &r1);
     assert!(!redacted.contains("secret-tok"));
     assert!(!redacted.contains("tok="));
-    assert_eq!(
-        redacted,
-        format!("{DEFAULT_APP_ORIGIN}/sign#req={r1}")
-    );
+    assert_eq!(redacted, format!("{DEFAULT_APP_ORIGIN}/sign#req={r1}"));
 }
 
 #[test]

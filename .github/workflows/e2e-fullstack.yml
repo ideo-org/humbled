@@ -35,7 +35,7 @@ jobs:
         run: python tests/e2e/test_ci_repo_hygiene.py
 
   contract-and-esp32-sim:
-    name: Contract, TOTP Lifecycle & ESP32 SPIFFS Simulator
+    name: Contract, TOTP Lifecycle & ESP32 BLE Bridge Simulator
     runs-on: ubuntu-latest
     steps:
       - name: Checkout repository
@@ -47,11 +47,6 @@ jobs:
       - name: Rust Cache
         uses: Swatinem/rust-cache@v2
 
-      - name: Setup Bun runtime
-        uses: oven-sh/setup-bun@v2
-        with:
-          bun-version: latest
-
       - name: Setup Python
         uses: actions/setup-python@v5
         with:
@@ -59,12 +54,6 @@ jobs:
 
       - name: Build Rust binaries (signer & bridge)
         run: cargo build --bin humbled-signer --bin humbled-xous-bridge
-
-      - name: Build apps/web2 static UI
-        working-directory: apps/web2
-        run: |
-          bun install --frozen-lockfile
-          bun run build
 
       - name: Run HMBL wire & HTTP REST client contract suite
         run: python tests/client-contract/test_contract.py
@@ -75,7 +64,7 @@ jobs:
           python tools/development-enrollment/rotate.py --path /tmp/ci_totp.toml
           rm -f /tmp/ci_totp.toml
 
-      - name: Verify ESP32 SPIFFS budget & simulated device bridge
+      - name: Verify simulated ESP32 BLE GATT bridge
         run: python tests/e2e/test_ci_esp32_bridge.py
 
   fullstack-e2e:

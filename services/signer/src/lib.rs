@@ -14,8 +14,11 @@ use sha2::{Digest, Sha256};
 use std::collections::HashMap;
 use std::path::Path;
 use std::sync::{Arc, Mutex};
+#[cfg(not(target_arch = "wasm32"))]
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 use thiserror::Error;
+#[cfg(target_arch = "wasm32")]
+use web_time::{Duration, SystemTime, UNIX_EPOCH};
 
 use humbled_protocol::*;
 
@@ -25,7 +28,9 @@ pub use authorization::*;
 pub mod dabao_enclave;
 pub use dabao_enclave::*;
 
+#[cfg(not(target_arch = "wasm32"))]
 pub mod dabao_serial;
+#[cfg(not(target_arch = "wasm32"))]
 pub use dabao_serial::*;
 
 pub const SIGNER_NAME: &str = "humbled-signer";
@@ -185,6 +190,7 @@ struct SignerInner {
     throttle_admin: ExponentialThrottle,
     admin_manager: AdminSessionManager,
     enclave: DabaoEnclave,
+    #[cfg(not(target_arch = "wasm32"))]
     hardware: Option<Arc<DabaoSerialHardware>>,
     hardware_pubkey_raw: Option<[u8; 32]>,
     events: std::collections::VecDeque<EventRecord>,
@@ -301,6 +307,7 @@ impl SignerService {
                 ),
                 admin_manager: AdminSessionManager::new(),
                 enclave: DabaoEnclave::new(),
+                #[cfg(not(target_arch = "wasm32"))]
                 hardware: None,
                 hardware_pubkey_raw: None,
                 events: std::collections::VecDeque::new(),
@@ -362,6 +369,7 @@ impl SignerService {
                 ),
                 admin_manager: AdminSessionManager::new(),
                 enclave: DabaoEnclave::new(),
+                #[cfg(not(target_arch = "wasm32"))]
                 hardware: None,
                 hardware_pubkey_raw: None,
                 events: std::collections::VecDeque::new(),
@@ -596,7 +604,10 @@ impl SignerService {
     }
 
     /// Registers a public-key-only OpenSSH `ssh-ed25519` line (no private key, for BLE-only signing).
-    pub fn load_public_key_only(&self, authorized_key_line: &str) -> Result<PublicKeyInfo, SignerError> {
+    pub fn load_public_key_only(
+        &self,
+        authorized_key_line: &str,
+    ) -> Result<PublicKeyInfo, SignerError> {
         let mut parts = authorized_key_line.trim().splitn(3, char::is_whitespace);
         let alg = parts.next().unwrap_or("");
         let b64 = parts.next().unwrap_or("");
@@ -625,7 +636,10 @@ impl SignerService {
             .inner
             .lock()
             .map_err(|e| SignerError::Internal(e.to_string()))?;
-        lock.hardware = None;
+        #[cfg(not(target_arch = "wasm32"))]
+        {
+            lock.hardware = None;
+        }
         lock.hardware_pubkey_raw = Some(raw_pub);
         lock.keys.clear();
         lock.keys.push(hw_managed);
@@ -634,6 +648,7 @@ impl SignerService {
     }
 
     /// Attaches a physical Baochip Dabao hardware enclave over USB CDC-ACM serial.
+    #[cfg(not(target_arch = "wasm32"))]
     pub fn attach_hardware_serial(
         &self,
         hw: DabaoSerialHardware,
@@ -681,11 +696,14 @@ impl SignerService {
 
     /// Service capabilities metadata.
     pub fn get_capabilities(&self) -> CapabilitiesInfo {
+        #[cfg(not(target_arch = "wasm32"))]
         let hw_active = self
             .inner
             .lock()
             .map(|l| l.hardware.is_some())
             .unwrap_or(false);
+        #[cfg(target_arch = "wasm32")]
+        let hw_active = false;
         CapabilitiesInfo {
             algorithms: vec![SSH_KEY_TYPE.to_string()],
             max_payload_len: MAX_PAYLOAD_LEN,
@@ -2099,35 +2117,45 @@ impl SignerService {
             key.pubkey_info.public_key_raw.clone()
         };
 
-        let hw_match = lock
-            .hardware
-            .as_ref()
-            .filter(|_| {
-                lock.hardware_pubkey_raw
-                    .map(|pk| pk.as_slice() == key_pub_raw.as_slice())
-                    .unwrap_or(false)
-            })
-            .cloned();
+        #[cfg(not(target_arch = "wasm32"))]
+        let hw_sig: Option<[u8; 64]> = {
+            let hw_match = lock
+                .hardware
+                .as_ref()
+                .filter(|_| {
+                    lock.hardware_pubkey_raw
+                        .map(|pk| pk.as_slice() == key_pub_raw.as_slice())
+                        .unwrap_or(false)
+                })
+                .cloned();
+            if let Some(hw) = hw_match {
+                let hw_res = hw.sign(payload).map_err(|e| {
+                    SignerError::Internal(format!("Dabao hardware sign error: {e}"))
+                })?;
+                lock.enclave.owc.reset(hw_res.owc);
+                lock.record_event(
+                    &corr_id,
+                    "[REAL HARDWARE EVENT]",
+                    "DABAO_SILICON_SIGN",
+                    &format!(
+                        "Ed25519 signature generated on physical Baochip Dabao ({})",
+                        hw.port_path()
+                    ),
+                    Some(&format!(
+                        "owc={}, trng_sample=0x{}, algorithm={}",
+                        hw_res.owc, hw_res.trng_hex, SSH_KEY_TYPE
+                    )),
+                );
+                Some(hw_res.signature)
+            } else {
+                None
+            }
+        };
+        #[cfg(target_arch = "wasm32")]
+        let hw_sig: Option<[u8; 64]> = None;
 
-        let sig_bytes: [u8; 64] = if let Some(hw) = hw_match {
-            let hw_res = hw
-                .sign(payload)
-                .map_err(|e| SignerError::Internal(format!("Dabao hardware sign error: {e}")))?;
-            lock.enclave.owc.reset(hw_res.owc);
-            lock.record_event(
-                &corr_id,
-                "[REAL HARDWARE EVENT]",
-                "DABAO_SILICON_SIGN",
-                &format!(
-                    "Ed25519 signature generated on physical Baochip Dabao ({})",
-                    hw.port_path()
-                ),
-                Some(&format!(
-                    "owc={}, trng_sample=0x{}, algorithm={}",
-                    hw_res.owc, hw_res.trng_hex, SSH_KEY_TYPE
-                )),
-            );
-            hw_res.signature
+        let sig_bytes: [u8; 64] = if let Some(sig) = hw_sig {
+            sig
         } else if lock
             .hardware_pubkey_raw
             .map(|pk| pk.as_slice() == key_pub_raw.as_slice())
@@ -2770,6 +2798,7 @@ impl SignerService {
     /// Retrieves live Dabao hardware telemetry snapshot.
     pub fn dabao_telemetry(&self) -> DabaoSiliconTelemetry {
         if let Ok(lock) = self.inner.lock() {
+            #[cfg(not(target_arch = "wasm32"))]
             if let Some(ref hw) = lock.hardware {
                 let port = hw.port_path().to_string();
                 if let Ok(info) = hw.query_info() {
@@ -2794,6 +2823,7 @@ impl SignerService {
     /// Simulates hardware tamper (active mesh breach, glitch attack) triggering instant zeroization.
     pub fn trigger_hardware_tamper(&self, reason: &str) {
         if let Ok(mut lock) = self.inner.lock() {
+            #[cfg(not(target_arch = "wasm32"))]
             if let Some(ref hw) = lock.hardware {
                 let _ = hw.trigger_tamper();
             }
@@ -2826,7 +2856,8 @@ impl SignerService {
             .inner
             .lock()
             .map_err(|e| SignerError::Internal(e.to_string()))?;
-        if let Some(ref hw) = lock.hardware {
+        #[cfg(not(target_arch = "wasm32"))]
+        let had_hardware = if let Some(ref hw) = lock.hardware {
             let _ = hw.reset_enclave();
             if let Ok(info) = hw.query_info() {
                 lock.hardware_pubkey_raw = Some(info.public_key);
@@ -2861,7 +2892,14 @@ impl SignerService {
                     lock.keys.push(hw_managed);
                 }
             }
+            true
         } else {
+            false
+        };
+        #[cfg(target_arch = "wasm32")]
+        let had_hardware = false;
+
+        if !had_hardware {
             lock.keys.clear();
             #[cfg(not(feature = "hardware"))]
             {

@@ -146,7 +146,15 @@ export interface FaqItem {
 }
 
 export const GITHUB_REPO_URL = 'https://github.com/ideo-org/humbled';
+export const APP_URL = 'https://app.humbled.ideomind.org';
 export const SECURITY_EMAIL = 'security@ideomind.org';
+
+export const HEADER_NAV_LINKS: NavLink[] = [
+	{ id: 'how-it-works', label: 'Architecture', href: '#how-it-works' },
+	{ id: 'silicon', label: 'Silicon', href: '#silicon' },
+	{ id: 'open-source', label: 'Open Source', href: '#open-source' },
+	{ id: 'pricing', label: 'Enterprise', href: '#pricing' }
+];
 
 export const NAV_LINKS: NavLink[] = [
 	{ id: 'how-it-works', label: 'Architecture', href: '#how-it-works' },
@@ -160,16 +168,18 @@ export const NAV_LINKS: NavLink[] = [
 
 export const TRUST_ITEMS: TrustItem[] = [
 	{
+		title: 'WEB APP & BLE SIGNER',
+		subtitle: 'Live at app.humbled.ideomind.org',
+		href: APP_URL
+	},
+	{
 		title: 'GPL-3.0 OPEN SOURCE',
-		subtitle: 'Fork it, build your firmware, ship it'
+		subtitle: 'Fork it, build your firmware, ship it',
+		href: GITHUB_REPO_URL
 	},
 	{
-		title: 'SIMULATOR-TESTED v0.7',
-		subtitle: '120 Rust Tests + Playwright E2E Pass'
-	},
-	{
-		title: 'BAOCHIP-1X / DABAO TARGET',
-		subtitle: 'Physical Hardware Validation In Progress',
+		title: 'BAOCHIP-1X / DABAO + BLE',
+		subtitle: 'USB-C & ESP32 BLE GATT Verified',
 		href: 'https://www.crowdsupply.com/baochip/dabao'
 	},
 	{
@@ -226,19 +236,19 @@ export const PIPELINE_STEPS: PipelineStep[] = [
 	{
 		step: '02',
 		icon: 'usb',
-		title: 'Native Agent Relay',
+		title: 'BLE or USB-C Relay',
 		description:
-			'A single-binary Rust agent (humbled-agent) translates OpenSSH agent requests into HMBL v1 binary frames bound for the Xous enclave.',
-		command: 'HMBL v1 // 0x00–0x16 FRAMING',
+			'humbled-agent relays HMBL v1 frames directly over USB-C CDC-ACM or opens app.humbled.ideomind.org for Chrome Web Bluetooth -> ESP32 BLE.',
+		command: 'HMBL v1 // BLE GATT + USB-C',
 		commandTone: 'secondary'
 	},
 	{
 		step: '03',
 		icon: 'touch_app',
-		title: 'Visual Challenge',
+		title: '1P* Visual Challenge',
 		description:
-			'Payload digests bind to a randomized 64-character quadrant challenge + RFC 6238 TOTP factor. Explicit human approval is required per sign.',
-		command: 'CHALLENGE: #7492-AX [OK]',
+			'Payload digests bind to a TRNG-rotated 64-character quadrant challenge + RFC 6238 TOTP factor. Explicit human approval is required per sign.',
+		command: '1P* ROTATED LEGEND [OK]',
 		commandTone: 'primary'
 	},
 	{
@@ -246,7 +256,7 @@ export const PIPELINE_STEPS: PipelineStep[] = [
 		icon: 'lock',
 		title: 'Enclave Sign',
 		description:
-			'The isolated signer computes the single-use Ed25519 signature internally and emits only the public signature blob back to OpenSSH.',
+			'The Baochip Dabao enclave computes the single-use Ed25519 signature internally and emits only the public signature blob back to OpenSSH.',
 		command: 'SIG_OUT <ssh-ed25519>',
 		commandTone: 'primary'
 	}
@@ -457,10 +467,10 @@ export const FEATURES: FeatureCard[] = [
 	},
 	{
 		icon: 'query_stats',
-		title: 'Embedded Console & Slots',
+		title: 'Browser BLE + WASM App',
 		description:
-			'Pre-rendered SvelteKit console fits in 434 KB (27.65% of 1.5 MB ESP32 SPIFFS flash) with live TRNG, DPA, and key-slot telemetry.',
-		footer: 'SIMULATOR + ESP32 BRIDGE'
+			'Static app at app.humbled.ideomind.org pairs via Chrome Web Bluetooth to ESP32 BLE or runs the Rust enclave directly in WebAssembly.',
+		footer: 'APP.HUMBLED.IDEOMIND.ORG'
 	}
 ];
 
@@ -573,9 +583,9 @@ export const PRICING_TIERS: PricingTier[] = [
 
 export const FAQ_ITEMS: FaqItem[] = [
 	{
-		question: 'What is Humbled’s current hardware and testing status?',
+		question: 'What is Humbled’s current hardware and wireless status?',
 		answer:
-			'Humbled is currently simulator-tested with physical-hardware validation in progress. All 120 Rust workspace tests, OpenSSH IPC (Windows Named Pipe and POSIX Unix socket), TOTP dual-factor checks, ESP32 SPIFFS bridge simulation, and headless Playwright E2E suites pass in CI. Physical flashing to ESP32-WROOM-32 and Baochip-1x / Dabao silicon is the remaining hardware bring-up step.'
+			'Humbled v1.1 supports stock OpenSSH IPC (Windows Named Pipe and POSIX Unix socket), 1P* rotating visual challenges + RFC 6238 TOTP, physical Baochip-1x / Dabao USB CDC-ACM signing, and Chrome Web Bluetooth BLE signing via the ESP32 GATT bridge at app.humbled.ideomind.org. The browser app also includes a Rust WebAssembly enclave sandbox for zero-install testing.'
 	},
 	{
 		question: 'How does Humbled compare to FIDO2 tokens or software ssh-agent?',

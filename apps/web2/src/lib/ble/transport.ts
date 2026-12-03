@@ -13,6 +13,7 @@ export const HMBL_OP_PING = 0;
 export const HMBL_OP_GET_VERSION = 1;
 export const HMBL_OP_GET_PUBLIC_KEY = 4;
 export const HMBL_OP_SIGN = 5;
+export const HMBL_OP_GET_DABAO_TELEMETRY = 18;
 
 export const BLE_MAX_CHUNK_BYTES = 512;
 export const BLE_MAX_FRAME_BYTES = 4096;
@@ -299,12 +300,33 @@ export function isWebBluetoothAvailable(): boolean {
 	return typeof navigator !== 'undefined' && 'bluetooth' in navigator;
 }
 
+export interface BlePublicKeyInfo {
+	owc: number;
+	pubHex: string;
+	fingerprint: string;
+	authorizedKeysLine: string;
+}
+
+export interface BleTelemetryInfo {
+	ok: boolean;
+	status: string;
+	owc: number;
+	pubHex: string;
+	raw: string;
+}
+
 export interface BleDeviceSession {
 	mode: 'device' | 'simulator';
 	deviceName: string;
 	statusText: string;
 	dabaoOnline?: boolean;
+	firmwareVersion?: string;
+	publicKeyInfo?: BlePublicKeyInfo | null;
 	ping?: () => Promise<{ ok: boolean; dabao_online: boolean }>;
+	getVersion?: () => Promise<{ name: string; version: string; dabao_online: boolean }>;
+	getPublicKey?: () => Promise<BlePublicKeyInfo>;
+	getTelemetry?: () => Promise<BleTelemetryInfo>;
+	onDisconnect?: (cb: () => void) => () => void;
 	signPayload: (input: BleSignRequestInput) => Promise<Uint8Array>;
 	disconnect: () => void;
 }
@@ -358,6 +380,33 @@ interface WebBtCharacteristic {
 }
 
 /**
+ * Encodes a 32-byte raw Ed25519 public key into OpenSSH wire format + SHA256 fingerprint.
+ */
+export async function formatEd25519PublicKey(
+	pubBytes: Uint8Array,
+	comment = 'dabao@humbled-chip'
+): Promise<{ fingerprint: string; authorizedKeysLine: string }> {
+	if (pubBytes.byteLength !== 32) {
+		throw new Error(`Expected 32-byte Ed25519 public key, got ${pubBytes.byteLength}`);
+	}
+	const alg = new TextEncoder().encode('ssh-ed25519');
+	const wire = new Uint8Array(4 + alg.byteLength + 4 + 32);
+	const view = new DataView(wire.buffer);
+	view.setUint32(0, alg.byteLength, false);
+	wire.set(alg, 4);
+	view.setUint32(4 + alg.byteLength, 32, false);
+	wire.set(pubBytes, 8 + alg.byteLength);
+
+	const digest = await crypto.subtle.digest('SHA-256', wire);
+	const fpB64 = bytesToBase64(new Uint8Array(digest)).replace(/=+$/g, '');
+	const wireB64 = bytesToBase64(wire);
+	return {
+		fingerprint: `SHA256:${fpB64}`,
+		authorizedKeysLine: `ssh-ed25519 ${wireB64} ${comment}`
+	};
+}
+
+/**
  * Connects Chrome's Web Bluetooth GATT session to the ESP32 XX5R69 BLE bridge,
  * subscribes to TX/STATUS notifications, and executes length-prefixed HMBL frame exchange.
  */
@@ -369,6 +418,8 @@ export async function connectPhysicalBleBridge(): Promise<BleDeviceSession> {
 		bluetooth: {
 			requestDevice: (opts: unknown) => Promise<{
 				name?: string;
+				addEventListener?: (type: string, listener: () => void) => void;
+				removeEventListener?: (type: string, listener: () => void) => void;
 				gatt?: {
 					connect: () => Promise<{
 						disconnect: () => void;
@@ -481,7 +532,18 @@ export async function connectPhysicalBleBridge(): Promise<BleDeviceSession> {
 		return opPromise;
 	};
 
-	let isEsp32BleSerialBridge = false;
+	let isEsp32BleSerialBridge = (device.name || '').includes('ESP32-BLE');
+	const disconnectListeners = new Set<() => void>();
+	const handleGattDisconnected = () => {
+		for (const entry of pending.values()) {
+			clearTimeout(entry.timer);
+			entry.reject(new Error('BLE device disconnected'));
+		}
+		pending.clear();
+		for (const cb of disconnectListeners) cb();
+	};
+	device.addEventListener?.('gattserverdisconnected', handleGattDisconnected);
+
 	const ping = async (): Promise<{ ok: boolean; dabao_online: boolean }> => {
 		const reqId = nextReqId++;
 		const frame = encodeHmblFrame(HMBL_OP_PING, reqId, new Uint8Array(0));
@@ -496,10 +558,85 @@ export async function connectPhysicalBleBridge(): Promise<BleDeviceSession> {
 		return { ok: true, dabao_online: Boolean(resp.json.dabao_online) };
 	};
 
+	const getVersion = async (): Promise<{
+		name: string;
+		version: string;
+		dabao_online: boolean;
+	}> => {
+		const reqId = nextReqId++;
+		const frame = encodeHmblFrame(HMBL_OP_GET_VERSION, reqId, new Uint8Array(0));
+		const respFrame = await sendHmblFrame(reqId, frame, 5000);
+		const resp = decodeHmblResponsePacket(respFrame);
+		if (resp.status !== 0 || !resp.json) {
+			throw new Error((resp.json?.error as string) || 'Failed to read BLE bridge version');
+		}
+		return {
+			name: String(resp.json.name || 'humbled-esp32-ble'),
+			version: String(resp.json.version || '1.1.0'),
+			dabao_online: Boolean(resp.json.dabao_online)
+		};
+	};
+
+	const getPublicKey = async (): Promise<BlePublicKeyInfo> => {
+		const reqId = nextReqId++;
+		const frame = encodeHmblFrame(HMBL_OP_GET_PUBLIC_KEY, reqId, new Uint8Array(0));
+		const respFrame = await sendHmblFrame(reqId, frame, 7000);
+		const resp = decodeHmblResponsePacket(respFrame);
+		if (resp.status !== 0 || !resp.json?.ok) {
+			throw new Error((resp.json?.error as string) || 'Dabao public key unavailable over BLE');
+		}
+		const pubHex = String(resp.json.pub_hex || '');
+		const owc = Number(resp.json.owc ?? 0);
+		if (pubHex.length === 64) {
+			const formatted = await formatEd25519PublicKey(hexToBytes(pubHex));
+			return {
+				owc,
+				pubHex,
+				fingerprint: formatted.fingerprint,
+				authorizedKeysLine: formatted.authorizedKeysLine
+			};
+		}
+		if (typeof resp.json.authorized_keys_line === 'string') {
+			return {
+				owc,
+				pubHex: '',
+				fingerprint: String(resp.json.fingerprint || ''),
+				authorizedKeysLine: resp.json.authorized_keys_line
+			};
+		}
+		throw new Error('Dabao public key missing in BLE response');
+	};
+
+	const getTelemetry = async (): Promise<BleTelemetryInfo> => {
+		const reqId = nextReqId++;
+		const frame = encodeHmblFrame(HMBL_OP_GET_DABAO_TELEMETRY, reqId, new Uint8Array(0));
+		const respFrame = await sendHmblFrame(reqId, frame, 7000);
+		const resp = decodeHmblResponsePacket(respFrame);
+		if (resp.status !== 0 || !resp.json?.ok) {
+			throw new Error((resp.json?.error as string) || 'Dabao telemetry unavailable over BLE');
+		}
+		return {
+			ok: true,
+			status: String(resp.json.status || 'READY'),
+			owc: Number(resp.json.owc ?? 0),
+			pubHex: String(resp.json.pub_hex || ''),
+			raw: String(resp.json.raw || '')
+		};
+	};
+
 	let dabaoOnline = statusText === 'READY';
+	let firmwareVersion = '';
+	let publicKeyInfo: BlePublicKeyInfo | null = null;
 	try {
 		const pingInfo = await ping();
 		dabaoOnline = pingInfo.dabao_online;
+		const ver = await getVersion().catch(() => null);
+		if (ver) {
+			firmwareVersion = `${ver.name} v${ver.version}`;
+		}
+		if (dabaoOnline) {
+			publicKeyInfo = await getPublicKey().catch(() => null);
+		}
 	} catch {
 		// Keep initial GATT connection even if Dabao is temporarily absent or using web-bridge relay.
 	}
@@ -509,7 +646,16 @@ export async function connectPhysicalBleBridge(): Promise<BleDeviceSession> {
 		deviceName: device.name || 'Humbled ESP32 BLE Bridge (XX5R69)',
 		statusText,
 		dabaoOnline,
+		firmwareVersion,
+		publicKeyInfo,
 		ping,
+		getVersion,
+		getPublicKey,
+		getTelemetry,
+		onDisconnect: (cb: () => void) => {
+			disconnectListeners.add(cb);
+			return () => disconnectListeners.delete(cb);
+		},
 		signPayload: async (input: BleSignRequestInput): Promise<Uint8Array> => {
 			const reqId = nextReqId++;
 			const frame = isEsp32BleSerialBridge
@@ -519,6 +665,7 @@ export async function connectPhysicalBleBridge(): Promise<BleDeviceSession> {
 			return extractSshSignatureFromHmbl(fullResponse);
 		},
 		disconnect: () => {
+			device.removeEventListener?.('gattserverdisconnected', handleGattDisconnected);
 			txChar.removeEventListener('characteristicvaluechanged', handleTxNotify);
 			for (const entry of pending.values()) {
 				clearTimeout(entry.timer);

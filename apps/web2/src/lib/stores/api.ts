@@ -20,16 +20,38 @@ import type {
 	TransportConfigInfo,
 	TransportMode
 } from '../types/protocol.js';
+import { deviceStore } from './device.svelte.js';
 import { relayStore } from './relay.svelte.js';
+import { WASM_OP, wasmEnclave } from './wasm.svelte.js';
 
 function resolveBase(apiBase?: string): string {
 	return apiBase !== undefined ? apiBase : relayStore.apiBase;
+}
+
+function isWasmActive(apiBase?: string): boolean {
+	return !apiBase && deviceStore.mode === 'wasm';
+}
+
+async function fetchJsonOrNull<T>(url: string, init?: RequestInit): Promise<ApiResponse<T> | null> {
+	try {
+		const res = await fetch(url, init);
+		const contentType = res.headers.get('content-type') || '';
+		if (!contentType.includes('application/json')) {
+			return null;
+		}
+		return (await res.json()) as ApiResponse<T>;
+	} catch {
+		return null;
+	}
 }
 
 export async function claimDeviceCode(
 	code: string,
 	apiBase?: string
 ): Promise<ApiResponse<ChallengeData>> {
+	if (isWasmActive(apiBase)) {
+		return wasmEnclave.callOpcode<ChallengeData>(WASM_OP.CLAIM_DEVICE_CODE, { code });
+	}
 	const base = resolveBase(apiBase);
 	try {
 		const res = await fetch(`${base}/api/device/claim`, {
@@ -55,8 +77,12 @@ export async function claimDeviceCode(
 
 export async function fetchChallenge(
 	sessionId: string,
-	apiBase?: string
+	apiBase?: string,
+	allowWasmFallback = false
 ): Promise<ApiResponse<ChallengeData>> {
+	if (isWasmActive(apiBase)) {
+		return wasmEnclave.callOpcode<ChallengeData>(WASM_OP.GET_CHALLENGE, { session_id: sessionId });
+	}
 	const base = resolveBase(apiBase);
 	try {
 		const res = await fetch(`${base}/api/challenge?session=${encodeURIComponent(sessionId)}`, {
@@ -64,6 +90,11 @@ export async function fetchChallenge(
 		});
 		const contentType = res.headers.get('content-type') || '';
 		if (!contentType.includes('application/json')) {
+			if (allowWasmFallback) {
+				return wasmEnclave.callOpcode<ChallengeData>(WASM_OP.GET_CHALLENGE, {
+					session_id: sessionId
+				});
+			}
 			return {
 				ok: false,
 				error:
@@ -74,6 +105,11 @@ export async function fetchChallenge(
 		}
 		return (await res.json()) as ApiResponse<ChallengeData>;
 	} catch (err) {
+		if (allowWasmFallback) {
+			return wasmEnclave.callOpcode<ChallengeData>(WASM_OP.GET_CHALLENGE, {
+				session_id: sessionId
+			});
+		}
 		return {
 			ok: false,
 			error: err instanceof Error ? err.message : 'Network error connecting to hardware relay'
@@ -85,8 +121,18 @@ export async function submitDirectionResponse(
 	sessionId: string,
 	round: number,
 	response: Direction,
-	apiBase?: string
+	apiBase?: string,
+	allowWasmFallback = false
 ): Promise<ApiResponse<{ status: string }>> {
+	if (isWasmActive(apiBase)) {
+		const res = await wasmEnclave.callOpcode<{ status: string }>(WASM_OP.SUBMIT_RESPONSE, {
+			session_id: sessionId,
+			round,
+			response
+		});
+		void deviceStore.refreshWasmSnapshot();
+		return res;
+	}
 	const base = resolveBase(apiBase);
 	try {
 		const res = await fetch(`${base}/api/response`, {
@@ -100,6 +146,13 @@ export async function submitDirectionResponse(
 		});
 		const contentType = res.headers.get('content-type') || '';
 		if (!contentType.includes('application/json')) {
+			if (allowWasmFallback) {
+				return wasmEnclave.callOpcode<{ status: string }>(WASM_OP.SUBMIT_RESPONSE, {
+					session_id: sessionId,
+					round,
+					response
+				});
+			}
 			return {
 				ok: false,
 				error: `Hardware relay returned unexpected response (HTTP ${res.status})`
@@ -107,6 +160,13 @@ export async function submitDirectionResponse(
 		}
 		return (await res.json()) as ApiResponse<{ status: string }>;
 	} catch (err) {
+		if (allowWasmFallback) {
+			return wasmEnclave.callOpcode<{ status: string }>(WASM_OP.SUBMIT_RESPONSE, {
+				session_id: sessionId,
+				round,
+				response
+			});
+		}
 		return {
 			ok: false,
 			error: err instanceof Error ? err.message : 'Network error submitting authorization'
@@ -118,6 +178,9 @@ export async function cancelSigningRequest(
 	sessionId: string,
 	apiBase?: string
 ): Promise<ApiResponse<void>> {
+	if (isWasmActive(apiBase)) {
+		return wasmEnclave.callOpcode<void>(WASM_OP.CANCEL_REQUEST, { session_id: sessionId });
+	}
 	const base = resolveBase(apiBase);
 	try {
 		const res = await fetch(`${base}/api/cancel`, {
@@ -139,6 +202,9 @@ export async function cancelSigningRequest(
 }
 
 export async function fetchSignerInfo(apiBase?: string): Promise<ApiResponse<SignerInfo>> {
+	if (isWasmActive(apiBase)) {
+		return wasmEnclave.getInfo<SignerInfo>();
+	}
 	const base = resolveBase(apiBase);
 	try {
 		const res = await fetch(`${base}/api/info`, {
@@ -146,6 +212,23 @@ export async function fetchSignerInfo(apiBase?: string): Promise<ApiResponse<Sig
 		});
 		const contentType = res.headers.get('content-type') || '';
 		if (!contentType.includes('application/json')) {
+			if (!apiBase && deviceStore.mode === 'ble' && deviceStore.fingerprint) {
+				return {
+					ok: true,
+					data: {
+						version: {
+							name: 'humbled-esp32-ble',
+							version: deviceStore.firmwareVersion || '1.1.0',
+							implementation: deviceStore.deviceName
+						},
+						public_key: {
+							algorithm: 'ssh-ed25519',
+							fingerprint: deviceStore.fingerprint,
+							authorized_keys_line: deviceStore.authorizedKeysLine
+						}
+					}
+				};
+			}
 			return { ok: false, error: 'Hardware relay offline' };
 		}
 		const json = (await res.json()) as ApiResponse<SignerInfo>;
@@ -161,6 +244,23 @@ export async function fetchSignerInfo(apiBase?: string): Promise<ApiResponse<Sig
 		}
 		return json;
 	} catch (err) {
+		if (!apiBase && deviceStore.mode === 'ble' && deviceStore.fingerprint) {
+			return {
+				ok: true,
+				data: {
+					version: {
+						name: 'humbled-esp32-ble',
+						version: deviceStore.firmwareVersion || '1.1.0',
+						implementation: deviceStore.deviceName
+					},
+					public_key: {
+						algorithm: 'ssh-ed25519',
+						fingerprint: deviceStore.fingerprint,
+						authorized_keys_line: deviceStore.authorizedKeysLine
+					}
+				}
+			};
+		}
 		return {
 			ok: false,
 			error: err instanceof Error ? err.message : 'Failed to query enclave info'
@@ -172,6 +272,11 @@ export async function fetchSessionStatus(
 	sessionId: string,
 	apiBase?: string
 ): Promise<ApiResponse<{ status?: string; state?: string }>> {
+	if (isWasmActive(apiBase)) {
+		return wasmEnclave.callOpcode<{ status?: string; state?: string }>(WASM_OP.GET_SESSION_STATUS, {
+			session_id: sessionId
+		});
+	}
 	const base = resolveBase(apiBase);
 	try {
 		const res = await fetch(`${base}/api/status?session=${encodeURIComponent(sessionId)}`, {
@@ -455,11 +560,18 @@ export async function fetchAdminInfo(
 }
 
 export async function fetchAuthPolicy(apiBase?: string): Promise<ApiResponse<AuthPolicyInfo>> {
+	if (isWasmActive(apiBase)) {
+		return wasmEnclave.callOpcode<AuthPolicyInfo>(WASM_OP.GET_AUTH_POLICY);
+	}
 	const base = resolveBase(apiBase);
 	try {
 		const res = await fetch(`${base}/api/admin/policy`, {
 			headers: { Accept: 'application/json' }
 		});
+		const contentType = res.headers.get('content-type') || '';
+		if (!contentType.includes('application/json')) {
+			return { ok: false, error: 'Auth policy unavailable' };
+		}
 		return await res.json();
 	} catch (err) {
 		return {
@@ -479,6 +591,9 @@ export async function updateAuthPolicy(
 	},
 	apiBase?: string
 ): Promise<ApiResponse<AuthPolicyInfo>> {
+	if (isWasmActive(apiBase)) {
+		return wasmEnclave.callOpcode<AuthPolicyInfo>(WASM_OP.UPDATE_AUTH_POLICY, payload);
+	}
 	const base = resolveBase(apiBase);
 	try {
 		const headers: Record<string, string> = {
@@ -610,126 +725,150 @@ export async function deleteAdminKey(
 }
 
 export async function fetchDabaoTelemetry(
-	apiBase?: string
+	apiBase?: string,
+	allowWasmFallback = false
 ): Promise<ApiResponse<DabaoSiliconTelemetry>> {
-	const base = resolveBase(apiBase);
-	try {
-		const res = await fetch(`${base}/api/telemetry`, {
-			headers: { Accept: 'application/json' }
-		});
-		return await res.json();
-	} catch (err) {
-		return {
-			ok: false,
-			error: err instanceof Error ? err.message : 'Network error fetching telemetry'
-		};
+	if (isWasmActive(apiBase)) {
+		return wasmEnclave.callOpcode<DabaoSiliconTelemetry>(WASM_OP.GET_DABAO_TELEMETRY);
 	}
+	const base = resolveBase(apiBase);
+	const httpRes = await fetchJsonOrNull<DabaoSiliconTelemetry>(`${base}/api/telemetry`, {
+		headers: { Accept: 'application/json' }
+	});
+	if (httpRes) return httpRes;
+	if (allowWasmFallback) {
+		return wasmEnclave.callOpcode<DabaoSiliconTelemetry>(WASM_OP.GET_DABAO_TELEMETRY);
+	}
+	return { ok: false, error: 'Network error fetching telemetry' };
 }
 
 export async function triggerTamperSimulation(
 	reason: string,
 	token = '',
-	apiBase?: string
+	apiBase?: string,
+	allowWasmFallback = false
 ): Promise<ApiResponse<{ tampered: boolean; message: string }>> {
+	if (isWasmActive(apiBase)) {
+		const res = await wasmEnclave.callOpcode<{ tampered: boolean; message: string }>(
+			WASM_OP.TRIGGER_TAMPER,
+			{ reason, token: token || undefined }
+		);
+		void deviceStore.refreshWasmSnapshot();
+		return res;
+	}
 	const base = resolveBase(apiBase);
-	try {
-		const headers: Record<string, string> = {
-			'Content-Type': 'application/json',
-			Accept: 'application/json'
-		};
-		if (token) {
-			headers['Authorization'] = `Bearer ${token}`;
-		}
-		const res = await fetch(`${base}/api/admin/tamper`, {
+	const headers: Record<string, string> = {
+		'Content-Type': 'application/json',
+		Accept: 'application/json'
+	};
+	if (token) headers['Authorization'] = `Bearer ${token}`;
+	const httpRes = await fetchJsonOrNull<{ tampered: boolean; message: string }>(
+		`${base}/api/admin/tamper`,
+		{
 			method: 'POST',
 			headers,
 			body: JSON.stringify({ reason, token })
-		});
-		return await res.json();
-	} catch (err) {
-		return {
-			ok: false,
-			error: err instanceof Error ? err.message : 'Network error triggering tamper simulation'
-		};
+		}
+	);
+	if (httpRes) return httpRes;
+	if (allowWasmFallback) {
+		return wasmEnclave.callOpcode<{ tampered: boolean; message: string }>(
+			WASM_OP.TRIGGER_TAMPER,
+			{ reason, token: token || undefined }
+		);
 	}
+	return { ok: false, error: 'Network error triggering tamper simulation' };
 }
 
 export async function fetchEventLog(
 	correlationId = '',
 	limit = 100,
-	apiBase?: string
+	apiBase?: string,
+	allowWasmFallback = false
 ): Promise<ApiResponse<GetEventLogResponse>> {
-	const base = resolveBase(apiBase);
-	try {
-		const origin = typeof window !== 'undefined' ? window.location.origin : 'http://127.0.0.1:9999';
-		const url = new URL(`${base || ''}/api/events`, base || origin);
-		if (correlationId) url.searchParams.set('correlation_id', correlationId);
-		if (limit) url.searchParams.set('limit', String(limit));
-		const res = await fetch(url.toString(), {
-			headers: { Accept: 'application/json' }
+	if (isWasmActive(apiBase)) {
+		return wasmEnclave.callOpcode<GetEventLogResponse>(WASM_OP.GET_EVENT_LOG, {
+			correlation_id: correlationId || undefined,
+			limit
 		});
-		return await res.json();
-	} catch (err) {
-		return {
-			ok: false,
-			error: err instanceof Error ? err.message : 'Network error fetching event log'
-		};
 	}
+	const base = resolveBase(apiBase);
+	const origin = typeof window !== 'undefined' ? window.location.origin : 'http://127.0.0.1:9999';
+	const url = new URL(`${base || ''}/api/events`, base || origin);
+	if (correlationId) url.searchParams.set('correlation_id', correlationId);
+	if (limit) url.searchParams.set('limit', String(limit));
+	const httpRes = await fetchJsonOrNull<GetEventLogResponse>(url.toString(), {
+		headers: { Accept: 'application/json' }
+	});
+	if (httpRes) return httpRes;
+	if (allowWasmFallback) {
+		return wasmEnclave.callOpcode<GetEventLogResponse>(WASM_OP.GET_EVENT_LOG, {
+			correlation_id: correlationId || undefined,
+			limit
+		});
+	}
+	return { ok: false, error: 'Network error fetching event log' };
 }
 
 export async function resetEnclave(
 	token = '',
-	apiBase?: string
+	apiBase?: string,
+	allowWasmFallback = false
 ): Promise<ApiResponse<ResetEnclaveResponse>> {
-	const base = resolveBase(apiBase);
-	try {
-		const headers: Record<string, string> = {
-			'Content-Type': 'application/json',
-			Accept: 'application/json'
-		};
-		if (token) {
-			headers['Authorization'] = `Bearer ${token}`;
-		}
-		const res = await fetch(`${base}/api/admin/reset`, {
-			method: 'POST',
-			headers,
-			body: JSON.stringify({ token })
-		});
-		return await res.json();
-	} catch (err) {
-		return {
-			ok: false,
-			error: err instanceof Error ? err.message : 'Network error resetting enclave'
-		};
+	if (isWasmActive(apiBase)) {
+		const res = await wasmEnclave.resetEnclave<ResetEnclaveResponse>();
+		void deviceStore.refreshWasmSnapshot();
+		return res;
 	}
+	const base = resolveBase(apiBase);
+	const headers: Record<string, string> = {
+		'Content-Type': 'application/json',
+		Accept: 'application/json'
+	};
+	if (token) headers['Authorization'] = `Bearer ${token}`;
+	const httpRes = await fetchJsonOrNull<ResetEnclaveResponse>(`${base}/api/admin/reset`, {
+		method: 'POST',
+		headers,
+		body: JSON.stringify({ token })
+	});
+	if (httpRes) return httpRes;
+	if (allowWasmFallback) {
+		return wasmEnclave.resetEnclave<ResetEnclaveResponse>();
+	}
+	return { ok: false, error: 'Network error resetting enclave' };
 }
 
 export async function simulateRollback(
 	targetCounter: number,
 	token = '',
-	apiBase?: string
+	apiBase?: string,
+	allowWasmFallback = false
 ): Promise<ApiResponse<SimulateRollbackResponse>> {
-	const base = resolveBase(apiBase);
-	try {
-		const headers: Record<string, string> = {
-			'Content-Type': 'application/json',
-			Accept: 'application/json'
-		};
-		if (token) {
-			headers['Authorization'] = `Bearer ${token}`;
-		}
-		const res = await fetch(`${base}/api/admin/rollback`, {
-			method: 'POST',
-			headers,
-			body: JSON.stringify({ target_counter: targetCounter, token })
+	if (isWasmActive(apiBase)) {
+		return wasmEnclave.callOpcode<SimulateRollbackResponse>(WASM_OP.SIMULATE_ROLLBACK, {
+			target_counter: targetCounter,
+			token: token || undefined
 		});
-		return await res.json();
-	} catch (err) {
-		return {
-			ok: false,
-			error: err instanceof Error ? err.message : 'Network error simulating rollback'
-		};
 	}
+	const base = resolveBase(apiBase);
+	const headers: Record<string, string> = {
+		'Content-Type': 'application/json',
+		Accept: 'application/json'
+	};
+	if (token) headers['Authorization'] = `Bearer ${token}`;
+	const httpRes = await fetchJsonOrNull<SimulateRollbackResponse>(`${base}/api/admin/rollback`, {
+		method: 'POST',
+		headers,
+		body: JSON.stringify({ target_counter: targetCounter, token })
+	});
+	if (httpRes) return httpRes;
+	if (allowWasmFallback) {
+		return wasmEnclave.callOpcode<SimulateRollbackResponse>(WASM_OP.SIMULATE_ROLLBACK, {
+			target_counter: targetCounter,
+			token: token || undefined
+		});
+	}
+	return { ok: false, error: 'Network error simulating rollback' };
 }
 
 export async function fetchSetupConfig(
@@ -770,6 +909,14 @@ export async function completeOnboarding(
 	payload: CompleteOnboardingPayload,
 	apiBase?: string
 ): Promise<ApiResponse<CompleteOnboardingResponse>> {
+	if (isWasmActive(apiBase)) {
+		const res = await wasmEnclave.callOpcode<CompleteOnboardingResponse>(
+			WASM_OP.COMPLETE_ONBOARDING,
+			payload
+		);
+		void deviceStore.refreshWasmSnapshot();
+		return res;
+	}
 	const base = resolveBase(apiBase);
 	try {
 		const res = await fetch(`${base}/api/onboarding`, {

@@ -16,7 +16,7 @@
 	const SITE_URL = 'https://humbled.ideomind.org';
 	const TITLE = 'Humbled — Hardware-Backed SSH Key on Baochip-1x';
 	const DESCRIPTION =
-		'Open-source hardware SSH signer architecture built for Baochip-1x RV32EC and Xous OS. Simulator-tested with physical hardware validation in progress.';
+		'Open-source hardware SSH signer for Baochip-1x RV32EC and Xous OS with Web Bluetooth BLE signing (app.humbled.ideomind.org), USB-C direct transport, and 1P* + TOTP verification.';
 </script>
 
 <svelte:head>

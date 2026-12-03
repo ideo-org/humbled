@@ -235,7 +235,7 @@ class Esp32SimHandler(BaseHTTPRequestHandler):
                     "target": "simulated",
                     "device": self.device_model,
                     "board": self.board_variant,
-                    "firmware": "humbled-esp32-web-bridge-v1.1.0",
+                    "firmware": "humbled-esp32-ble-bridge-v1.1.0",
                     "storage": "SPIFFS",
                     "flash_budget_bytes": manifest_info.get("budget_bytes", 1572864),
                     "used_bytes": manifest_info.get("total_bytes", 0),

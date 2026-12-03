@@ -68,7 +68,8 @@ Common customization targets:
 | **Dabao Silicon Model** | `services/signer/src/dabao_enclave.rs` | TRNG parameters, chaff slot counts, tamper thresholds |
 | **OpenSSH Agent** | `apps/agent/` | IPC configuration, ACL policy, key pinning |
 | **Console UI** | `apps/web2/` | Branding, layout, telemetry display |
-| **ESP32 Bridge** | `firmware/esp32-web-bridge/` | SPIFFS layout, serial transport config |
+| **ESP32 BLE Bridge** | `firmware/esp32-ble-bridge/` | BLE GATT UUIDs, UART pins, pairing policy |
+| **WASM Sandbox** | `crates/wasm-enclave/` | In-browser evaluation enclave |
 | **Landing / Marketing** | `apps/landing/` | Your own branding and messaging |
 
 ### 3. Build & Test
@@ -78,20 +79,20 @@ Common customization targets:
 just ci
 
 # Or individually:
-cargo test --workspace              # 128 Rust tests
+cargo test --workspace              # Workspace unit, protocol & acceptance tests
 cargo clippy -- -D warnings         # Lint
 cargo build --release               # Release binaries
 
-# ESP32 firmware
-cd firmware/esp32-web-bridge
-idf.py build
+# ESP32 BLE bridge firmware
+cd firmware/esp32-ble-bridge
+pio run
 ```
 
 ### 4. Flash Your Board
 
 ```bash
-# ESP32 bridge
-idf.py -p <PORT> flash
+# ESP32 BLE bridge
+pio run -t upload
 
 # Xous signer to Baochip-1x (via Slot 3 dev.key bootloader)
 # See docs/macos-dabao-setup.md for UF2/serial flashing

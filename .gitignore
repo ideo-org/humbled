@@ -61,7 +61,7 @@ replay_state.json
 !**/src/bin/
 !**/src/bin/**
 
-# ESP32 static web build fixtures (packaged on-demand by tools/package-esp32-assets/package.py)
-/sim/esp32/fixtures/spiffs_root/
-/sim/esp32/fixtures/manifest.json
+# Browser WASM enclave bundle (override global wasm/ gitignore)
+!apps/web2/src/lib/wasm/
+!apps/web2/src/lib/wasm/**
 

@@ -11,7 +11,9 @@
 		issueStandaloneEvalCode
 	} from '#lib/stores/api.js';
 	import { ChallengeStore } from '#lib/stores/challenge.svelte.js';
+	import { deviceStore } from '#lib/stores/device.svelte.js';
 	import { relayStore } from '#lib/stores/relay.svelte.js';
+	import { wasmEnclave } from '#lib/stores/wasm.svelte.js';
 
 	const store = new ChallengeStore();
 
@@ -21,6 +23,9 @@
 	let prefilledCode = $state<string | null>(null);
 	let relayReachable = $state<boolean | null>(null);
 	let evalPreviewCode = $state<string | null>(null);
+	let wasmPinCode = $state<string | null>(null);
+	let wasmIssuing = $state(false);
+	let wasmIssueError = $state<string | null>(null);
 
 	const codeParam = $derived((page.url.searchParams.get('code') || '').trim());
 	const sessionParam = $derived((page.url.searchParams.get('session') || '').trim());
@@ -58,7 +63,13 @@
 		if (!codeParam && !sessionParam) {
 			inputRefs[0]?.focus();
 		}
-		void fetchSignerInfo().then((res) => {
+		void deviceStore.whenReady().then(async () => {
+			if (deviceStore.mode === 'disconnected') {
+				relayReachable = false;
+				return;
+			}
+			const apiTarget = deviceStore.mode === 'wasm' ? undefined : relayStore.apiBase || undefined;
+			const res = await fetchSignerInfo(apiTarget);
 			relayReachable = Boolean(res.ok && res.data);
 		});
 		return () => {
@@ -164,6 +175,29 @@
 		}
 	}
 
+	async function generateWasmDemoCode() {
+		wasmIssuing = true;
+		wasmIssueError = null;
+		try {
+			const res = await wasmEnclave.issueDemoSession<{
+				session_id: string;
+				device_code?: string;
+			}>('', 60);
+			if (!res.ok || !res.data?.device_code) {
+				wasmIssueError = res.error || 'Could not issue Rust WASM demo code';
+				return;
+			}
+			wasmPinCode = res.data.device_code;
+			const chars = res.data.device_code.split('');
+			for (let i = 0; i < 6; i++) {
+				digits[i] = chars[i] || '';
+			}
+			void deviceStore.refreshWasmSnapshot();
+		} finally {
+			wasmIssuing = false;
+		}
+	}
+
 	const formattedEntered = $derived(
 		store.deviceCode.length === 6
 			? `${store.deviceCode.slice(0, 3)}-${store.deviceCode.slice(3)}`
@@ -260,7 +294,7 @@
 				</div>
 			</div>
 
-			{#if relayReachable === false}
+			{#if !codeParam && !sessionParam && relayReachable === false && deviceStore.mode !== 'wasm'}
 				<div class="rounded-xl border border-outline-variant/50 bg-surface-container-lowest p-4 space-y-3 text-xs">
 					<div class="flex items-start justify-between gap-3">
 						<div class="space-y-1">
@@ -293,6 +327,44 @@
 							</span>
 						{/if}
 					</div>
+				</div>
+			{:else if !codeParam && !sessionParam && deviceStore.mode === 'wasm'}
+				<div class="rounded-xl border border-violet-500/35 bg-violet-500/8 p-4 space-y-3 text-xs">
+					<div class="flex items-start justify-between gap-3">
+						<div class="space-y-1">
+							<p class="font-mono font-semibold text-violet-300">
+								SIMULATED / SANDBOX ONLY · RUST WASM
+							</p>
+							<p class="text-on-surface-variant leading-relaxed">
+								Issue an authentic 6-digit single-use OAuth code inside the browser Rust enclave (default 1P* demo secret: <strong class="text-on-surface">K</strong>).
+							</p>
+						</div>
+						<a
+							href="/onboarding"
+							class="px-2.5 py-1.5 rounded border border-violet-500/40 bg-surface-container text-violet-300 hover:border-violet-400 font-mono text-[11px] shrink-0 transition-colors"
+						>
+							Customize 1P*
+						</a>
+					</div>
+
+					<div class="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-violet-500/20">
+						<button
+							type="button"
+							onclick={generateWasmDemoCode}
+							disabled={wasmIssuing}
+							class="px-3 py-1.5 rounded bg-violet-500/15 hover:bg-violet-500/25 border border-violet-500/40 text-violet-300 font-mono text-[11px] font-semibold cursor-pointer transition-colors disabled:opacity-50"
+						>
+							{wasmIssuing ? 'Generating...' : 'Issue Rust WASM Demo Code'}
+						</button>
+						{#if wasmPinCode}
+							<span class="font-mono text-[11px] text-on-surface-variant">
+								WASM PIN: <strong class="text-violet-300">{wasmPinCode.slice(0, 3)}-{wasmPinCode.slice(3)}</strong>
+							</span>
+						{/if}
+					</div>
+					{#if wasmIssueError}
+						<p class="font-mono text-[11px] text-error">{wasmIssueError}</p>
+					{/if}
 				</div>
 			{/if}
 		</div>

@@ -108,7 +108,7 @@
 						class="flex flex-wrap items-center justify-between gap-2 text-on-surface-variant font-mono-sm text-mono-sm pt-space-xs"
 					>
 						<span class="text-primary font-semibold">GPL-3.0 — Free as in Freedom</span>
-						<span>Release v0.7.0</span>
+						<span>Release v1.1.0</span>
 					</div>
 				</div>
 			</div>

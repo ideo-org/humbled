@@ -7,8 +7,11 @@
 //! - Lockout after threshold consecutive failures (10 fails -> 15m SSH, 5 fails -> 30m Admin)
 //! - High-abuse tamper lockout at 20 consecutive failures (1 hour)
 
+#[cfg(not(target_arch = "wasm32"))]
 use std::time::{Duration, Instant};
 use thiserror::Error;
+#[cfg(target_arch = "wasm32")]
+use web_time::{Duration, Instant};
 
 pub const MIN_VERIFICATION_INTERVAL: Duration = Duration::from_millis(2000);
 pub const SLIDING_WINDOW_SECS: u64 = 3600;

@@ -5,6 +5,7 @@
 //! cannot silently clear accepted state and enable replay attacks.
 
 use std::collections::BTreeSet;
+#[cfg(not(target_arch = "wasm32"))]
 use std::fs;
 use std::io;
 use std::path::{Path, PathBuf};
@@ -17,6 +18,7 @@ pub struct ReplayStateData {
 
 #[derive(Debug, Clone)]
 pub struct ReplayState {
+    #[cfg_attr(target_arch = "wasm32", allow(dead_code))]
     file_path: Option<PathBuf>,
     data: ReplayStateData,
 }
@@ -30,6 +32,7 @@ impl ReplayState {
     }
 
     /// Loads replay state from disk if exists, or creates new state targeting path.
+    #[cfg(not(target_arch = "wasm32"))]
     pub fn load_or_create(path: &Path) -> Self {
         let data = if path.exists() {
             fs::read_to_string(path)
@@ -44,6 +47,12 @@ impl ReplayState {
             file_path: Some(path.to_path_buf()),
             data,
         }
+    }
+
+    /// In-memory fallback on wasm32 targets without filesystem access.
+    #[cfg(target_arch = "wasm32")]
+    pub fn load_or_create(_path: &Path) -> Self {
+        Self::memory_only()
     }
 
     /// Checks if a given TOTP step index has already been consumed.
@@ -70,6 +79,7 @@ impl ReplayState {
         self.persist()
     }
 
+    #[cfg(not(target_arch = "wasm32"))]
     fn persist(&self) -> io::Result<()> {
         if let Some(ref path) = self.file_path {
             if let Some(parent) = path.parent() {
@@ -79,6 +89,11 @@ impl ReplayState {
                 .map_err(|e| io::Error::other(e.to_string()))?;
             fs::write(path, json)?;
         }
+        Ok(())
+    }
+
+    #[cfg(target_arch = "wasm32")]
+    fn persist(&self) -> io::Result<()> {
         Ok(())
     }
 }

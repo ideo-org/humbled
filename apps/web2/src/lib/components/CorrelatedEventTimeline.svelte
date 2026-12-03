@@ -1,9 +1,16 @@
 <script lang="ts">
 	import { onMount } from 'svelte';
-	import type { EventRecord } from '../types/protocol.js';
+	import type { EventRecord, GetEventLogResponse } from '../types/protocol.js';
 	import { fetchEventLog } from '../stores/api.js';
 	import { relayStore } from '../stores/relay.svelte.js';
+	import { WASM_OP, wasmEnclave } from '../stores/wasm.svelte.js';
 	import Icon from './Icon.svelte';
+
+	interface Props {
+		source?: 'auto' | 'wasm' | 'relay';
+	}
+
+	let { source = 'auto' }: Props = $props();
 
 	let events = $state<EventRecord[]>([]);
 	let isLoading = $state(false);
@@ -17,7 +24,18 @@
 	async function loadEvents() {
 		isLoading = true;
 		error = null;
-		const res = await fetchEventLog(correlationFilter.trim(), 100, relayStore.apiBase);
+		const res =
+			source === 'wasm'
+				? await wasmEnclave.callOpcode<GetEventLogResponse>(WASM_OP.GET_EVENT_LOG, {
+						correlation_id: correlationFilter.trim() || undefined,
+						limit: 100
+					})
+				: await fetchEventLog(
+						correlationFilter.trim(),
+						100,
+						relayStore.apiBase || undefined,
+						source === 'auto'
+					);
 		isLoading = false;
 		if (res.ok && res.data) {
 			events = res.data.events || [];
