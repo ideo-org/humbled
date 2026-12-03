@@ -5,7 +5,9 @@
 	import { page } from '$app/state';
 	import Icon from '#lib/components/Icon.svelte';
 	import KeyInfoModal from '#lib/components/KeyInfoModal.svelte';
+	import WindowFrame from '#lib/components/WindowFrame.svelte';
 	import { fetchAuthPolicy, fetchSignerInfo } from '#lib/stores/api.js';
+	import { desktopStore } from '#lib/stores/desktop.svelte.js';
 	import { deviceStore } from '#lib/stores/device.svelte.js';
 	import { paletteStore } from '#lib/stores/palette.svelte.js';
 	import { relayStore } from '#lib/stores/relay.svelte.js';
@@ -118,11 +120,77 @@
 	<title>Humbled — Hardware-Enforced SSH Authenticator</title>
 </svelte:head>
 
-<div class="space-y-8">
+<div class="space-y-4">
+	<!-- macOS Desktop Widget + Contextual Notification Strip -->
+	<div class="grid grid-cols-1 md:grid-cols-12 gap-4 items-stretch">
+		<aside
+			aria-label="Dabao Silicon Desktop Widget"
+			class="md:col-span-5 rounded-2xl bg-surface-container-low/90 backdrop-blur-xl border border-outline-variant/70 p-4 flex items-center justify-between gap-3 shadow-lg"
+		>
+			<div class="space-y-0.5 min-w-0">
+				<div class="flex items-center gap-1.5 text-[11px] font-mono uppercase tracking-wider text-primary">
+					<Icon name="memory" class="w-3.5 h-3.5 shrink-0" />
+					<span>Dabao Silicon</span>
+				</div>
+				<div class="text-base font-mono font-bold text-on-surface tabular-nums truncate">
+					{deviceStore.isConnected
+						? deviceStore.deviceName || deviceStore.shortFingerprint || deviceStore.transportBadge
+						: isOnboarded
+							? 'Sealed Key'
+							: 'Not Paired'}
+				</div>
+				<div class="text-[11px] font-mono text-on-surface-variant break-words">
+					{activeStatusLabel}{deviceStore.shortFingerprint ? ` · ${deviceStore.shortFingerprint}` : ''}{deviceStore.owcCounter !== null ? ` • OWC #${deviceStore.owcCounter}` : ''}
+				</div>
+			</div>
+			<button
+				type="button"
+				onclick={() => deviceStore.openConnectModal()}
+				class="shrink-0 px-3 py-1.5 rounded-lg border border-outline-variant/70 bg-surface-container hover:border-primary/50 text-[11px] font-mono font-medium text-on-surface cursor-pointer transition-colors"
+			>
+				{deviceStore.isConnected ? 'Manage' : 'Pair'}
+			</button>
+		</aside>
+
+		<article
+			aria-label="Humbled Quick-Start Notification"
+			class="md:col-span-7 rounded-2xl bg-surface-container-low/90 backdrop-blur-xl border border-primary/35 p-4 flex items-center justify-between gap-3 shadow-lg"
+		>
+			<div class="flex items-center gap-3 min-w-0">
+				<span class="w-9 h-9 rounded-xl bg-primary/15 border border-primary/40 text-primary flex items-center justify-center shrink-0">
+					<Icon name="sparkles" class="w-4 h-4" />
+				</span>
+				<div class="min-w-0 space-y-0.5">
+					<div class="text-xs sm:text-sm font-semibold text-on-surface leading-snug">
+						{deviceStore.isConnected
+							? 'Enclave Active — Ready for 1P* SSH Authorization'
+							: 'New to Humbled? Explore Zero-Knowledge 1P*'}
+					</div>
+					<div class="text-[11px] font-mono text-on-surface-variant leading-snug">
+						{deviceStore.isConnected
+							? 'Enter a 6-digit PIN below or test rounds in WASM Lab.'
+							: 'No hardware needed — see how 1P* stops shoulder-surfing.'}
+					</div>
+				</div>
+			</div>
+			<div class="flex items-center gap-2 shrink-0">
+				<button
+					type="button"
+					onclick={() => desktopStore.openGuide()}
+					class="px-3 py-1.5 rounded-lg bg-primary-container hover:bg-primary text-on-primary-container font-mono text-[11px] font-semibold cursor-pointer transition-colors whitespace-nowrap"
+				>
+					How 1P* Works
+				</button>
+			</div>
+		</article>
+	</div>
+
+	<WindowFrame title="Humbled.app" subtitle="Overview">
+	<div class="space-y-6">
 	<!-- Hero Header -->
 	<section
 		in:fly={{ y: 10, duration: 240 }}
-		class="rounded-2xl border border-outline-variant/60 bg-surface-container-low p-6 sm:p-8 shadow-2xl die-pattern"
+		class="rounded-xl border border-outline-variant/60 bg-surface-container p-5 sm:p-6 die-pattern"
 	>
 		<div class="flex flex-col lg:flex-row lg:items-center justify-between gap-6">
 			<div class="space-y-3 max-w-2xl">
@@ -133,8 +201,11 @@
 				<h2 class="text-2xl sm:text-3xl font-bold tracking-tight text-on-surface leading-tight">
 					Zero-Knowledge 1P* SSH Authorization anchored in Dabao Silicon.
 				</h2>
+				<p class="text-xs font-mono text-primary/90">
+					Your laptop can ask. The chip decides.
+				</p>
 				<p class="text-sm text-on-surface-variant leading-relaxed">
-					Pair your Humbled device wirelessly via <strong class="text-primary font-mono">BLE</strong>, attach over <strong class="text-on-surface font-mono">USB-C</strong>, or explore the full Rust enclave in-browser via <strong class="text-amber-300 font-mono">WASM Sandbox</strong>.
+					Pair your Humbled device wirelessly via <strong class="text-primary font-mono">BLE</strong>, attach over <strong class="text-on-surface font-mono">USB-C</strong>, or explore the full Rust enclave in-browser via <strong class="text-[var(--color-wasm)] font-mono">WASM Sandbox</strong>.
 				</p>
 			</div>
 
@@ -240,14 +311,14 @@
 						onclick={() => deviceStore.openConnectModal()}
 						class="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-[11px] font-mono border cursor-pointer transition-colors {deviceStore.isConnected || isRelayOnline
 							? deviceStore.mode === 'wasm'
-								? 'bg-amber-500/10 text-amber-300 border-amber-500/40'
+								? 'bg-[var(--color-wasm-bg)] text-[var(--color-wasm)] border-[var(--color-wasm-border)]'
 								: 'bg-primary-container/15 text-primary border-primary/40'
 							: 'bg-surface-container text-on-surface-variant border-outline-variant/60 hover:border-primary/40'}"
 					>
 						<span
 							class="h-1.5 w-1.5 rounded-full {deviceStore.isConnected || isRelayOnline
 								? deviceStore.mode === 'wasm'
-									? 'bg-amber-400'
+									? 'bg-[var(--color-wasm)]'
 									: 'bg-primary'
 								: 'bg-outline'}"
 						></span>
@@ -302,12 +373,12 @@
 						Auth Policy: 1P* Rotating Legend
 					{/if}
 				</span>
-				<div class="flex items-center gap-2">
+				<div class="flex flex-wrap items-center gap-2">
 					{#if deviceStore.isConnected}
 						<button
 							type="button"
 							onclick={() => deviceStore.disconnect()}
-							class="px-3 py-1.5 rounded-lg border border-error/40 bg-error-container/25 hover:bg-error-container/40 text-xs font-mono text-error cursor-pointer"
+							class="px-3 py-1.5 rounded-lg border border-error/40 bg-error-container/25 hover:bg-error-container/40 text-xs font-mono text-error cursor-pointer whitespace-nowrap"
 						>
 							Disconnect
 						</button>
@@ -318,14 +389,14 @@
 							onclick={() => {
 								showKeyModal = true;
 							}}
-							class="px-3 py-1.5 rounded-lg border border-outline-variant/60 bg-surface-container hover:bg-surface-container-high text-xs font-mono text-on-surface cursor-pointer"
+							class="px-3 py-1.5 rounded-lg border border-outline-variant/60 bg-surface-container hover:bg-surface-container-high text-xs font-mono text-on-surface cursor-pointer whitespace-nowrap"
 						>
 							Public Key Info
 						</button>
 					{/if}
 					<a
 						href="/onboarding"
-						class="px-3 py-1.5 rounded-lg border border-primary/40 bg-primary-container/10 hover:bg-primary-container/20 text-xs font-mono text-primary"
+						class="px-3 py-1.5 rounded-lg border border-primary/40 bg-primary-container/10 hover:bg-primary-container/20 text-xs font-mono text-primary whitespace-nowrap"
 					>
 						{isOnboarded ? 'Sealed Profile →' : 'Onboard Device →'}
 					</a>
@@ -386,19 +457,15 @@
 			<div class="flex items-center gap-2 pt-1 font-mono text-xs">
 				<a
 					href="/sandbox"
-					class="px-3 py-1.5 rounded-lg bg-primary/15 border border-primary/40 text-primary hover:bg-primary/25 transition-colors"
+					class="px-3 py-1.5 rounded-lg bg-primary/15 border border-primary/40 text-primary hover:bg-primary/25 transition-colors whitespace-nowrap"
 				>
 					Open /sandbox →
-				</a>
-				<a
-					href="/playground"
-					class="px-3 py-1.5 rounded-lg border border-outline-variant/60 bg-surface-container text-on-surface hover:border-primary/40 transition-colors"
-				>
-					/playground
 				</a>
 			</div>
 		</div>
 	</section>
+	</div>
+	</WindowFrame>
 </div>
 
 <KeyInfoModal

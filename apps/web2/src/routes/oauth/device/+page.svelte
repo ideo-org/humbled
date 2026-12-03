@@ -6,6 +6,7 @@
 	import Icon from '#lib/components/Icon.svelte';
 	import SessionCard from '#lib/components/SessionCard.svelte';
 	import StatusBanner from '#lib/components/StatusBanner.svelte';
+	import WindowFrame from '#lib/components/WindowFrame.svelte';
 	import {
 		fetchSignerInfo,
 		issueStandaloneEvalCode
@@ -205,7 +206,12 @@
 	);
 </script>
 
-<div class="py-4 sm:py-8">
+<svelte:head>
+	<title>Humbled — 1P* Device Authorization</title>
+</svelte:head>
+
+<WindowFrame title="1P*Auth.app" subtitle="Device Authorization" focused>
+<div class="py-2 sm:py-4">
 	{#if store.status === 'Idle'}
 		<!-- Clean Enterprise Device Code Entry (OpenAI Codex / OAuth 2.0 Device Auth Style) -->
 		<div class="max-w-md mx-auto space-y-6">
@@ -429,7 +435,7 @@
 			<ChallengeGrid buckets={store.buckets} legend={store.legend} />
 
 			{#if store.errorMessage}
-				<div class="rounded-lg border border-amber-500/40 bg-amber-500/10 px-4 py-2.5 text-xs font-mono text-amber-300">
+				<div class="rounded-lg border border-[var(--color-wasm-border)] bg-[var(--color-wasm-bg)] px-4 py-2.5 text-xs font-mono text-[var(--color-wasm)]">
 					{store.errorMessage}
 				</div>
 			{/if}
@@ -506,3 +512,4 @@
 		</div>
 	{/if}
 </div>
+</WindowFrame>

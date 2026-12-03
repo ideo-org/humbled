@@ -7,7 +7,7 @@
 		mixWithWhite,
 		paletteStore
 	} from '../stores/palette.svelte.js';
-	import logo from '#lib/assets/logo.png';
+	import HumbledMark from './HumbledMark.svelte';
 
 	interface Props {
 		buckets: ColorBuckets;
@@ -114,8 +114,8 @@
 </script>
 
 <div class="space-y-4">
-	<div class="flex flex-col sm:flex-row sm:items-center justify-between gap-3 bg-surface-container-low border border-outline-variant/60 rounded-xl p-2.5 sm:px-4 shadow-xl">
-		<div class="flex items-center gap-1 overflow-x-auto pb-1 sm:pb-0" role="tablist" aria-label="Visual Display Layouts">
+	<div class="flex flex-col lg:flex-row lg:items-center justify-between gap-2.5 bg-surface-container-low border border-outline-variant/60 rounded-xl p-2.5 sm:px-3.5 shadow-xl">
+		<div class="flex flex-wrap items-center gap-1" role="tablist" aria-label="Visual Display Layouts">
 			{#each [
 				{ id: 'honeycomb', glyph: '⬡', label: 'Honeycomb' },
 				{ id: 'radar', glyph: '◴', label: 'Radar Dial' },
@@ -125,7 +125,7 @@
 			] as tab (tab.id)}
 				<button
 					type="button"
-					class="px-3 py-1.5 rounded-lg text-xs font-mono font-medium tracking-wide flex items-center gap-1.5 transition-all cursor-pointer select-none whitespace-nowrap
+					class="px-2.5 py-1.5 rounded-lg text-[11px] sm:text-xs font-mono font-medium tracking-wide flex items-center gap-1.5 transition-all cursor-pointer select-none whitespace-nowrap
 					{activeView === tab.id
 						? 'bg-primary/15 text-primary border border-primary/40'
 						: 'text-on-surface-variant hover:text-on-surface hover:bg-surface-container border border-transparent'}"
@@ -139,7 +139,7 @@
 			{/each}
 		</div>
 
-		<div class="relative flex items-center min-w-[200px]">
+		<div class="relative flex items-center w-full lg:w-52 shrink-0">
 			<svg class="absolute left-3 w-3.5 h-3.5 text-outline pointer-events-none" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
 				<circle cx="11" cy="11" r="8"></circle>
 				<line x1="21" y1="21" x2="16.65" y2="16.65"></line>
@@ -175,14 +175,13 @@
 				{@const theme = colorThemes[colorKey]}
 				{@const dir = activeLegend[colorKey]}
 				<span
-					class="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-md border transition-colors"
-					style="background-color: {theme.fill}; border-color: {hexToRgba(theme.stroke, 0.4)}; color: {theme.text};"
+					class="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-md border transition-colors text-on-surface"
+					style="background-color: {theme.fill}; border-color: {hexToRgba(theme.stroke, 0.45)};"
 				>
-					<span class="text-[10px]" style="color: {theme.accent};">{theme.shape}</span>
-					<span class="h-2 w-2 rounded-full" style="background-color: {theme.accent};"></span>
+					<span class="text-xs leading-none" style="color: {theme.accent};">{theme.shape}</span>
 					<span>{theme.label}</span>
-					<span class="text-on-surface">→</span>
-					<strong class="text-on-surface">{dirLabels[dir].label} ({dir})</strong>
+					<span>→</span>
+					<strong>{dirLabels[dir].label} ({dir})</strong>
 				</span>
 			{/each}
 			<span class="inline-flex items-center gap-1 px-2 py-1 rounded-md border border-outline-variant/50 bg-surface-container text-on-surface-variant">
@@ -228,26 +227,24 @@
 		</div>
 	{/if}
 
-	<div class="relative overflow-hidden rounded-xl border border-outline-variant/60 bg-[#090b0a] text-[#e2e3e0] die-pattern p-5 sm:p-7 shadow-2xl min-h-[450px] flex items-center justify-center">
+	<div class="relative overflow-hidden rounded-xl border border-outline-variant/60 bg-[#090b0a] text-[#e2e3e0] die-pattern p-3 sm:p-6 shadow-2xl min-h-[380px] sm:min-h-[450px] flex items-center justify-center">
 		{#if activeView === 'honeycomb'}
-			<div class="w-full flex flex-col items-center justify-center space-y-2 select-none overflow-x-auto py-1">
-				<div class="text-[10px] uppercase font-mono tracking-[0.22em] text-outline mb-2">
+			<div class="w-full flex flex-col items-center justify-center space-y-2 select-none py-1">
+				<div class="text-[10px] uppercase font-mono tracking-[0.2em] text-outline mb-2 text-center">
 					Hexagonal Lattice • 64-Character 1P* Array
 				</div>
 
-				<div class="flex flex-col items-center mx-auto px-4">
+				<div class="flex flex-col items-center mx-auto px-0.5 sm:px-4">
 					{#each honeycombRows as row, rowIdx}
 						<div
-							class="flex items-center justify-center gap-[2px] {rowIdx % 2 === 1 ? 'translate-x-[27px]' : ''}"
-							style="margin-top: {rowIdx > 0 ? '-13px' : '0'};"
+							class="flex items-center justify-center gap-[1.5px] sm:gap-[2px] {rowIdx > 0 ? '-mt-[7px] sm:-mt-[13px]' : ''} {rowIdx % 2 === 1 ? 'translate-x-[15px] sm:translate-x-[27px]' : ''}"
 						>
 							{#each row as item}
 								{@const matched = isMatch(item.char)}
 								{@const theme = colorThemes[item.color]}
 
 								<div
-									class="relative group cursor-pointer transition-transform duration-200 shrink-0"
-									style="width: 54px; height: 60px;"
+									class="relative group cursor-pointer transition-transform duration-200 shrink-0 w-[30px] h-[34px] sm:w-[54px] sm:h-[60px]"
 									onmouseenter={() => (hoveredChar = item.char)}
 									onmouseleave={() => (hoveredChar = null)}
 									role="button"
@@ -299,8 +296,8 @@
 					<span class="absolute bottom-4 left-6 text-[10px] font-mono font-bold tracking-wider" style="color: {colorThemes.blue.accent};">{dirLabels[activeLegend.blue].short}</span>
 					<span class="absolute bottom-4 right-6 text-[10px] font-mono font-bold tracking-wider" style="color: {colorThemes.green.accent};">{dirLabels[activeLegend.green].short}</span>
 
-					<div class="relative z-20 h-16 w-16 rounded-full border border-primary/30 bg-surface-container p-2.5 flex items-center justify-center shadow-2xl overflow-hidden">
-						<img src={logo} alt="Humbled Core" class="h-full w-full object-contain brightness-125" />
+					<div class="relative z-20 h-16 w-16 rounded-full border border-primary/35 bg-surface-container p-3 flex items-center justify-center shadow-2xl overflow-hidden text-primary">
+						<HumbledMark variant="mark" class="h-full w-full" />
 					</div>
 
 					<svg viewBox="0 0 440 440" class="absolute inset-0 w-full h-full pointer-events-auto">
@@ -362,8 +359,8 @@
 					<div class="absolute w-[300px] h-[300px] rounded-full border" style="border-color: {hexToRgba(colorThemes.green.stroke, 0.25)};"></div>
 					<div class="absolute w-[390px] h-[390px] rounded-full border" style="border-color: {hexToRgba(colorThemes.yellow.stroke, 0.25)};"></div>
 
-					<div class="h-12 w-12 rounded-full bg-surface-container border border-primary/30 p-2 flex items-center justify-center shadow-lg overflow-hidden">
-						<img src={logo} alt="Humbled Core" class="h-full w-full object-contain brightness-125" />
+					<div class="h-12 w-12 rounded-full bg-surface-container border border-primary/35 p-2.5 flex items-center justify-center shadow-lg overflow-hidden text-primary">
+						<HumbledMark variant="mark" class="h-full w-full" />
 					</div>
 
 					<svg viewBox="0 0 440 440" class="absolute inset-0 w-full h-full pointer-events-auto">

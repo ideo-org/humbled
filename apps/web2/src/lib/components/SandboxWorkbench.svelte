@@ -9,6 +9,7 @@
 	import Icon from './Icon.svelte';
 	import SessionCard from './SessionCard.svelte';
 	import StatusBanner from './StatusBanner.svelte';
+	import WindowFrame from './WindowFrame.svelte';
 	import { ChallengeStore } from '../stores/challenge.svelte.js';
 	import { deviceStore } from '../stores/device.svelte.js';
 	import { wasmEnclave } from '../stores/wasm.svelte.js';
@@ -138,6 +139,7 @@
 
 <svelte:window onkeydown={handleKeydown} />
 
+<WindowFrame title="EnclaveLab.app" subtitle="humbled_wasm_enclave — Sandbox">
 <div class="space-y-8">
 	<!-- Sandbox Header -->
 	<div class="flex flex-col sm:flex-row sm:items-end justify-between gap-4 border-b border-outline-variant/40 pb-5">
@@ -189,7 +191,7 @@
 					<button
 						type="button"
 						onclick={() => initChallenge(8)}
-						class="px-3.5 py-2 rounded-lg border border-amber-500/40 bg-amber-500/10 hover:bg-amber-500/20 text-amber-300 font-mono text-xs font-semibold transition-colors cursor-pointer"
+						class="px-3.5 py-2 rounded-lg border border-[var(--color-wasm-border)] bg-[var(--color-wasm-bg)] hover:opacity-90 text-[var(--color-wasm)] font-mono text-xs font-semibold transition-colors cursor-pointer"
 					>
 						Fast Timeout (8s)
 					</button>
@@ -355,9 +357,9 @@
 
 	<!-- WASM Enclave Simulation Labs (Strictly In-Browser Rust WASM) -->
 	<section class="space-y-4 pt-4 border-t border-outline-variant/40">
-		<div class="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-			<div class="space-y-0.5">
-				<span class="text-[11px] font-mono uppercase tracking-[0.18em] text-violet-300">
+		<div class="flex flex-col lg:flex-row lg:items-center justify-between gap-3">
+			<div class="space-y-0.5 min-w-0">
+				<span class="text-[11px] font-mono uppercase tracking-[0.18em] text-[var(--color-wasm)] block">
 					In-Browser WASM Sandbox · Simulated Silicon Instrumentation
 				</span>
 				<h3 class="text-lg font-bold text-on-surface">
@@ -411,3 +413,4 @@
 		{/if}
 	</section>
 </div>
+</WindowFrame>
