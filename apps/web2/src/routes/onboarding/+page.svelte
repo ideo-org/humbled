@@ -4,6 +4,7 @@
 	import ChallengeGrid from '#lib/components/ChallengeGrid.svelte';
 	import DirectionPad from '#lib/components/DirectionPad.svelte';
 	import Icon from '#lib/components/Icon.svelte';
+	import WindowFrame from '#lib/components/WindowFrame.svelte';
 	import {
 		completeOnboarding,
 		fetchAuthPolicy,
@@ -302,7 +303,12 @@
 	<title>Humbled — One-Time Hardware Onboarding</title>
 </svelte:head>
 
-<div class="max-w-4xl mx-auto space-y-6 py-2">
+<WindowFrame
+	title="Onboarding.app"
+	subtitle="1P* Key Sealing"
+	badge={isAlreadySealed ? 'SEALED' : `STEP ${step} / 4`}
+>
+<div class="max-w-4xl mx-auto space-y-6 py-1">
 	{#if isAlreadySealed}
 		<!-- One-Time Onboarding Complete & Sealed View -->
 		<section
@@ -702,24 +708,24 @@
 
 					<!-- Animated Legend Mapping Strip -->
 					{#key legendSpinCount}
-						<div in:fly={{ y: 6, duration: 200 }} class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
+						<div in:fly={{ y: 6, duration: 200 }} class="grid grid-cols-1 sm:grid-cols-2 gap-3">
 							{#each SLOT_ORDER as slotKey}
 								{@const s = paletteStore.slots[slotKey]}
 								{@const dir = previewLegend[slotKey]}
 								<div
-									class="p-4 rounded-xl border bg-surface-container-lowest flex items-center justify-between transition-all"
+									class="p-4 rounded-xl border bg-surface-container-lowest flex items-center justify-between gap-3 transition-all"
 									style="border-color: {s.hex}55;"
 								>
-									<div class="flex items-center gap-2.5">
-										<span class="h-4 w-4 rounded-full" style="background-color: {s.hex};"></span>
-										<div>
-											<div class="text-xs font-mono font-bold text-on-surface">
+									<div class="flex items-center gap-2.5 min-w-0">
+										<span class="h-4 w-4 rounded-full shrink-0" style="background-color: {s.hex};"></span>
+										<div class="min-w-0">
+											<div class="text-xs font-mono font-bold text-on-surface whitespace-nowrap">
 												{SLOT_SHAPES[slotKey]} {s.name}
 											</div>
 											<div class="text-[10px] font-mono text-outline">{s.hex}</div>
 										</div>
 									</div>
-									<div class="px-2.5 py-1 rounded-lg bg-surface-container border border-outline-variant/60 font-mono text-xs font-bold text-primary">
+									<div class="px-2.5 py-1 rounded-lg bg-surface-container border border-outline-variant/60 font-mono text-xs font-bold text-primary whitespace-nowrap shrink-0">
 										{dirInfo[dir].arrow} {dirInfo[dir].label} ({dir})
 									</div>
 								</div>
@@ -1022,3 +1028,4 @@
 		</div>
 	{/if}
 </div>
+</WindowFrame>

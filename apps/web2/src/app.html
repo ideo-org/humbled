@@ -5,8 +5,54 @@
 		<meta name="viewport" content="width=device-width, initial-scale=1" />
 		<meta name="text-scale" content="scale" />
 		%sveltekit.head%
+		<style>
+			#humbled-boot-splash {
+				display: none;
+				position: fixed;
+				inset: 0;
+				z-index: 9999;
+				background: radial-gradient(ellipse at center, rgba(34, 229, 139, 0.08) 0%, #050706 72%);
+				color: #e2e3e0;
+				font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+				flex-direction: column;
+				align-items: center;
+				justify-content: center;
+				text-align: center;
+				padding: 24px;
+				gap: 14px;
+			}
+			#humbled-boot-splash[data-active='1'] {
+				display: flex;
+			}
+		</style>
 	</head>
 	<body data-sveltekit-preload-data="hover">
+		<div id="humbled-boot-splash" aria-hidden="true">
+			<div style="font-size:11px;letter-spacing:0.3em;text-transform:uppercase;color:#73ffad;">
+				A short time ago, on a developer's laptop...
+			</div>
+			<div style="font-size:13px;letter-spacing:0.24em;text-transform:uppercase;color:#fcd34d;">
+				Episode I* · The Silicon Boundary
+			</div>
+			<div style="font-size:11px;color:#9eb2a3;margin-top:6px;">
+				Loading Humbled OS &amp; Enclave bundles…
+			</div>
+		</div>
+		<script>
+			try {
+				var p = location.pathname;
+				var skip =
+					p !== '/' ||
+					location.search.indexOf('code=') !== -1 ||
+					!!location.hash ||
+					navigator.webdriver ||
+					localStorage.getItem('humbled_story_seen') === '1';
+				if (!skip) {
+					var el = document.getElementById('humbled-boot-splash');
+					if (el) el.setAttribute('data-active', '1');
+				}
+			} catch (e) {}
+		</script>
 		<div style="display: contents">%sveltekit.body%</div>
 	</body>
 </html>

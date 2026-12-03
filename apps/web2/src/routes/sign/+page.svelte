@@ -5,6 +5,7 @@
 	import ChallengeGrid from '#lib/components/ChallengeGrid.svelte';
 	import DirectionPad from '#lib/components/DirectionPad.svelte';
 	import Icon from '#lib/components/Icon.svelte';
+	import WindowFrame from '#lib/components/WindowFrame.svelte';
 	import {
 		base64ToBytes,
 		buildPasteFallbackString,
@@ -422,7 +423,13 @@
 	<title>Humbled · Wireless BLE Hardware Signing</title>
 </svelte:head>
 
-<div class="max-w-2xl mx-auto py-2 sm:py-6 space-y-5" in:fade={{ duration: 200 }}>
+<WindowFrame
+	title="BleSign.app"
+	subtitle="Hardware SSH Sign"
+	focused
+	badge={mode === 'device' ? 'BLE GATT' : 'SIMULATOR'}
+>
+<div class="max-w-2xl mx-auto py-1 sm:py-2 space-y-5" in:fade={{ duration: 200 }}>
 	<!-- Compact Focused Header -->
 	<div class="flex items-center justify-between gap-3">
 		<div class="space-y-0.5">
@@ -507,7 +514,7 @@
 					<span class="font-mono text-[10px] uppercase tracking-wider text-on-surface-variant">Loopback Agent</span>
 					<div class="font-mono text-on-surface">
 						127.0.0.1:{params.localPort}
-						<span class="ml-1 text-[10px] {agentReachable ? 'text-primary' : 'text-amber-400'}">
+						<span class="ml-1 text-[10px] whitespace-nowrap {agentReachable ? 'text-primary' : 'text-[var(--color-wasm)]'}">
 							({agentReachable ? 'Online' : 'Paste Mode'})
 						</span>
 					</div>
@@ -733,3 +740,4 @@
 		</div>
 	{/if}
 </div>
+</WindowFrame>

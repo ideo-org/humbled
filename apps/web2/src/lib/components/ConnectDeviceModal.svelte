@@ -138,7 +138,7 @@
 							</div>
 							<span
 								class="px-2 py-0.5 rounded-full text-[10px] font-mono font-bold uppercase border {deviceStore.mode === 'wasm'
-									? 'bg-amber-500/15 text-amber-300 border-amber-500/40'
+									? 'bg-[var(--color-wasm-bg)] text-[var(--color-wasm)] border-[var(--color-wasm-border)]'
 									: 'bg-primary/15 text-primary border-primary/40'}"
 							>
 								{deviceStore.transportBadge}
@@ -148,7 +148,7 @@
 						<div class="grid grid-cols-2 gap-2.5 text-xs font-mono">
 							<div class="p-2.5 rounded-lg bg-surface-container border border-outline-variant/40">
 								<span class="block text-[10px] uppercase text-on-surface-variant">Dabao Status</span>
-								<span class="font-bold {deviceStore.dabaoOnline ? 'text-primary' : 'text-amber-300'}">
+								<span class="font-bold {deviceStore.dabaoOnline ? 'text-primary' : 'text-[var(--color-wasm)]'}">
 									{deviceStore.statusText}
 								</span>
 							</div>
@@ -331,15 +331,15 @@
 						>
 							<div class="flex items-start justify-between gap-3">
 								<div class="flex items-start gap-3">
-									<div class="h-10 w-10 rounded-xl bg-amber-500/10 border border-amber-500/35 flex items-center justify-center text-amber-300 shrink-0">
+									<div class="h-10 w-10 rounded-xl bg-[var(--color-wasm-bg)] border border-[var(--color-wasm-border)] flex items-center justify-center text-[var(--color-wasm)] shrink-0">
 										<Icon name="developer_board" class="w-5 h-5" />
 									</div>
 									<div class="space-y-1">
 										<div class="flex flex-wrap items-center gap-2">
-											<span class="font-semibold text-sm text-on-surface group-hover:text-amber-300 transition-colors">
+											<span class="font-semibold text-sm text-on-surface group-hover:text-[var(--color-wasm)] transition-colors">
 												Browser Enclave Emulator (WASM)
 											</span>
-											<span class="px-2 py-0.5 rounded-full bg-amber-500/15 border border-amber-500/35 text-amber-300 font-mono text-[10px] font-bold uppercase">
+											<span class="px-2 py-0.5 rounded-full bg-[var(--color-wasm-bg)] border border-[var(--color-wasm-border)] text-[var(--color-wasm)] font-mono text-[10px] font-bold uppercase">
 												Sandbox Only
 											</span>
 										</div>
@@ -348,7 +348,7 @@
 										</p>
 									</div>
 								</div>
-								<span class="font-mono text-xs text-amber-300 font-semibold shrink-0 self-center">
+								<span class="font-mono text-xs text-[var(--color-wasm)] font-semibold shrink-0 self-center">
 									{deviceStore.connectingTarget === 'wasm' ? 'Loading...' : 'Launch →'}
 								</span>
 							</div>

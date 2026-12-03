@@ -42,12 +42,12 @@
 		</div>
 	</div>
 
-	<div class="grid grid-cols-5 gap-2 sm:gap-3" role="group" aria-label="Direction Controls">
+	<div class="grid grid-cols-3 sm:grid-cols-5 gap-2 sm:gap-3" role="group" aria-label="Direction Controls">
 		{#each directions as item}
 			{@const isSelected = selectedDirection === item.dir}
 			<button
 				type="button"
-				class="relative flex flex-col items-center justify-center p-3 sm:p-3.5 rounded-lg border transition-all duration-150 cursor-pointer select-none group
+				class="relative flex flex-col items-center justify-center p-2.5 sm:p-3.5 rounded-lg border transition-all duration-150 cursor-pointer select-none group
 				{isSelected
 					? 'bg-primary/15 border-primary text-on-surface shadow-[0_0_18px_rgba(34,229,139,0.2)] ring-1 ring-primary/50 scale-[1.02]'
 					: 'bg-surface-container-low border-outline-variant/60 text-on-surface-variant hover:bg-surface-container hover:border-primary/40 hover:text-on-surface'}"
@@ -58,8 +58,8 @@
 				<span class="text-xl sm:text-2xl font-bold mb-1 transition-transform group-hover:scale-110 {isSelected ? 'text-primary' : 'text-on-surface'}">
 					{item.arrow}
 				</span>
-				<span class="text-xs font-semibold tracking-wide text-on-surface">{item.label}</span>
-				<span class="text-[10px] font-mono text-outline mt-0.5">[{item.hotkey}]</span>
+				<span class="text-xs font-semibold tracking-wide text-on-surface whitespace-nowrap">{item.label}</span>
+				<span class="text-[10px] font-mono text-outline mt-0.5 whitespace-nowrap">[{item.hotkey}]</span>
 
 				{#if isSelected}
 					<span class="absolute -top-1 -right-1 h-2.5 w-2.5 rounded-full bg-primary ring-2 ring-[#0d0f0e]"></span>

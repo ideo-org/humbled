@@ -30,7 +30,11 @@
 		| 'arrow_back'
 		| 'bluetooth'
 		| 'open_in_new'
-		| 'power';
+		| 'power'
+		| 'compass'
+		| 'book'
+		| 'sliders'
+		| 'sparkles';
 
 	interface Props {
 		name: IconName;
@@ -137,5 +141,20 @@
 	{:else if name === 'power'}
 		<path d="M18.36 6.64a9 9 0 1 1-12.73 0" />
 		<line x1="12" y1="2" x2="12" y2="12" />
+	{:else if name === 'compass'}
+		<circle cx="12" cy="12" r="9.5" />
+		<polygon points="15.5 8.5 13.5 13.5 8.5 15.5 10.5 10.5 15.5 8.5" />
+	{:else if name === 'book'}
+		<path d="M4 19.5v-15A2.5 2.5 0 0 1 6.5 2H20v20H6.5a2.5 2.5 0 0 1 0-5H20" />
+	{:else if name === 'sliders'}
+		<line x1="4" y1="6" x2="20" y2="6" />
+		<circle cx="8" cy="6" r="2" fill="currentColor" />
+		<line x1="4" y1="12" x2="20" y2="12" />
+		<circle cx="16" cy="12" r="2" fill="currentColor" />
+		<line x1="4" y1="18" x2="20" y2="18" />
+		<circle cx="11" cy="18" r="2" fill="currentColor" />
+	{:else if name === 'sparkles'}
+		<path d="m12 3 1.8 4.2L18 9l-4.2 1.8L12 15l-1.8-4.2L6 9l4.2-1.8L12 3Z" />
+		<path d="M19 15l.9 2.1L22 18l-2.1.9L19 21l-.9-2.1L16 18l2.1-.9L19 15Z" />
 	{/if}
 </svg>

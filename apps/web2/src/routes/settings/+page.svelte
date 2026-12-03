@@ -3,6 +3,7 @@
 	import { goto } from '$app/navigation';
 	import Icon from '#lib/components/Icon.svelte';
 	import KeyInfoModal from '#lib/components/KeyInfoModal.svelte';
+	import SettingsFrame from '#lib/components/SettingsFrame.svelte';
 	// SOFT-DISABLED: Multi-key CRUD and ongoing host settings are hidden in the enterprise single-key flow
 	// in favor of one-time /onboarding. Kept intact here for potential future multi-key expansion.
 	// import SSHKeyManager from '#lib/components/SSHKeyManager.svelte';
@@ -217,6 +218,7 @@
 	<title>Humbled — Settings & Relay Configuration</title>
 </svelte:head>
 
+<SettingsFrame subtitle="Policy & Relay">
 <div class="space-y-6">
 	<!-- Page Header -->
 	<div class="flex flex-col sm:flex-row sm:items-end justify-between gap-4 border-b border-outline-variant/40 pb-5">
@@ -248,7 +250,7 @@
 			{/if}
 			<a
 				href="/oauth/device"
-				class="px-3.5 py-2 rounded-lg bg-primary-container hover:bg-primary text-on-primary-container text-xs font-mono font-semibold flex items-center gap-2 transition-colors"
+				class="px-3.5 py-2 rounded-lg bg-primary-container hover:bg-primary text-on-primary-container text-xs font-mono font-semibold flex items-center gap-2 transition-colors whitespace-nowrap shrink-0"
 			>
 				<span>Device Auth</span>
 				<Icon name="arrow_right" class="w-3.5 h-3.5" />
@@ -294,8 +296,8 @@
 						id="relay-url-input"
 						type="text"
 						bind:value={relayInput}
-						placeholder="http://127.0.0.1:9999 (or blank for same-origin)"
-						class="flex-1 px-3.5 py-2.5 bg-surface-container-lowest border border-outline-variant/60 rounded-lg text-xs font-mono text-on-surface placeholder:text-outline focus:outline-none focus:border-primary"
+						placeholder="http://127.0.0.1:9999"
+						class="min-w-0 flex-1 px-3.5 py-2.5 bg-surface-container-lowest border border-outline-variant/60 rounded-lg text-xs font-mono text-on-surface placeholder:text-outline focus:outline-none focus:border-primary"
 					/>
 					<button
 						type="submit"
@@ -341,10 +343,10 @@
 			{/if}
 
 			<!-- Live Enclave Summary -->
-			<div class="grid grid-cols-1 sm:grid-cols-3 gap-3 pt-2">
-				<div class="p-3 rounded-xl bg-surface-container-lowest border border-outline-variant/50 space-y-1">
+			<div class="grid grid-cols-1 sm:grid-cols-2 gap-3 pt-2">
+				<div class="sm:col-span-2 p-3 rounded-xl bg-surface-container-lowest border border-outline-variant/50 space-y-1">
 					<span class="text-[10px] font-mono uppercase text-on-surface-variant">Active Endpoint</span>
-					<p class="font-mono text-xs text-primary truncate" title={relayStore.displayEndpoint}>
+					<p class="font-mono text-xs text-primary break-all" title={relayStore.displayEndpoint}>
 						{relayStore.displayEndpoint}
 					</p>
 				</div>
@@ -413,36 +415,38 @@
 					type="button"
 					onclick={handleStartAdminSession}
 					disabled={!isRelayOnline || isStartingAdmin}
-					class="w-full py-2.5 px-4 rounded-lg bg-primary-container hover:bg-primary disabled:opacity-45 text-on-primary-container font-mono text-xs font-semibold transition-colors cursor-pointer flex items-center justify-center gap-2"
+					class="w-full py-2.5 px-4 rounded-lg bg-primary-container hover:bg-primary disabled:opacity-45 text-on-primary-container font-mono text-xs font-semibold transition-colors cursor-pointer flex items-center justify-center gap-2 whitespace-nowrap"
 				>
-					<Icon name="lock" class="w-4 h-4" />
+					<Icon name="lock" class="w-4 h-4 shrink-0" />
 					<span>{isStartingAdmin ? 'Requesting Admin Code...' : 'Authorize Privileged Session'}</span>
 				</button>
 
-				<div class="flex items-center gap-2">
+				<div class="flex flex-col sm:flex-row sm:items-center gap-2">
 					<input
 						type="password"
 						bind:value={adminToken}
-						placeholder="Paste admin token (optional)"
-						class="flex-1 px-3 py-2 bg-surface-container-lowest border border-outline-variant/60 rounded-lg text-xs font-mono text-on-surface placeholder:text-outline focus:outline-none focus:border-primary"
+						placeholder="Admin token"
+						class="min-w-0 flex-1 px-3 py-2 bg-surface-container-lowest border border-outline-variant/60 rounded-lg text-xs font-mono text-on-surface placeholder:text-outline focus:outline-none focus:border-primary"
 					/>
-					<button
-						type="button"
-						onclick={handleValidateToken}
-						disabled={!isRelayOnline || !adminToken.trim()}
-						class="px-3 py-2 rounded-lg border border-outline-variant/60 bg-surface-container hover:bg-surface-container-high disabled:opacity-45 text-xs font-mono text-on-surface cursor-pointer"
-					>
-						Verify
-					</button>
-					{#if adminValid}
+					<div class="flex items-center gap-2 shrink-0">
 						<button
 							type="button"
-							onclick={handleLogoutAdmin}
-							class="px-3 py-2 rounded-lg border border-error/40 bg-error-container/30 text-xs font-mono text-error cursor-pointer"
+							onclick={handleValidateToken}
+							disabled={!isRelayOnline || !adminToken.trim()}
+							class="px-3 py-2 rounded-lg border border-outline-variant/60 bg-surface-container hover:bg-surface-container-high disabled:opacity-45 text-xs font-mono text-on-surface cursor-pointer"
 						>
-							Revoke
+							Verify
 						</button>
-					{/if}
+						{#if adminValid}
+							<button
+								type="button"
+								onclick={handleLogoutAdmin}
+								class="px-3 py-2 rounded-lg border border-error/40 bg-error-container/30 text-xs font-mono text-error cursor-pointer"
+							>
+								Revoke
+							</button>
+						{/if}
+					</div>
 				</div>
 			</div>
 		</section>
@@ -586,17 +590,17 @@
 			</div>
 
 			<div class="flex items-center gap-2 font-mono text-xs">
-				<a href="/usb" class="px-2.5 py-1 rounded border border-outline-variant/60 bg-surface-container hover:border-primary/40 text-on-surface">
-					/usb
+				<a href="/settings/usb" class="px-2.5 py-1 rounded border border-outline-variant/60 bg-surface-container hover:border-primary/40 text-on-surface whitespace-nowrap">
+					/settings/usb
 				</a>
-				<a href="/esp32" class="px-2.5 py-1 rounded border border-outline-variant/60 bg-surface-container hover:border-primary/40 text-on-surface">
-					/esp32
+				<a href="/settings/esp32" class="px-2.5 py-1 rounded border border-outline-variant/60 bg-surface-container hover:border-primary/40 text-on-surface whitespace-nowrap">
+					/settings/esp32
 				</a>
 			</div>
 		</div>
 
 		<p class="text-xs text-on-surface-variant leading-relaxed">
-			Both direct USB serial (<code class="font-mono text-on-surface">/usb</code> — ideal for MacBook/Linux USB-C without an ESP32 LCD) and ESP32 bridge (<code class="font-mono text-on-surface">/esp32</code>) are enabled by default. Restrict to <strong class="text-on-surface">USB Direct Only</strong> when operating purely over physical USB cable for tightened surface isolation.
+			Both direct USB serial (<code class="font-mono text-on-surface">/settings/usb</code> — ideal for MacBook/Linux USB-C without an ESP32 LCD) and ESP32 bridge (<code class="font-mono text-on-surface">/settings/esp32</code>) are enabled by default. Restrict to <strong class="text-on-surface">USB Direct Only</strong> when operating purely over physical USB cable for tightened surface isolation.
 		</p>
 
 		<div class="grid grid-cols-1 md:grid-cols-3 gap-3">
@@ -672,6 +676,7 @@
 	<!-- Guided Setup & Diagnostics Wizard -->
 	<SetupWizard />
 </div>
+</SettingsFrame>
 
 <KeyInfoModal
 	isOpen={showKeyModal}

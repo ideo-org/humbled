@@ -22,17 +22,18 @@ test.describe('Humbled Enterprise MPA Overview & Streamlined Onboarding Navigati
 		await expect(page.getByText('Adversarial & Attack Console')).toHaveCount(0);
 	});
 
-	test('navigates between Overview, Onboarding, /configuration redirect, Sandbox, and Playground', async ({
+	test('navigates apps via macOS Dock and Desktop switcher without a traditional navbar', async ({
 		page
 	}) => {
 		await page.goto('/');
 
-		// Settings / USB / ESP32 routes are intentionally unmounted from primary navbar
-		const primaryNav = page.getByLabel('Primary navigation');
-		await expect(primaryNav.getByRole('link', { name: 'Settings' })).toHaveCount(0);
+		// Traditional top navbar is replaced by macOS Dock & Desktop app icons
+		await expect(page.getByLabel('Primary navigation')).toHaveCount(0);
 
-		// Onboarding navigation
-		await primaryNav.getByRole('link', { name: 'Onboarding' }).click();
+		const dock = page.getByLabel('macOS Dock');
+
+		// Onboarding app navigation via Dock
+		await dock.getByRole('link', { name: 'Onboarding' }).click();
 		await expect(page).toHaveURL(/\/onboarding/);
 		await expect(page.getByRole('heading', { name: 'Initialize Your Dabao Key' })).toBeVisible();
 
@@ -40,13 +41,18 @@ test.describe('Humbled Enterprise MPA Overview & Streamlined Onboarding Navigati
 		await page.goto('/configuration');
 		await expect(page).toHaveURL(/\/onboarding/);
 
-		// Sandbox navigation (officially linked from / and navbar)
-		await primaryNav.getByRole('link', { name: 'Sandbox' }).click();
+		// Sandbox app navigation via Dock
+		await dock.getByRole('link', { name: 'WASM Lab' }).click();
 		await expect(page).toHaveURL(/\/sandbox/);
 		await expect(page.getByRole('heading', { name: 'Developer Simulation Sandbox' })).toBeVisible();
 		await expect(
 			page.getByRole('heading', { name: 'Dabao Glitch Sensors & Hardware Telemetry' })
 		).toBeVisible();
+
+		// Minimizing opens the Desktop App Switcher with app icons
+		await page.getByRole('button', { name: 'Minimize to Desktop' }).click();
+		await expect(page.getByRole('heading', { name: 'Choose an Application' })).toBeVisible();
+		await expect(page.getByLabel('Desktop Shortcuts')).toBeVisible();
 
 		// Playground alias renders sandbox workbench
 		await page.goto('/playground');
