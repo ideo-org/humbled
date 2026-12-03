@@ -34,7 +34,7 @@
 		class="fixed inset-0 z-50 bg-[#050706] text-[#e2e3e0] flex flex-col justify-between overflow-hidden die-pattern"
 	>
 		<!-- Radial Space / Silicon Glow + Top Fade Mask -->
-		<div class="pointer-events-none fixed inset-0 bg-[radial-gradient(ellipse_at_center,rgba(34,229,139,0.08)_0%,rgba(5,7,6,0.92)_68%,#030404_100%)]"></div>
+		<div class="pointer-events-none fixed inset-0 bg-[radial-gradient(ellipse_at_center,#0b130f_0%,#050706_68%,#030404_100%)]"></div>
 
 		<!-- Top Fullscreen Boot/Intro Bar -->
 		<div class="relative z-20 px-4 sm:px-8 pt-4 sm:pt-5 flex items-center justify-between gap-3 border-b border-outline-variant/30 pb-3 bg-[#050706]/80 backdrop-blur-md">
@@ -72,8 +72,8 @@
 			role="presentation"
 		>
 			<!-- Top & Bottom Gradient Horizon Fade -->
-			<div class="pointer-events-none absolute inset-x-0 top-0 h-28 sm:h-36 bg-gradient-to-b from-[#050706] via-[#050706]/85 to-transparent z-20"></div>
-			<div class="pointer-events-none absolute inset-x-0 bottom-0 h-24 sm:h-32 bg-gradient-to-t from-[#050706] via-[#050706]/85 to-transparent z-20"></div>
+			<div class="pointer-events-none absolute inset-x-0 top-0 h-14 sm:h-20 bg-gradient-to-b from-[#050706] via-[#050706]/80 to-transparent z-20"></div>
+			<div class="pointer-events-none absolute inset-x-0 bottom-0 h-16 sm:h-24 bg-gradient-to-t from-[#050706] via-[#050706]/80 to-transparent z-20"></div>
 
 			<div class="crawl-stage w-full max-w-2xl h-full flex justify-center">
 				<article
@@ -97,7 +97,7 @@
 							THE LAPTOP IS THE WEAKEST LINK in every major breach — and your SSH private key lives on it.
 						</p>
 
-						<p class="text-[#bacac0]">
+						<p class="text-[#d4dfd7]">
 							CoinDCX, July 2025 (~$44M). Binance, October 2026 (~$6.3B). Different companies, different years, the exact same entry point: a developer's workstation compromised by poisoned code and fake interviews.
 						</p>
 
@@ -109,7 +109,7 @@
 							So HUMBLED drew a physical line: move the private key off the laptop and into open Baochip-1x Dabao silicon. Your laptop can ask. The chip decides.
 						</p>
 
-						<p class="text-[#bacac0]">
+						<p class="text-[#d4dfd7]">
 							Born from Hiro's 2025 1P Protocol whitepaper and hardened into 1P*, every challenge scrambles its legend via hardware TRNG, stays blind to CCTV cameras behind a color-neutral keypad, and rejects replays with monotonic silicon counters.
 						</p>
 
@@ -167,8 +167,8 @@
 
 	@keyframes starwars-crawl {
 		0% {
-			transform: rotateX(20deg) translateY(72vh);
-			opacity: 0.2;
+			transform: rotateX(20deg) translateY(52vh);
+			opacity: 0.35;
 		}
 		6% {
 			opacity: 1;

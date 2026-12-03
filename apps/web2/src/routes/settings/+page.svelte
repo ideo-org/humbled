@@ -19,6 +19,7 @@
 		updateTransportMode,
 		validateAdminSession
 	} from '#lib/stores/api.js';
+	import { deviceStore } from '#lib/stores/device.svelte.js';
 	import { relayStore } from '#lib/stores/relay.svelte.js';
 	import type { AuthPolicyInfo, SignerInfo, TransportConfigInfo, TransportMode } from '#lib/types/protocol.js';
 
@@ -209,8 +210,13 @@
 		adminActionStatus = 'Admin session revoked.';
 	}
 
-	onMount(() => {
-		probeRelay();
+	onMount(async () => {
+		await deviceStore.whenReady();
+		if (deviceStore.mode === 'disconnected' && !relayStore.apiBase) {
+			isRelayOnline = false;
+			return;
+		}
+		void probeRelay();
 	});
 </script>
 

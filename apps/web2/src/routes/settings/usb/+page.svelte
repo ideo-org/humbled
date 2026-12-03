@@ -8,6 +8,7 @@
 		fetchTransportConfig,
 		updateTransportMode
 	} from '#lib/stores/api.js';
+	import { deviceStore } from '#lib/stores/device.svelte.js';
 	import { relayStore } from '#lib/stores/relay.svelte.js';
 	import type { DiagnosticsResponse, SignerInfo, TransportConfigInfo, TransportMode } from '#lib/types/protocol.js';
 
@@ -74,8 +75,13 @@
 		}, 1800);
 	}
 
-	onMount(() => {
-		loadUsbStatus();
+	onMount(async () => {
+		await deviceStore.whenReady();
+		if (deviceStore.mode === 'disconnected' && !relayStore.apiBase) {
+			isRelayOnline = false;
+			return;
+		}
+		void loadUsbStatus();
 	});
 
 	const usbCmdSigner = 'humbled-signer --listen 127.0.0.1:44555 --hardware';

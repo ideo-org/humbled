@@ -40,9 +40,10 @@ test.describe('dApp Device Wallet Modal & Live Rust WASM Enclave E2E', () => {
 		});
 		await expect(page.getByText(/1P\* Round Legend/i)).toBeVisible();
 
-		// BaoSandbox hardware lab must stay hidden in WASM-only mode
+		// BaoSandbox hardware lab must stay hidden in WASM-only mode & Sandbox-Bao.app reports unsupported device
 		await expect(page.getByTestId('bao-sandbox-section')).toHaveCount(0);
 		await expect(page.getByTestId('bao-sandbox-locked')).toBeVisible();
+		await expect(page.getByTestId('bao-sandbox-locked')).toContainText(/Unsupported device connected/i);
 
 		// Verify Dabao Silicon Telemetry tab receives real Rust WASM telemetry
 		await expect(page.getByText(/SECURE \(VOLTAGE: NOMINAL/i)).toBeVisible({
@@ -57,6 +58,11 @@ test.describe('dApp Device Wallet Modal & Live Rust WASM Enclave E2E', () => {
 		await expect(page.getByText(/Active shield tripped/i)).toBeVisible();
 		await page.getByRole('button', { name: /Reprovision Enclave to Factory State/i }).click();
 		await expect(page.getByText(/RECOVERY SUCCESS/i)).toBeVisible();
+
+		// Sandbox-Bao.app explicitly shows macOS prohibited dialog for unsupported WASM simulator
+		await page.goto('/sandbox-bao');
+		await expect(page.getByTestId('sandbox-bao-prohibited')).toContainText(/Unsupported Device Connected/i);
+		await expect(page.getByTestId('sandbox-bao-prohibited').getByTestId('macos-forbidden-badge')).toBeVisible();
 
 		// 3. Navigate to /oauth/device and claim a real single-use WASM PIN
 		await page.goto('/oauth/device');
@@ -74,6 +80,13 @@ test.describe('dApp Device Wallet Modal & Live Rust WASM Enclave E2E', () => {
 		await connectedDialog.getByRole('button', { name: /^Disconnect$/i }).click();
 		await expect(connectedDialog).toBeHidden();
 		await expect(walletPill).toContainText(/Connect Device/i);
+
+		// When disconnected, Sandbox-Bao.app shows macOS forbidden sign & Connect Hardware prompt
+		await page.goto('/sandbox-bao');
+		await expect(page.getByTestId('sandbox-bao-prohibited')).toContainText(/Connect Hardware Device/i);
+		await expect(
+			page.getByLabel('macOS Dock').getByRole('link', { name: /Sandbox-Bao\.app/i }).getByTestId('macos-forbidden-badge')
+		).toBeVisible();
 	});
 
 	test('/sign defaults to physical ESP32 BLE mode in production and honors ?sim= only when explicit', async ({

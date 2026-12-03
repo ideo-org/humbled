@@ -7,6 +7,7 @@
 		fetchTransportConfig,
 		updateTransportMode
 	} from '#lib/stores/api.js';
+	import { deviceStore } from '#lib/stores/device.svelte.js';
 	import { relayStore } from '#lib/stores/relay.svelte.js';
 	import type { SignerInfo, TransportConfigInfo } from '#lib/types/protocol.js';
 
@@ -61,8 +62,12 @@
 		}
 	}
 
-	onMount(() => {
-		refreshState();
+	onMount(async () => {
+		await deviceStore.whenReady();
+		if (deviceStore.mode === 'disconnected' && !relayStore.apiBase) {
+			return;
+		}
+		void refreshState();
 	});
 </script>
 

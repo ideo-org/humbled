@@ -139,7 +139,7 @@
 
 <svelte:window onkeydown={handleKeydown} />
 
-<WindowFrame title="EnclaveLab.app" subtitle="humbled_wasm_enclave — Sandbox">
+<WindowFrame title="Sandbox.app" subtitle="humbled_wasm_enclave — WASM Simulator">
 <div class="space-y-8">
 	<!-- Sandbox Header -->
 	<div class="flex flex-col sm:flex-row sm:items-end justify-between gap-4 border-b border-outline-variant/40 pb-5">
@@ -342,16 +342,24 @@
 			<div class="flex items-center gap-2.5 text-on-surface-variant">
 				<Icon name="lock" class="w-4 h-4 text-outline shrink-0" />
 				<span>
-					<strong class="text-on-surface">BaoSandbox (Hardware Lab)</strong> appears when paired via Wireless BLE or USB-C. Below is the in-browser <strong class="text-violet-300">WASM Sandbox</strong>.
+					<strong class="text-on-surface">Sandbox-Bao.app (Hardware Lab)</strong> is locked ({deviceStore.mode === 'wasm' ? '⊘ Unsupported device connected: WASM Sim' : '⊘ Connect physical BLE / USB-C device'}). Below is the in-browser WASM Sandbox.
 				</span>
 			</div>
-			<button
-				type="button"
-				onclick={() => deviceStore.openConnectModal()}
-				class="px-3 py-1.5 rounded-lg border border-outline-variant/60 bg-surface-container hover:border-primary/40 hover:text-primary text-on-surface cursor-pointer transition-colors"
-			>
-				Connect Hardware
-			</button>
+			<div class="flex flex-wrap items-center gap-2">
+				<a
+					href="/sandbox-bao"
+					class="px-3 py-1.5 rounded-lg border border-outline-variant/60 bg-surface-container-lowest hover:border-primary/40 hover:text-primary text-on-surface-variant transition-colors whitespace-nowrap"
+				>
+					Sandbox-Bao.app →
+				</a>
+				<button
+					type="button"
+					onclick={() => deviceStore.openConnectModal()}
+					class="px-3 py-1.5 rounded-lg border border-outline-variant/60 bg-surface-container hover:border-primary/40 hover:text-primary text-on-surface cursor-pointer transition-colors whitespace-nowrap"
+				>
+					Connect Hardware
+				</button>
+			</div>
 		</div>
 	{/if}
 
