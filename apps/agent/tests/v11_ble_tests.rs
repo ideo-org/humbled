@@ -188,7 +188,7 @@ fn test_v11_local_server_origin_check_and_fragment_url() {
     let url = build_sign_fragment_url(DEFAULT_APP_ORIGIN, "req-abc", "tok-xyz");
     assert_eq!(
         url,
-        "https://humble.ideomind.org/sign#req=req-abc&tok=tok-xyz"
+        "https://app.humbled.ideomind.org/sign#req=req-abc&tok=tok-xyz"
     );
 
     let probe = TcpListener::bind("127.0.0.1:0").unwrap();
@@ -248,10 +248,10 @@ fn test_v11_local_server_origin_check_and_fragment_url() {
         "expected 403, got: {resp1}"
     );
 
-    // 2. Exact allowed origin (https://humble.ideomind.org) succeeds with 200 OK
+    // 2. Exact allowed origin (https://app.humbled.ideomind.org) succeeds with 200 OK
     let mut s2 = TcpStream::connect(&addr).unwrap();
     let req2 = format!(
-        "POST /api/v1.1/sign-result HTTP/1.1\r\nHost: {addr}\r\nOrigin: https://humble.ideomind.org\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",
+        "POST /api/v1.1/sign-result HTTP/1.1\r\nHost: {addr}\r\nOrigin: https://app.humbled.ideomind.org\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",
         body.len()
     );
     s2.write_all(req2.as_bytes()).unwrap();
@@ -261,7 +261,7 @@ fn test_v11_local_server_origin_check_and_fragment_url() {
         resp2.starts_with("HTTP/1.1 200"),
         "expected 200, got: {resp2}"
     );
-    assert!(resp2.contains("Access-Control-Allow-Origin: https://humble.ideomind.org"));
+    assert!(resp2.contains("Access-Control-Allow-Origin: https://app.humbled.ideomind.org"));
     assert_eq!(registry.take_verified_signature("req-http"), Some(sig_wire));
 }
 
@@ -277,14 +277,14 @@ fn test_v11_128bit_req_id_port_urls_and_redaction() {
         build_sign_fragment_url_with_port(DEFAULT_APP_ORIGIN, &r1, "secret-tok", 45123);
     assert_eq!(
         custom_url,
-        format!("https://humble.ideomind.org/sign#req={r1}&tok=secret-tok&port=45123")
+        format!("{DEFAULT_APP_ORIGIN}/sign#req={r1}&tok=secret-tok&port=45123")
     );
 
     let default_url =
         build_sign_fragment_url_with_port(DEFAULT_APP_ORIGIN, &r1, "secret-tok", 9999);
     assert_eq!(
         default_url,
-        format!("https://humble.ideomind.org/sign#req={r1}&tok=secret-tok")
+        format!("{DEFAULT_APP_ORIGIN}/sign#req={r1}&tok=secret-tok")
     );
 
     let redacted = build_redacted_sign_url(DEFAULT_APP_ORIGIN, &r1);
@@ -292,7 +292,7 @@ fn test_v11_128bit_req_id_port_urls_and_redaction() {
     assert!(!redacted.contains("tok="));
     assert_eq!(
         redacted,
-        format!("https://humble.ideomind.org/sign#req={r1}")
+        format!("{DEFAULT_APP_ORIGIN}/sign#req={r1}")
     );
 }
 
@@ -347,7 +347,7 @@ fn test_v11_pending_endpoint_delivers_payload_and_digest() {
     // Allowed origin receives payload_digest & data_to_sign_b64 without tok
     let mut ok = TcpStream::connect(&addr).unwrap();
     let req_ok = format!(
-        "GET /api/v1.1/pending?req={req_id} HTTP/1.1\r\nHost: {addr}\r\nOrigin: https://humble.ideomind.org\r\nConnection: close\r\n\r\n"
+        "GET /api/v1.1/pending?req={req_id} HTTP/1.1\r\nHost: {addr}\r\nOrigin: {DEFAULT_APP_ORIGIN}\r\nConnection: close\r\n\r\n"
     );
     ok.write_all(req_ok.as_bytes()).unwrap();
     let mut resp_ok = String::new();

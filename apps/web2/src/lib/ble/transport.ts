@@ -9,6 +9,9 @@ export const BLE_STATUS_CHAR_UUID = '7a540001-686d-626c-6564-313130000004';
 export const HMBL_MAGIC = [0x48, 0x4d, 0x42, 0x4c] as const; // "HMBL"
 export const HMBL_VERSION = 1;
 export const HMBL_HEADER_LEN = 14;
+export const HMBL_OP_PING = 0;
+export const HMBL_OP_GET_VERSION = 1;
+export const HMBL_OP_GET_PUBLIC_KEY = 4;
 export const HMBL_OP_SIGN = 5;
 
 export const BLE_MAX_CHUNK_BYTES = 512;
@@ -82,10 +85,24 @@ export function parseSignFragment(hash: string): FragmentParams | null {
 }
 
 export function base64ToBytes(b64: string): Uint8Array {
-	const bin = atob(b64);
+	const normalized = b64.replace(/-/g, '+').replace(/_/g, '/');
+	const padLen = (4 - (normalized.length % 4)) % 4;
+	const bin = atob(normalized + '='.repeat(padLen));
 	const bytes = new Uint8Array(bin.length);
 	for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
 	return bytes;
+}
+
+export function hexToBytes(hex: string): Uint8Array {
+	const clean = hex.trim();
+	if (clean.length % 2 !== 0 || !/^[0-9a-fA-F]*$/.test(clean)) {
+		throw new Error('Invalid hex string');
+	}
+	const out = new Uint8Array(clean.length / 2);
+	for (let i = 0; i < out.length; i++) {
+		out[i] = parseInt(clean.slice(i * 2, i * 2 + 2), 16);
+	}
+	return out;
 }
 
 export function bytesToBase64(bytes: Uint8Array): string {
@@ -108,20 +125,78 @@ async function sha256Hex(text: string): Promise<string> {
 		.join('');
 }
 
+export function encodeHmblFrame(op: number, reqId: number, payload: Uint8Array): Uint8Array {
+	const frame = new Uint8Array(HMBL_HEADER_LEN + payload.byteLength);
+	frame.set(HMBL_MAGIC, 0);
+	frame[4] = HMBL_VERSION;
+	frame[5] = op & 0xff;
+	const view = new DataView(frame.buffer);
+	view.setUint32(6, reqId >>> 0, false);
+	view.setUint32(10, payload.byteLength >>> 0, false);
+	frame.set(payload, HMBL_HEADER_LEN);
+	return frame;
+}
+
+export function decodeHmblFrame(frame: Uint8Array): {
+	version: number;
+	status: number;
+	reqId: number;
+	payload: Uint8Array;
+} {
+	if (frame.byteLength < HMBL_HEADER_LEN) {
+		throw new Error(`Truncated HMBL response (${frame.byteLength} bytes)`);
+	}
+	for (let i = 0; i < 4; i++) {
+		if (frame[i] !== HMBL_MAGIC[i]) {
+			throw new Error('Invalid HMBL magic bytes in BLE response');
+		}
+	}
+	const version = frame[4];
+	if (version !== HMBL_VERSION) {
+		throw new Error(`Unsupported HMBL version: ${version}`);
+	}
+	const view = new DataView(frame.buffer, frame.byteOffset, frame.byteLength);
+	const status = frame[5];
+	const reqId = view.getUint32(6, false);
+	const plen = view.getUint32(10, false);
+	if (HMBL_HEADER_LEN + plen > frame.byteLength) {
+		throw new Error('Incomplete HMBL response payload');
+	}
+	return {
+		version,
+		status,
+		reqId,
+		payload: frame.slice(HMBL_HEADER_LEN, HMBL_HEADER_LEN + plen)
+	};
+}
+
+/**
+ * Wraps a raw 64-byte Ed25519 signature (from `HUMBLED_SIG:<128-hex>:<owc>:<trng>` or hex)
+ * into the OpenSSH wire signature blob: `u32(11) + "ssh-ed25519" + u32(64) + raw_sig64`.
+ */
+export function buildOpenSshEd25519SignatureBlob(sigHexOrLine: string): Uint8Array {
+	const trimmed = sigHexOrLine.trim();
+	const rawHex = trimmed.startsWith('HUMBLED_SIG:') ? trimmed.split(':')[1] || '' : trimmed;
+	const rawSig = hexToBytes(rawHex);
+	if (rawSig.byteLength !== 64) {
+		throw new Error(`Expected 64-byte Ed25519 signature, got ${rawSig.byteLength} bytes`);
+	}
+	const alg = new TextEncoder().encode('ssh-ed25519');
+	const blob = new Uint8Array(4 + alg.byteLength + 4 + rawSig.byteLength);
+	const view = new DataView(blob.buffer);
+	view.setUint32(0, alg.byteLength, false);
+	blob.set(alg, 4);
+	view.setUint32(4 + alg.byteLength, rawSig.byteLength, false);
+	blob.set(rawSig, 8 + alg.byteLength);
+	return blob;
+}
+
 /**
  * Encodes a v1 `HMBL` wire packet (`"HMBL" + ver + op + req_id + len + json_payload`).
  */
 export function encodeHmblPacket(opcode: number, payload: unknown, reqId = 1): Uint8Array {
 	const jsonBytes = new TextEncoder().encode(JSON.stringify(payload));
-	const packet = new Uint8Array(HMBL_HEADER_LEN + jsonBytes.byteLength);
-	packet.set(HMBL_MAGIC, 0);
-	packet[4] = HMBL_VERSION;
-	packet[5] = opcode & 0xff;
-	const view = new DataView(packet.buffer);
-	view.setUint32(6, reqId >>> 0, false);
-	view.setUint32(10, jsonBytes.byteLength, false);
-	packet.set(jsonBytes, HMBL_HEADER_LEN);
-	return packet;
+	return encodeHmblFrame(opcode, reqId, jsonBytes);
 }
 
 /**
@@ -133,34 +208,15 @@ export function decodeHmblResponsePacket(bytes: Uint8Array): {
 	bodyText: string;
 	json: Record<string, unknown> | null;
 } {
-	if (bytes.byteLength < HMBL_HEADER_LEN) {
-		throw new Error(`Truncated HMBL response (${bytes.byteLength} bytes)`);
-	}
-	for (let i = 0; i < 4; i++) {
-		if (bytes[i] !== HMBL_MAGIC[i]) {
-			throw new Error('Invalid HMBL magic bytes in BLE response');
-		}
-	}
-	if (bytes[4] !== HMBL_VERSION) {
-		throw new Error(`Unsupported HMBL version: ${bytes[4]}`);
-	}
-	const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
-	const status = bytes[5];
-	const reqId = view.getUint32(6, false);
-	const payloadLen = view.getUint32(10, false);
-	if (bytes.byteLength < HMBL_HEADER_LEN + payloadLen) {
-		throw new Error('Incomplete HMBL response payload');
-	}
-	const bodyText = new TextDecoder().decode(
-		bytes.subarray(HMBL_HEADER_LEN, HMBL_HEADER_LEN + payloadLen)
-	);
+	const decoded = decodeHmblFrame(bytes);
+	const bodyText = new TextDecoder().decode(decoded.payload);
 	let json: Record<string, unknown> | null = null;
 	try {
 		json = JSON.parse(bodyText) as Record<string, unknown>;
 	} catch {
 		json = null;
 	}
-	return { status, reqId, bodyText, json };
+	return { status: decoded.status, reqId: decoded.reqId, bodyText, json };
 }
 
 /**
@@ -247,14 +303,20 @@ export interface BleDeviceSession {
 	mode: 'device' | 'simulator';
 	deviceName: string;
 	statusText: string;
+	dabaoOnline?: boolean;
+	ping?: () => Promise<{ ok: boolean; dabao_online: boolean }>;
 	signPayload: (input: BleSignRequestInput) => Promise<Uint8Array>;
 	disconnect: () => void;
 }
 
-function buildSignHmblFrame(input: BleSignRequestInput): Uint8Array {
-	const rawData = input.dataToSignB64
+function getRawDataFromInput(input: BleSignRequestInput): Uint8Array {
+	return input.dataToSignB64
 		? base64ToBytes(input.dataToSignB64)
 		: new TextEncoder().encode(input.payloadDigest || input.reqId);
+}
+
+function buildSignHmblFrame(input: BleSignRequestInput, reqId = 1): Uint8Array {
+	const rawData = getRawDataFromInput(input);
 	return encodeHmblPacket(
 		HMBL_OP_SIGN,
 		{
@@ -264,7 +326,7 @@ function buildSignHmblFrame(input: BleSignRequestInput): Uint8Array {
 					? input.keyFingerprint
 					: undefined
 		},
-		1
+		reqId
 	);
 }
 
@@ -275,9 +337,12 @@ function extractSshSignatureFromHmbl(frame: Uint8Array): Uint8Array {
 			(resp.json?.error as string) || resp.bodyText || 'ESP32 / Dabao rejected signing frame'
 		);
 	}
+	if (typeof resp.json?.sig_line === 'string' && resp.json.sig_line.length > 0) {
+		return buildOpenSshEd25519SignatureBlob(resp.json.sig_line);
+	}
 	const sigArr = resp.json?.ssh_signature_blob;
 	if (!Array.isArray(sigArr) || sigArr.length === 0) {
-		throw new Error('Missing ssh_signature_blob in BLE HMBL response');
+		throw new Error('Missing signature in BLE HMBL response');
 	}
 	return new Uint8Array(sigArr.map((n) => Number(n) & 0xff));
 }
@@ -286,7 +351,7 @@ interface WebBtCharacteristic {
 	value?: DataView | null;
 	readValue?: () => Promise<DataView>;
 	writeValueWithResponse?: (value: BufferSource) => Promise<void>;
-	writeValue: (value: BufferSource) => Promise<void>;
+	writeValue?: (value: BufferSource) => Promise<void>;
 	startNotifications: () => Promise<WebBtCharacteristic>;
 	addEventListener: (type: string, listener: (ev: Event) => void) => void;
 	removeEventListener: (type: string, listener: (ev: Event) => void) => void;
@@ -327,67 +392,141 @@ export async function connectPhysicalBleBridge(): Promise<BleDeviceSession> {
 	const service = await server.getPrimaryService(BLE_SERVICE_UUID);
 	const rxChar = await service.getCharacteristic(BLE_RX_CHAR_UUID);
 	const txChar = await service.getCharacteristic(BLE_TX_CHAR_UUID);
-	const statusChar = await service.getCharacteristic(BLE_STATUS_CHAR_UUID);
-
-	await txChar.startNotifications();
-	await statusChar.startNotifications();
+	const statusChar = await service.getCharacteristic(BLE_STATUS_CHAR_UUID).catch(() => null);
 
 	let statusText = 'READY';
-	if (statusChar.readValue) {
-		const initialStatus = await statusChar.readValue();
-		statusText = new TextDecoder().decode(initialStatus.buffer) || 'READY';
+	if (statusChar?.readValue) {
+		try {
+			const initialStatus = await statusChar.readValue();
+			statusText = new TextDecoder().decode(initialStatus) || 'READY';
+		} catch {
+			// Status characteristic read is informational.
+		}
+	}
+	if (statusChar) {
+		await statusChar.startNotifications().catch(() => undefined);
+	}
+
+	const reassembler = new BleFrameReassembler();
+	let nextReqId = 1;
+	let writeQueue = Promise.resolve();
+	const pending = new Map<
+		number,
+		{
+			resolve: (frame: Uint8Array) => void;
+			reject: (err: Error) => void;
+			timer: ReturnType<typeof setTimeout>;
+		}
+	>();
+
+	const handleTxNotify = (ev: Event) => {
+		const target = ev.target as unknown as WebBtCharacteristic;
+		const dv = target?.value;
+		if (!dv || dv.byteLength === 0) return;
+		const chunk = new Uint8Array(dv.buffer, dv.byteOffset, dv.byteLength);
+		try {
+			const frameBytes = reassembler.pushChunk(chunk);
+			if (!frameBytes) return;
+			const decoded = decodeHmblFrame(frameBytes);
+			const entry = pending.get(decoded.reqId);
+			if (entry) {
+				clearTimeout(entry.timer);
+				pending.delete(decoded.reqId);
+				entry.resolve(frameBytes);
+			}
+		} catch {
+			reassembler.reset();
+		}
+	};
+
+	txChar.addEventListener('characteristicvaluechanged', handleTxNotify);
+	await txChar.startNotifications();
+
+	const sendHmblFrame = (
+		reqId: number,
+		frame: Uint8Array,
+		timeoutMs = 15000
+	): Promise<Uint8Array> => {
+		const chunks = chunkBleFrame(frame);
+		const opPromise = new Promise<Uint8Array>((resolve, reject) => {
+			const timer = setTimeout(() => {
+				pending.delete(reqId);
+				reject(new Error(`Timed out waiting for ESP32 BLE TX notification (${timeoutMs}ms)`));
+			}, timeoutMs);
+			pending.set(reqId, { resolve, reject, timer });
+		});
+
+		writeQueue = writeQueue
+			.then(async () => {
+				for (const chunk of chunks) {
+					const copy = new Uint8Array(chunk);
+					if (rxChar.writeValueWithResponse) {
+						await rxChar.writeValueWithResponse(copy);
+					} else if (rxChar.writeValue) {
+						await rxChar.writeValue(copy);
+					} else {
+						throw new Error('BLE RX characteristic does not support writes');
+					}
+				}
+			})
+			.catch((err) => {
+				const entry = pending.get(reqId);
+				if (entry) {
+					clearTimeout(entry.timer);
+					pending.delete(reqId);
+					entry.reject(err instanceof Error ? err : new Error(String(err)));
+				}
+			});
+
+		return opPromise;
+	};
+
+	let isEsp32BleSerialBridge = false;
+	const ping = async (): Promise<{ ok: boolean; dabao_online: boolean }> => {
+		const reqId = nextReqId++;
+		const frame = encodeHmblFrame(HMBL_OP_PING, reqId, new Uint8Array(0));
+		const respFrame = await sendHmblFrame(reqId, frame, 5000);
+		const resp = decodeHmblResponsePacket(respFrame);
+		if (resp.status !== 0 || !resp.json?.ok) {
+			throw new Error((resp.json?.error as string) || 'ESP32 BLE bridge ping failed');
+		}
+		if (resp.json.bridge === 'esp32-ble') {
+			isEsp32BleSerialBridge = true;
+		}
+		return { ok: true, dabao_online: Boolean(resp.json.dabao_online) };
+	};
+
+	let dabaoOnline = statusText === 'READY';
+	try {
+		const pingInfo = await ping();
+		dabaoOnline = pingInfo.dabao_online;
+	} catch {
+		// Keep initial GATT connection even if Dabao is temporarily absent or using web-bridge relay.
 	}
 
 	return {
 		mode: 'device',
 		deviceName: device.name || 'Humbled ESP32 BLE Bridge (XX5R69)',
 		statusText,
-		signPayload: async (input: BleSignRequestInput) => {
-			const hmblPacket = buildSignHmblFrame(input);
-			const chunks = chunkBleFrame(hmblPacket);
-			const reassembler = new BleFrameReassembler();
-
-			const responsePromise = new Promise<Uint8Array>((resolve, reject) => {
-				const timer = setTimeout(() => {
-					txChar.removeEventListener('characteristicvaluechanged', onTxNotify);
-					reject(new Error('Timed out waiting for ESP32 BLE TX notification'));
-				}, 15000);
-
-				const onTxNotify = (ev: Event) => {
-					try {
-						const target = ev.target as unknown as WebBtCharacteristic;
-						const view = target?.value;
-						if (!view) return;
-						const chunk = new Uint8Array(view.buffer, view.byteOffset, view.byteLength);
-						const fullFrame = reassembler.pushChunk(chunk);
-						if (fullFrame) {
-							clearTimeout(timer);
-							txChar.removeEventListener('characteristicvaluechanged', onTxNotify);
-							resolve(fullFrame);
-						}
-					} catch (err) {
-						clearTimeout(timer);
-						txChar.removeEventListener('characteristicvaluechanged', onTxNotify);
-						reject(err);
-					}
-				};
-
-				txChar.addEventListener('characteristicvaluechanged', onTxNotify);
-			});
-
-			for (const chunk of chunks) {
-				const buf = new Uint8Array(chunk).buffer;
-				if (rxChar.writeValueWithResponse) {
-					await rxChar.writeValueWithResponse(buf);
-				} else {
-					await rxChar.writeValue(buf);
-				}
-			}
-
-			const fullResponse = await responsePromise;
+		dabaoOnline,
+		ping,
+		signPayload: async (input: BleSignRequestInput): Promise<Uint8Array> => {
+			const reqId = nextReqId++;
+			const frame = isEsp32BleSerialBridge
+				? encodeHmblFrame(HMBL_OP_SIGN, reqId, getRawDataFromInput(input))
+				: buildSignHmblFrame(input, reqId);
+			const fullResponse = await sendHmblFrame(reqId, frame, 20000);
 			return extractSshSignatureFromHmbl(fullResponse);
 		},
-		disconnect: () => server.disconnect()
+		disconnect: () => {
+			txChar.removeEventListener('characteristicvaluechanged', handleTxNotify);
+			for (const entry of pending.values()) {
+				clearTimeout(entry.timer);
+				entry.reject(new Error('BLE connection closed'));
+			}
+			pending.clear();
+			server.disconnect();
+		}
 	};
 }
 

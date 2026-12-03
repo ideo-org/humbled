@@ -559,18 +559,15 @@ impl SignerService {
         Ok(pubkey_info)
     }
 
-    /// Attaches a physical Baochip Dabao hardware enclave over USB CDC-ACM serial.
-    pub fn attach_hardware_serial(
-        &self,
-        hw: DabaoSerialHardware,
-        info: &DabaoHardwareInfo,
-    ) -> Result<PublicKeyInfo, SignerError> {
-        let verifying_key = VerifyingKey::from_bytes(&info.public_key)
+    fn build_external_pubkey_entry(
+        raw_pub: [u8; 32],
+        comment: &str,
+    ) -> Result<(PublicKeyInfo, ManagedKey), SignerError> {
+        let verifying_key = VerifyingKey::from_bytes(&raw_pub)
             .map_err(|e| SignerError::Internal(format!("Invalid hardware public key: {e}")))?;
         let raw_bytes = verifying_key.to_bytes();
         let ssh_wire_blob = encode_ed25519_public_wire(&raw_bytes);
         let fingerprint = calculate_fingerprint(&ssh_wire_blob);
-        let comment = "dabao@humbled-chip";
         let authorized_keys_line = format!(
             "{} {} {}",
             SSH_KEY_TYPE,
@@ -585,7 +582,7 @@ impl SignerService {
             fingerprint,
         };
 
-        // Dummy placeholder SigningKey (never used when `hardware` is attached for this key)
+        // Placeholder SigningKey (never used for hardware / BLE-only identities)
         let dummy_sk = SigningKey::from_bytes(&[0u8; 32]);
         let hw_managed = ManagedKey {
             signing_key: dummy_sk,
@@ -595,6 +592,55 @@ impl SignerService {
             is_hardcoded: true,
             created_at: current_timestamp_secs(),
         };
+        Ok((pubkey_info, hw_managed))
+    }
+
+    /// Registers a public-key-only OpenSSH `ssh-ed25519` line (no private key, for BLE-only signing).
+    pub fn load_public_key_only(&self, authorized_key_line: &str) -> Result<PublicKeyInfo, SignerError> {
+        let mut parts = authorized_key_line.trim().splitn(3, char::is_whitespace);
+        let alg = parts.next().unwrap_or("");
+        let b64 = parts.next().unwrap_or("");
+        let comment = parts
+            .next()
+            .map(str::trim)
+            .filter(|c| !c.is_empty())
+            .unwrap_or("dabao@humbled-chip");
+        if alg != SSH_KEY_TYPE || b64.is_empty() {
+            return Err(SignerError::Internal(format!(
+                "Expected `{SSH_KEY_TYPE} <base64> [comment]` public key line"
+            )));
+        }
+        let wire = base64_decode(b64)
+            .map_err(|e| SignerError::Internal(format!("Invalid base64 public key: {e}")))?;
+        if wire.len() != 51 || &wire[..15] != b"\x00\x00\x00\x0bssh-ed25519" {
+            return Err(SignerError::Internal(
+                "Invalid OpenSSH ssh-ed25519 wire public key blob".to_string(),
+            ));
+        }
+        let mut raw_pub = [0u8; 32];
+        raw_pub.copy_from_slice(&wire[19..51]);
+        let (pubkey_info, hw_managed) = Self::build_external_pubkey_entry(raw_pub, comment)?;
+
+        let mut lock = self
+            .inner
+            .lock()
+            .map_err(|e| SignerError::Internal(e.to_string()))?;
+        lock.hardware = None;
+        lock.hardware_pubkey_raw = Some(raw_pub);
+        lock.keys.clear();
+        lock.keys.push(hw_managed);
+        lock.active_key_index = 0;
+        Ok(pubkey_info)
+    }
+
+    /// Attaches a physical Baochip Dabao hardware enclave over USB CDC-ACM serial.
+    pub fn attach_hardware_serial(
+        &self,
+        hw: DabaoSerialHardware,
+        info: &DabaoHardwareInfo,
+    ) -> Result<PublicKeyInfo, SignerError> {
+        let (pubkey_info, hw_managed) =
+            Self::build_external_pubkey_entry(info.public_key, "dabao@humbled-chip")?;
 
         let mut lock = self
             .inner
@@ -2082,6 +2128,15 @@ impl SignerService {
                 )),
             );
             hw_res.signature
+        } else if lock
+            .hardware_pubkey_raw
+            .map(|pk| pk.as_slice() == key_pub_raw.as_slice())
+            .unwrap_or(false)
+        {
+            return Err(SignerError::Internal(
+                "BLE/public-key-only hardware identity has no local private key or USB serial attached"
+                    .to_string(),
+            ));
         } else {
             let key = if let Some(fp) = key_fingerprint {
                 lock.keys

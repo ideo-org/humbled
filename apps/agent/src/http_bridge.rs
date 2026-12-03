@@ -1277,6 +1277,38 @@ fn handle_v11_request(
                 }
             };
 
+            if let Some((Some(signer_sid), false)) =
+                cfg.pending_registry.check_1p_requirement(req_id)
+            {
+                let status_res = call_signer_json(
+                    &cfg.signer_addr,
+                    Opcode::GetSessionStatus,
+                    &SessionStatusPayload {
+                        session_id: signer_sid,
+                    },
+                );
+                let is_authorized = match status_res {
+                    Ok(v) => v
+                        .get("status")
+                        .or_else(|| v.get("state"))
+                        .and_then(|s| s.as_str())
+                        .map(|s| s.to_ascii_lowercase().contains("authoriz"))
+                        .unwrap_or(false),
+                    Err(_) => false,
+                };
+                if !is_authorized {
+                    return write_json_with_origin(
+                        stream,
+                        403,
+                        &json!({
+                            "ok": false,
+                            "error": "1P* visual challenge authorization required before BLE signing"
+                        }),
+                        &allowed_origin,
+                    );
+                }
+            }
+
             match cfg
                 .pending_registry
                 .submit_with_token(req_id, &token, sig_blob)
@@ -1361,6 +1393,8 @@ fn handle_v11_request(
                         "remaining_secs": details.remaining_secs,
                         "payload_digest": details.payload_digest,
                         "data_to_sign_b64": details.data_to_sign_b64,
+                        "session_id": details.signer_session_id,
+                        "skip_1p_protocol": details.skip_1p_protocol,
                     }),
                     &allowed_origin,
                 ),

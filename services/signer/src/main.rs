@@ -73,6 +73,7 @@ enum KeyMode {
     DabaoStatic,
     ExistingKey,
     KeyFile(PathBuf),
+    PubKeyFile(PathBuf),
     None,
 }
 
@@ -144,6 +145,12 @@ fn main() -> io::Result<()> {
                     i += 1;
                 }
             }
+            "--pubkey" => {
+                if i + 1 < args.len() {
+                    key_mode = KeyMode::PubKeyFile(PathBuf::from(&args[i + 1]));
+                    i += 1;
+                }
+            }
             "--secret-char" => {
                 if i + 1 < args.len() {
                     if let Some(c) = args[i + 1].chars().next() {
@@ -204,6 +211,9 @@ fn main() -> io::Result<()> {
                 println!("  --existing               Use existing user key (~/.ssh/id_ed25519)");
                 println!(
                     "  --key-file, -k <PATH>    Load private key from specified OpenSSH key file"
+                );
+                println!(
+                    "  --pubkey <PATH>          Load OpenSSH .pub file only (no private key, for BLE-only signing)"
                 );
                 println!("  --secret-char <CHAR>     Set secret visual challenge character (default: 'K')");
                 println!("  --password, -p <PASS>    Set multi-character password (e.g., 'K9', 'SECRET')");
@@ -385,6 +395,23 @@ fn main() -> io::Result<()> {
                     Err(e) => eprintln!("[ERROR] Failed to parse key file: {e}"),
                 },
                 Err(e) => eprintln!("[ERROR] Failed to read key file {}: {e}", path.display()),
+            }
+        }
+        KeyMode::PubKeyFile(ref path) => {
+            println!("[INFO] Loading public-key-only hardware identity from {}...", path.display());
+            match std::fs::read_to_string(path) {
+                Ok(content) => match signer.load_public_key_only(&content) {
+                    Ok(pubkey) => {
+                        println!("[INFO] Loaded public-key-only identity (no private key, BLE/external signing only):");
+                        println!("       Fingerprint: {}", pubkey.fingerprint);
+                        println!(
+                            "       Authorized Keys Line:\n       {}",
+                            pubkey.authorized_keys_line
+                        );
+                    }
+                    Err(e) => eprintln!("[ERROR] Failed to parse public key file: {e}"),
+                },
+                Err(e) => eprintln!("[ERROR] Failed to read public key file {}: {e}", path.display()),
             }
         }
         KeyMode::Ephemeral => match signer.generate_identity(&comment) {
