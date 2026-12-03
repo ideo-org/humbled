@@ -21,6 +21,7 @@
 		type PalettePreset,
 		type SlotKey
 	} from '#lib/stores/palette.svelte.js';
+	import { deviceStore } from '#lib/stores/device.svelte.js';
 	import { relayStore } from '#lib/stores/relay.svelte.js';
 	import type { ChallengeData, Direction, SignerInfo } from '#lib/types/protocol.js';
 
@@ -100,9 +101,16 @@
 	});
 
 	onMount(async () => {
+		refreshRandomLegend();
+		await deviceStore.whenReady();
+		if (deviceStore.mode === 'disconnected' && !relayStore.apiBase) {
+			isRelayOnline = false;
+			return;
+		}
+		const apiTarget = deviceStore.mode === 'wasm' ? undefined : relayStore.apiBase || undefined;
 		const [infoRes, policyRes] = await Promise.all([
-			fetchSignerInfo(relayStore.apiBase),
-			fetchAuthPolicy(relayStore.apiBase)
+			fetchSignerInfo(apiTarget),
+			fetchAuthPolicy(apiTarget)
 		]);
 		if (infoRes.ok && infoRes.data) {
 			signerInfo = infoRes.data;
@@ -116,7 +124,6 @@
 				paletteStore.applyServerHexMap(policyRes.data.palette_colors);
 			}
 		}
-		refreshRandomLegend();
 	});
 
 	function refreshParallelPalettes() {

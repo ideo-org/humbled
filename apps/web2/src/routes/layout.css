@@ -38,9 +38,9 @@
 	--color-error-container: #93000a;
 	--color-on-error-container: #ffdad6;
 
-	--color-wasm: #fcd34d;
-	--color-wasm-bg: rgba(245, 158, 11, 0.12);
-	--color-wasm-border: rgba(251, 191, 36, 0.45);
+	--color-wasm: #fde68a;
+	--color-wasm-bg: rgba(245, 158, 11, 0.16);
+	--color-wasm-border: rgba(251, 191, 36, 0.55);
 
 	/* Fonts (self-hosted Latin subsets for embedded & cloud parity) */
 	--font-sans: 'Geist', ui-sans-serif, system-ui, -apple-system, sans-serif;
@@ -138,4 +138,10 @@
 
 .tabular-nums {
 	font-variant-numeric: tabular-nums;
+}
+
+.wasm-badge {
+	color: var(--color-wasm);
+	background-color: var(--color-wasm-bg);
+	border-color: var(--color-wasm-border);
 }

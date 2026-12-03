@@ -2,6 +2,7 @@
 	import { onMount } from 'svelte';
 	import type { SetupConfigResponse, DiagnosticsResponse } from '../types/protocol.js';
 	import { fetchSetupConfig, fetchDiagnostics } from '../stores/api.js';
+	import { deviceStore } from '../stores/device.svelte.js';
 	import { relayStore } from '../stores/relay.svelte.js';
 	import Icon from './Icon.svelte';
 
@@ -41,14 +42,22 @@
 		}, 1800);
 	}
 
-	onMount(() => {
-		loadSetupData();
+	let didInit = false;
+
+	onMount(async () => {
+		await deviceStore.whenReady();
+		didInit = true;
+		if (deviceStore.mode === 'local' || Boolean(relayStore.apiBase)) {
+			void loadSetupData();
+		}
 	});
 
 	$effect(() => {
-		const _endpoint = relayStore.apiBase;
-		void _endpoint;
-		loadSetupData();
+		const endpoint = relayStore.apiBase;
+		if (!didInit) return;
+		if (endpoint || deviceStore.mode === 'local') {
+			void loadSetupData();
+		}
 	});
 
 	const steps = [

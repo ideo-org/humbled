@@ -237,7 +237,7 @@
 				<div class="flex flex-col items-center mx-auto px-0.5 sm:px-4">
 					{#each honeycombRows as row, rowIdx}
 						<div
-							class="flex items-center justify-center gap-[1.5px] sm:gap-[2px] {rowIdx > 0 ? '-mt-[7px] sm:-mt-[13px]' : ''} {rowIdx % 2 === 1 ? 'translate-x-[15px] sm:translate-x-[27px]' : ''}"
+							class="flex items-center justify-center gap-[1.5px] sm:gap-[2px] {rowIdx > 0 ? '-mt-[7px] sm:-mt-[13px]' : ''} {rowIdx % 2 === 1 ? 'translate-x-[7.5px] sm:translate-x-[13.5px]' : '-translate-x-[7.5px] sm:-translate-x-[13.5px]'}"
 						>
 							{#each row as item}
 								{@const matched = isMatch(item.char)}
