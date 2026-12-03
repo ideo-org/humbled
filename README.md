@@ -5,6 +5,8 @@
 # Humbled — Hardware-Enforced SSH Authentication
 
 > *"Your laptop can ask. The chip decides."*
+>
+> *"Make stealing a key from a developer's laptop stop being enough."* — **[Why Humbled exists (`MOTIVATION.md`)](MOTIVATION.md)**
 
 [![CI - Rust Backend](https://github.com/ideo-org/humbled/actions/workflows/ci.yml/badge.svg)](https://github.com/ideo-org/humbled/actions/workflows/ci.yml)
 [![CI - Frontend & Contract](https://github.com/ideo-org/humbled/actions/workflows/web-ci.yml/badge.svg)](https://github.com/ideo-org/humbled/actions/workflows/web-ci.yml)
@@ -138,6 +140,7 @@ task e2e:fullstack     # Self-contained OpenSSH + TOTP + Headless Playwright + D
 
 | Document | Purpose |
 |---|---|
+| **[MOTIVATION.md](MOTIVATION.md)** | Why Humbled exists: developer workstation breaches, AI-era risk, and honest scope |
 | **[CHANGELOG.md](CHANGELOG.md)** | Version progression from `v0.1` to `v0.7` |
 | **[docs/status.md](docs/status.md)** | Acceptance checklist & verified test evidence across all pre-hardware gates |
 | **[docs/architecture.md](docs/architecture.md)** | System topology, state machine, Key Option A/Fallback & `HMBL` opcode table (`0x00`–`0x19`) |
