@@ -16,8 +16,8 @@ The Humbled architecture enforces strict key isolation: SSH private keys never e
 |                                                                | - Active key index-0 sorting  |  |
 |  +------------------------+      HTTP REST API (Port 9999)     | - NTFS ACL lockdown (icacls)  |  |
 |  | Browser Visual UI      | <--------------------------------> +---------------+---------------+  |
-|  | apps/web2 (SvelteKit)  |      Coordinator (apps/web/server.py               |                  |
-|  | or ESP32 SPIFFS Bridge |       or sim/esp32 / firmware/esp32-web-bridge)    |                  |
+|  | apps/web2 (SvelteKit)  |      Cloudflare / Web Bluetooth BLE or Coordinator HTTP            |  |
+|  | & crates/wasm-enclave  |      (firmware/esp32-ble-bridge or humbled-agent)                |  |
 |  +------------------------+                    |                               |                  |
 +------------------------------------------------|-------------------------------|------------------+
                                                  | Loopback TCP (127.0.0.1:44555)|

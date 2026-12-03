@@ -226,6 +226,8 @@ export class ChallengeStore {
 		this.isMock = false;
 		this.deviceCode = '';
 		this.deviceCodeErrorReason = null;
+		this.expectedDirection = null;
+		this.secretChar = null;
 		this.sessionId = sessionId.trim();
 		this.selectedDirection = null;
 		this.errorMessage = null;

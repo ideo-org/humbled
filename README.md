@@ -25,29 +25,29 @@ Humbled protects developer SSH credentials so compromised host processes, backgr
 | Custom CLI wrappers, PKCS#11 shims, or unlocked keys sitting in host RAM | **Zero wrapper binaries:** unmodified `ssh` / `ssh-add` / `git` via native `IdentityAgent` |
 | Silent auto-signing or tap-any-key phishing ambiguity | **Zero-knowledge Visual 1P + Multi-P + Auto-TOTP:** payload digest bound to randomized quadrant challenges |
 | Blind black-box signing hardware | **Visible Silicon Security Console:** live NIST SP 800-90B TRNG health, DPA chaff masking, monotonic OWC anti-rollback & active-mesh tamper zeroization |
-| Desktop-only web apps | **Embedded-first static UI:** `apps/web2` builds to `434 KB` (`27.65%` of a `1.5 MB` ESP32 SPIFFS flash partition) |
+| Desktop-only web apps | **Cloudflare-hosted Console + WASM Sandbox:** `apps/web2` deploys to [`https://app.humbled.ideomind.org`](https://app.humbled.ideomind.org) with Web Bluetooth & in-browser Rust WASM enclave (`crates/wasm-enclave`) |
 
 ---
 
-## Architecture Overview (v0.7)
+## Architecture Overview (v1.1.0)
 
 ```
 +-------------------------------------------------------------------------+
-|                           HOST WORKSTATION                              |
+|                           HOST WORKSTATION / BROWSER                    |
 |                                                                         |
 |  +--------------------+        OpenSSH Agent Protocol                   |
 |  | Stock OpenSSH      | <----------------------------------+            |
 |  | (ssh / ssh-add)    |  Win Pipe: \\.\pipe\humbled-ssh-agent           |
 |  +--------------------+  Unix Sock: /tmp/humbled-ssh-agent.sock         |
 |                                                             |           |
-|  +--------------------+   HTTP (http://127.0.0.1:9999)      v           |
-|  | Visual Challenge   | <---> +--------------------------------------+  |
-|  | & Silicon Console  |       | humbled-agent + Coordinator / ESP32  |  |
-|  | (apps/web2)        |       | (Mutex queue, ACL lock, auto-TOTP)   |  |
+|  +--------------------+   Web Bluetooth / HTTP (:9999)      v           |
+|  | app.humbled...     | <---> +--------------------------------------+  |
+|  | (apps/web2 + WASM) |       | humbled-agent / ESP32 BLE Bridge     |  |
+|  | & BLE /sign Flow   |       | (firmware/esp32-ble-bridge -> UART)  |  |
 |  +--------------------+       +--------------------------------------+  |
 +-------------------------------------------|-----------------------------+
-                                            | Loopback TCP (127.0.0.1:44555)
-                                            | HMBL v1 Binary Framing (0x00–0x16)
+                                            | UART / Loopback TCP (:44555)
+                                            | HMBL v1 Binary Framing
 +-------------------------------------------v-----------------------------+
 |                   XOUS ENCLAVE / DABAO SIGNER MICROKERNEL               |
 |                                                                         |
@@ -75,8 +75,8 @@ Humbled protects developer SSH credentials so compromised host processes, backgr
    - `DabaoRram`: DPA power-analysis masking via 16 chaff key slots and 8 nuisance slots.
    - `DabaoOwc`: Strictly non-decreasing monotonic counter rejecting flash-rollback attacks (`ROLLBACK_REJECTED`).
    - `DabaoTamper`: Active shield / glitch breach immediately zeroes all key slots (`0` remaining) and locks signing fail-closed until `ResetEnclave`.
-4. **Embedded ESP32 SPIFFS Target (`apps/web2`, `firmware/esp32-web-bridge`, `sim/esp32`):**
-   - Pre-rendered SvelteKit 5 + Tailwind v4 UI fits in **`434,888` bytes (`27.65%`)** of a `1.5 MB` SPIFFS flash partition with strict FR-08 `404` and `64 KB` bounds enforcement.
+4. **Wireless BLE GATT & Cloudflare Web Console (`apps/web2`, `firmware/esp32-ble-bridge`, `crates/wasm-enclave`):**
+   - ESP32 acts strictly as a lightweight **BLE GATT <-> UART bridge** (`firmware/esp32-ble-bridge`) to Baochip Dabao, while [`https://app.humbled.ideomind.org`](https://app.humbled.ideomind.org) serves the Cloudflare SvelteKit UI with dApp-style device wallet pairing (`BLE GATT`, `USB-C`, and an in-browser Rust WASM evaluation sandbox).
 
 ---
 
@@ -106,11 +106,11 @@ Host humbled-target
     IdentitiesOnly yes
 ```
 
-### 3. Live 4-Act Hackathon Demo Flow
-Follow [docs/HACKATHON_DEMO_SCRIPT_v0.7.md](docs/HACKATHON_DEMO_SCRIPT_v0.7.md) (plus UI at `http://127.0.0.1:9999/`):
-- **Act 1 (Familiar CLI & Terminal PIN):** `ssh-add -l` enumerates the hardware key; `humbled ssh humbled-target` (or stock `ssh humbled-target`) requests signing and prints a **single-use 6-digit PIN** + `/oauth/device?code=XXXXXX` link inline.
-- **Act 2 (Explicit Click-to-Burn Authorization):** Browser opens `http://127.0.0.1:9999/oauth/device?code=...` with the code pre-filled. Clicking **Connect & Authorize** atomically burns the PIN in Dabao OWC memory and opens the visual matrix (`Yellow=Up`, `Green=Down`, `Blue=Right`, `Red=Left`) with optional coordinator Auto-TOTP.
-- **Act 3 (Hybrid `/esp32` + `/usb` or Strict USB Direct Only):** By default both `/usb` (direct MacBook/Linux USB-C CDC-ACM serial to Dabao — zero ESP32 LCD hardware required) and `/esp32` (embedded ESP32 SPIFFS bridge) are enabled; pass `--transport usb` or switch in `/settings` to disable `/esp32` and lock down purely to physical USB serial.
+### 3. Live Workflow Overview
+Follow [docs/demo.md](docs/demo.md) (or open `https://app.humbled.ideomind.org` / `http://127.0.0.1:9999/`):
+- **Act 1 (Familiar CLI & Terminal PIN / BLE Sign):** `ssh-add -l` enumerates the hardware key; `humbled ssh humbled-target` (or stock `ssh humbled-target`) opens `/oauth/device?code=XXXXXX` or `/sign#req=...&tok=...` for wireless BLE hardware authorization.
+- **Act 2 (Explicit Click-to-Burn Authorization):** Browser opens `/oauth/device?code=...` with the code pre-filled. Clicking **Connect & Authorize** atomically burns the PIN in Dabao OWC memory and opens the visual matrix (`1P*`) with optional coordinator Auto-TOTP.
+- **Act 3 (Wireless BLE, USB Direct, or In-Browser WASM Sandbox):** Pair Chrome wirelessly to `firmware/esp32-ble-bridge` via Web Bluetooth, connect via local USB-C `humbled-agent`, or evaluate the real Rust enclave in-browser via `crates/wasm-enclave`.
 - **Act 4 (Replay, Rollback & Tamper Defense):** Reusing a claimed device code fails closed (`ONE-TIME CODE ALREADY USED`); glitch sensors, tamper zeroization, and OWC rollback tests live under `/sandbox`.
 
 ---
@@ -119,18 +119,18 @@ Follow [docs/HACKATHON_DEMO_SCRIPT_v0.7.md](docs/HACKATHON_DEMO_SCRIPT_v0.7.md) 
 
 Every commit and PR is continuously validated across **Ubuntu Linux, Windows, and macOS**:
 
-| Suite / Workflow | Coverage | Verified Result |
+| Suite / Workflow | Coverage | Status |
 |---|---|---|
-| **[`.github/workflows/ci.yml`](.github/workflows/ci.yml)** | `cargo fmt`, `clippy -D warnings`, `RUSTDOCFLAGS="-D warnings" cargo doc`, `cargo audit`, release builds & full Rust test matrix on **Linux + Windows + macOS** | **120 / 120 Rust tests PASS** |
-| **[`.github/workflows/web-ci.yml`](.github/workflows/web-ci.yml)** | `@humbled/client` TypeScript build & unit tests (`node --test`), `svelte-check`, static `vite build`, 1.5 MB SPIFFS budget gate, Playwright UI specs | **10 UI + 6 TS tests PASS** |
-| **[`.github/workflows/e2e-fullstack.yml`](.github/workflows/e2e-fullstack.yml)** | Repo hygiene & secret scan, `test_contract.py` (HMBL/REST), TOTP `enroll/rotate`, ESP32 bridge simulator (`FR-08` 404 & `502`), and **Headless Playwright + Live Stock OpenSSH + Dabao Attack E2E** on **Ubuntu & Windows** | **100% PASS** (Screenshots uploaded as CI artifacts) |
+| **[`.github/workflows/ci.yml`](.github/workflows/ci.yml)** | `cargo fmt`, `clippy -D warnings`, `RUSTDOCFLAGS="-D warnings" cargo doc`, `cargo audit`, release builds & full Rust test matrix on **Linux + Windows + macOS** | Active |
+| **[`.github/workflows/web-ci.yml`](.github/workflows/web-ci.yml)** | `@humbled/client` TypeScript build & unit tests (`node --test`), `svelte-check`, static + Cloudflare `vite build`, Playwright UI specs (including WASM & `/sign`) | Active |
+| **[`.github/workflows/e2e-fullstack.yml`](.github/workflows/e2e-fullstack.yml)** | Repo hygiene & secret scan, `test_contract.py` (HMBL/REST), TOTP `enroll/rotate`, simulated ESP32 BLE GATT bridge (`test_ci_esp32_bridge.py`), and **Headless Playwright + Live Stock OpenSSH + Dabao Attack E2E** | Active |
 | **[`.github/workflows/release.yml`](.github/workflows/release.yml)** | Multi-target tagged `v*` release archives (`Linux x86_64`, `Windows x86_64`, `macOS ARM64`) with static `web2` assets & SHA-256 checksums | Ready on `v*` tags |
 
 ### Run Local E2E Suites
 ```bash
 just ci                # Rust fmt, clippy, cargo test + web2 check & build
 task e2e:contract      # HMBL wire protocol & REST client contract suite
-task e2e:esp32         # ESP32 SPIFFS packaging (<= 1.5 MB) & simulator bridge tests
+task e2e:esp32         # Simulated ESP32 BLE GATT bridge & HMBL relay tests
 task e2e:fullstack     # Self-contained OpenSSH + TOTP + Headless Playwright + Dabao E2E
 ```
 
@@ -141,28 +141,26 @@ task e2e:fullstack     # Self-contained OpenSSH + TOTP + Headless Playwright + D
 | Document | Purpose |
 |---|---|
 | **[MOTIVATION.md](MOTIVATION.md)** | Why Humbled exists: developer workstation breaches, AI-era risk, and honest scope |
-| **[CHANGELOG.md](CHANGELOG.md)** | Version progression from `v0.1` to `v0.7` |
-| **[docs/status.md](docs/status.md)** | Acceptance checklist & verified test evidence across all pre-hardware gates |
-| **[docs/architecture.md](docs/architecture.md)** | System topology, state machine, Key Option A/Fallback & `HMBL` opcode table (`0x00`–`0x19`) |
+| **[CHANGELOG.md](CHANGELOG.md)** | Version progression |
+| **[docs/status.md](docs/status.md)** | Acceptance checklist & verified test evidence |
+| **[docs/architecture.md](docs/architecture.md)** | System topology, state machine, Key Option A/Fallback & `HMBL` opcode table |
+| **[docs/v1.1.0-ble-spec.md](docs/v1.1.0-ble-spec.md)** | **v1.1.0** Wireless Web Bluetooth (BLE GATT) bridge specification & paste fallback |
 | **[docs/1p-star-protocol.md](docs/1p-star-protocol.md)** | **1P\*** hardened protocol specification (rotating legend, decoy rounds, adaptive escalation & `/api/admin/policy`) |
-| **[docs/audit/README.md](docs/audit/README.md)** | Public security audit registry (`95f2142` baseline) & `1P*` remediation verification |
+| **[docs/audit/README.md](docs/audit/README.md)** | Public security audit registry (`v0.7` & `v1.1.0` BLE wireless audits) |
 | **[docs/threat-model.md](docs/threat-model.md)** | Threat matrix, constant-time dual-factor proofs & hosted scope boundaries |
 | **[docs/protocol.md](docs/protocol.md)** & **[docs/client-contract.md](docs/client-contract.md)** | Binary framing, JSON schemas, Multi-P cyclic indexing & REST contracts |
 | **[docs/authentication-v0.5.md](docs/authentication-v0.5.md)** & **[docs/development-seed-setup.md](docs/development-seed-setup.md)** | RFC 6238 TOTP augmentation, replay state & seed provisioning/rotation |
-| **[docs/HACKATHON_DEMO_SCRIPT_v0.7.md](docs/HACKATHON_DEMO_SCRIPT_v0.7.md)** & **[docs/demo.md](docs/demo.md)** | Narrated 4-act demo script & step-by-step reproduction runbook |
-| **[docs/release-v0.7.md](docs/release-v0.7.md)** & **[docs/deployment-matrix.md](docs/deployment-matrix.md)** | v0.7 release summary & cross-platform / embedded target matrix |
-| **[docs/esp32-simulation.md](docs/esp32-simulation.md)** & **[firmware/esp32-web-bridge/](firmware/esp32-web-bridge/README.md)** | ESP32 SPIFFS flash layout, simulator & physical board flashing path |
+| **[docs/demo.md](docs/demo.md)** & **[docs/deployment-matrix.md](docs/deployment-matrix.md)** | Step-by-step reproduction runbook & cross-platform target matrix |
 | **[docs/enterprise-firmware-customization.md](docs/enterprise-firmware-customization.md)** | Enterprise guide: fork the repo, build custom firmware, flash your own Dabao boards under GPLv3 |
 | **[docs/environment.md](docs/environment.md)**, **[docs/simulator-bringup.md](docs/simulator-bringup.md)** & **[docs/hosted-development.md](docs/hosted-development.md)** | Upstream Baochip BIO simulation (`smoke-trace.fst`, `blink-trace.fst`) & Xous hosted IPC |
 | **[docs/macos-dabao-setup.md](docs/macos-dabao-setup.md)** | macOS drivers, Homebrew/`uv`/Rust setup, UF2/serial flashing & UNIX socket SSH config for Baochip Dabao |
-| **[docs/Humbled v0.7 — Native SSH Agent and Live Hardware.pdf](docs/Humbled%20v0.7%20—%20Native%20SSH%20Agent%20and%20Live%20Hardware.pdf)** | Full v0.7 specification document |
 
 ---
 
-## Pre-Hardware Status & Physical Target Handoff
+## Hardware Bring-Up Handoff
 
-All host software, enclave simulation, OpenSSH IPC, Playwright E2E, documentation, and multi-OS CI gates are closed and passing. Connecting physical hardware requires only:
-1. Flashing [`firmware/esp32-web-bridge/`](firmware/esp32-web-bridge/README.md) (`idf.py build && idf.py -p <PORT> flash`) to an ESP32-WROOM-32 board.
+Connecting physical hardware requires:
+1. Flashing [`firmware/esp32-ble-bridge/`](firmware/esp32-ble-bridge/src/main.cpp) (`pio run -t upload`) to an ESP32-WROOM-32 board for BLE GATT <-> UART bridging.
 2. Deploying the Xous signer service (`services/signer`) onto physical **Baochip-1x / Dabao** silicon.
 
 ---
@@ -172,30 +170,31 @@ All host software, enclave simulation, OpenSSH IPC, Playwright E2E, documentatio
 ```text
 .
 ├── apps/
-│   ├── agent/                   # Native OpenSSH agent (Named Pipe & Unix domain socket)
+│   ├── agent/                   # Native OpenSSH agent (Named Pipe & Unix socket + BLE callback)
+│   ├── landing/                 # Marketing site (https://humbled.ideomind.org)
 │   ├── web/                     # Coordinator HTTP/HMBL bridge (:9999 -> :44555)
-│   └── web2/                    # SvelteKit 5 Live Hardware Console & Visual Challenge UI
+│   └── web2/                    # SvelteKit 5 Console, Web Bluetooth /sign & WASM Sandbox
 ├── crates/
-│   ├── protocol/                # HMBL v1 framing (0x00–0x16), UTF-8 1P/Multi-P, RFC 6238 TOTP
-│   └── test-support/            # Independent Ed25519 & OpenSSH wire verification helpers
-├── firmware/esp32-web-bridge/   # ESP-IDF C firmware serving web2 from 1.5 MB SPIFFS flash
+│   ├── protocol/                # HMBL v1 framing, UTF-8 1P*/Multi-P, RFC 6238 TOTP
+│   ├── test-support/            # Independent Ed25519 & OpenSSH wire verification helpers
+│   └── wasm-enclave/            # Real Rust signer compiled to wasm32 for browser evaluation
+├── firmware/esp32-ble-bridge/   # ESP32 BLE GATT <-> UART bridge firmware (PIO)
 ├── integration/xous/            # Host-to-Xous client bridge & CLI
 ├── packages/client/             # Shared TypeScript contract package (@humbled/client)
-├── services/signer/             # Signer enclave, Multi-P + TOTP engine & Dabao silicon model
-├── sim/esp32/                   # Desktop ESP32 SPIFFS bridge simulator & Wokwi config
+├── services/signer/             # Signer enclave, 1P* + TOTP engine & Dabao silicon model
+├── sim/esp32/                   # Virtual ESP32 BLE GATT simulator (`runner.py`)
 ├── tests/
 │   ├── client-contract/         # Wire & REST contract acceptance suite
-│   ├── e2e/                     # CI Playwright + OpenSSH + ESP32 + Repo hygiene & Live GCP E2E
-│   └── integration/             # 120-test Rust unit, protocol, multi-key & v0.2/v0.5/v0.7 suites
+│   ├── e2e/                     # CI Playwright + OpenSSH + BLE + Hygiene E2E
+│   └── integration/             # Rust unit, protocol, multi-key & acceptance suites
 ├── tools/
 │   ├── development-enrollment/  # TOTP seed enrollment & rotation tooling
-│   ├── package-esp32-assets/    # Static asset SPIFFS packer & 1.5 MB flash budget verifier
 │   ├── simulator/               # Baochip BIO simulation traces (.fst)
 │   ├── ssh/                     # Non-privileged asyncssh OpenSSH test server
 │   └── windows/                 # Portable PowerShell quickstart, doctor & acceptance scripts
-├── CHANGELOG.md                 # Full version changelog (v0.1 -> v0.7)
+├── CHANGELOG.md                 # Version progression
 ├── Taskfile.yml                 # Cross-platform background service & E2E pipelines
-└── justfile                     # Fast developer tasks (`just ci`, `just check`, `just test`)
+└── justfile                     # Fast developer tasks (`just ci`, `just wasm`, `just test`)
 ```
 
 ---

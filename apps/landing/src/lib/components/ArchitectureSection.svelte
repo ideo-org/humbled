@@ -1,7 +1,7 @@
 <script lang="ts">
 	import { glow } from '#lib/actions/glow.js';
 	import Icon from '#lib/components/Icon.svelte';
-	import { PIPELINE_STEPS } from '#lib/data/landing.js';
+	import { APP_URL, PIPELINE_STEPS } from '#lib/data/landing.js';
 
 	const CONFIG_SNIPPET = 'IdentityAgent /tmp/humbled-ssh-agent.sock';
 	let copied = $state(false);
@@ -69,7 +69,7 @@
 			{/each}
 		</div>
 
-		<!-- Config Snippet Callout -->
+		<!-- Config Snippet & Web App Callout -->
 		<div
 			class="mt-space-lg p-space-md rounded-xl bg-surface-container border border-outline-variant/60 flex flex-col lg:flex-row items-start lg:items-center justify-between gap-space-md"
 		>
@@ -77,11 +77,12 @@
 				<Icon name="tune" class="w-6 h-6 text-primary shrink-0" />
 				<div>
 					<div class="font-headline-sm text-body-md text-on-surface font-medium">
-						Single-line OpenSSH Configuration
+						Single-line OpenSSH Configuration + Browser BLE Console
 					</div>
 					<p class="font-body-sm text-body-sm text-on-surface-variant">
 						Paste into <code class="text-primary font-mono-sm text-mono-sm">~/.ssh/config</code>
-						(or <code class="text-secondary font-mono-sm text-mono-sm">//./pipe/humbled-ssh-agent</code> on Windows).
+						and approve wirelessly in Chrome at
+						<a href={APP_URL} target="_blank" rel="noopener noreferrer" class="text-primary underline">app.humbled.ideomind.org</a>.
 					</p>
 				</div>
 			</div>

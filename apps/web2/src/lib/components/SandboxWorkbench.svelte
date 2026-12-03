@@ -1,6 +1,7 @@
 <script lang="ts">
 	import { onDestroy, onMount } from 'svelte';
 	import AttackConsole from './AttackConsole.svelte';
+	import BaoSandboxPanel from './BaoSandboxPanel.svelte';
 	import ChallengeGrid from './ChallengeGrid.svelte';
 	import CorrelatedEventTimeline from './CorrelatedEventTimeline.svelte';
 	import DabaoTelemetryCard from './DabaoTelemetryCard.svelte';
@@ -9,13 +10,20 @@
 	import SessionCard from './SessionCard.svelte';
 	import StatusBanner from './StatusBanner.svelte';
 	import { ChallengeStore } from '../stores/challenge.svelte.js';
+	import { deviceStore } from '../stores/device.svelte.js';
+	import { wasmEnclave } from '../stores/wasm.svelte.js';
 	import type { Direction } from '../types/protocol.js';
+
+	const hasHardwareConnected = $derived(deviceStore.mode === 'ble' || deviceStore.mode === 'local');
 
 	const store = new ChallengeStore();
 
 	let secretChar = $state<string>('K');
 	let latencyMs = $state<number>(200);
 	let activeLabTab = $state<'telemetry' | 'attacks' | 'events'>('telemetry');
+	let wasmStarting = $state(false);
+	let wasmPinHint = $state<string | null>(null);
+	let wasmError = $state<string | null>(null);
 
 	const sampleChars = [
 		{ char: 'K', label: 'ASCII' },
@@ -27,6 +35,8 @@
 	];
 
 	function initChallenge(timeoutSecs = 60, charOverride?: string) {
+		wasmPinHint = null;
+		wasmError = null;
 		const targetChar = charOverride ?? secretChar;
 		secretChar = targetChar;
 		store.initMock({
@@ -34,6 +44,33 @@
 			secretChar: targetChar,
 			latencyMs
 		});
+	}
+
+	async function runLiveWasmSession() {
+		wasmStarting = true;
+		wasmError = null;
+		try {
+			if (deviceStore.mode !== 'wasm') {
+				const connected = await deviceStore.connectWasm();
+				if (!connected) {
+					wasmError = deviceStore.error || 'Failed to initialize WASM enclave';
+					return;
+				}
+			}
+			const res = await wasmEnclave.issueDemoSession<{
+				session_id: string;
+				device_code?: string;
+			}>('', 60);
+			if (!res.ok || !res.data?.session_id) {
+				wasmError = res.error || 'Could not issue Rust WASM demo session';
+				return;
+			}
+			wasmPinHint = res.data.device_code || null;
+			await store.loadSession(res.data.session_id);
+			void deviceStore.refreshWasmSnapshot();
+		} finally {
+			wasmStarting = false;
+		}
 	}
 
 	async function runAutoPass() {
@@ -163,7 +200,20 @@
 					>
 						Fresh Challenge
 					</button>
+					<button
+						type="button"
+						onclick={runLiveWasmSession}
+						disabled={wasmStarting}
+						data-testid="run-wasm-session-btn"
+						class="px-3.5 py-2 rounded-lg border border-violet-500/40 bg-violet-500/15 hover:bg-violet-500/25 text-violet-300 font-mono text-xs font-semibold inline-flex items-center gap-1.5 transition-colors cursor-pointer disabled:opacity-50"
+					>
+						<Icon name="developer_board" class="w-3.5 h-3.5" />
+						<span>{wasmStarting ? 'Booting WASM...' : 'Live Rust WASM Session'}</span>
+					</button>
 				</div>
+				{#if wasmError}
+					<p class="text-[11px] font-mono text-error">{wasmError}</p>
+				{/if}
 			</div>
 
 			<!-- UTF-8 Charset & Latency -->
@@ -225,17 +275,33 @@
 		{#if store.status === 'Challenging'}
 			<div class="rounded-2xl border border-outline-variant/60 bg-surface-container-low p-5 sm:p-6 shadow-2xl space-y-6">
 				<div class="flex flex-wrap items-center justify-between gap-2 pb-3 border-b border-outline-variant/40 text-xs font-mono">
-					<div class="flex items-center gap-2 text-on-surface-variant">
-						<span>Target Secret Char:</span>
-						<span class="px-2 py-0.5 rounded bg-surface-container border border-primary/40 text-primary font-bold">
-							{store.secretChar}
-						</span>
-					</div>
-					{#if store.expectedDirection}
-						<div class="text-on-surface-variant">
-							Expected Bucket Direction:
-							<span class="text-primary font-bold">{store.expectedDirection}</span>
+					{#if store.isMock}
+						<div class="flex items-center gap-2 text-on-surface-variant">
+							<span>Target Secret Char:</span>
+							<span class="px-2 py-0.5 rounded bg-surface-container border border-primary/40 text-primary font-bold">
+								{store.secretChar}
+							</span>
 						</div>
+						{#if store.expectedDirection}
+							<div class="text-on-surface-variant">
+								Expected Bucket Direction:
+								<span class="text-primary font-bold">{store.expectedDirection}</span>
+							</div>
+						{/if}
+					{:else}
+						<div class="flex flex-wrap items-center gap-2 text-violet-300">
+							<span class="px-2 py-0.5 rounded bg-violet-500/15 border border-violet-500/30 font-semibold">
+								SIMULATED / SANDBOX ONLY · RUST WASM
+							</span>
+							<span class="text-on-surface-variant">
+								Default Demo Secret: <strong class="text-on-surface">K</strong> (or custom secret from /onboarding)
+							</span>
+						</div>
+						{#if wasmPinHint}
+							<div class="text-on-surface-variant">
+								OAuth PIN: <span class="text-violet-300 font-bold">{wasmPinHint}</span>
+							</div>
+						{/if}
 					{/if}
 				</div>
 
@@ -263,19 +329,43 @@
 		{/if}
 	</div>
 
-	<!-- Hardware Security & Glitch Sensor Labs -->
+	<!-- Connected Hardware Lab (BaoSandbox: Only visible when BLE or USB/Local is attached) -->
+	{#if hasHardwareConnected}
+		<BaoSandboxPanel />
+	{:else}
+		<div
+			data-testid="bao-sandbox-locked"
+			class="rounded-xl border border-outline-variant/50 bg-surface-container-low/60 px-4 py-3 flex flex-wrap items-center justify-between gap-3 text-xs font-mono"
+		>
+			<div class="flex items-center gap-2.5 text-on-surface-variant">
+				<Icon name="lock" class="w-4 h-4 text-outline shrink-0" />
+				<span>
+					<strong class="text-on-surface">BaoSandbox (Hardware Lab)</strong> appears when paired via Wireless BLE or USB-C. Below is the in-browser <strong class="text-violet-300">WASM Sandbox</strong>.
+				</span>
+			</div>
+			<button
+				type="button"
+				onclick={() => deviceStore.openConnectModal()}
+				class="px-3 py-1.5 rounded-lg border border-outline-variant/60 bg-surface-container hover:border-primary/40 hover:text-primary text-on-surface cursor-pointer transition-colors"
+			>
+				Connect Hardware
+			</button>
+		</div>
+	{/if}
+
+	<!-- WASM Enclave Simulation Labs (Strictly In-Browser Rust WASM) -->
 	<section class="space-y-4 pt-4 border-t border-outline-variant/40">
 		<div class="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
 			<div class="space-y-0.5">
-				<span class="text-[11px] font-mono uppercase tracking-[0.18em] text-primary">
-					Silicon Security Instrumentation
+				<span class="text-[11px] font-mono uppercase tracking-[0.18em] text-violet-300">
+					In-Browser WASM Sandbox · Simulated Silicon Instrumentation
 				</span>
 				<h3 class="text-lg font-bold text-on-surface">
 					Glitch Sensors, Fault Injection & Microkernel Telemetry
 				</h3>
 			</div>
 
-			<div class="flex flex-wrap items-center gap-1.5 font-mono text-xs" role="tablist" aria-label="Hardware lab panels">
+			<div class="flex flex-wrap items-center gap-1.5 font-mono text-xs shrink-0" role="tablist" aria-label="WASM sandbox lab panels">
 				<button
 					type="button"
 					role="tab"
@@ -283,7 +373,7 @@
 					onclick={() => {
 						activeLabTab = 'telemetry';
 					}}
-					class="px-3 py-1.5 rounded-lg border transition-colors cursor-pointer {activeLabTab === 'telemetry' ? 'bg-primary-container/20 text-primary border-primary/50 font-semibold' : 'bg-surface-container-low text-on-surface-variant border-outline-variant/60 hover:text-on-surface'}"
+					class="px-3 py-1.5 rounded-lg border transition-colors cursor-pointer whitespace-nowrap {activeLabTab === 'telemetry' ? 'bg-primary-container/20 text-primary border-primary/50 font-semibold' : 'bg-surface-container-low text-on-surface-variant border-outline-variant/60 hover:text-on-surface'}"
 				>
 					Glitch Sensors & Telemetry
 				</button>
@@ -294,7 +384,7 @@
 					onclick={() => {
 						activeLabTab = 'attacks';
 					}}
-					class="px-3 py-1.5 rounded-lg border transition-colors cursor-pointer {activeLabTab === 'attacks' ? 'bg-error-container/35 text-error border-error/40 font-semibold' : 'bg-surface-container-low text-on-surface-variant border-outline-variant/60 hover:text-on-surface'}"
+					class="px-3 py-1.5 rounded-lg border transition-colors cursor-pointer whitespace-nowrap {activeLabTab === 'attacks' ? 'bg-error-container/35 text-error border-error/40 font-semibold' : 'bg-surface-container-low text-on-surface-variant border-outline-variant/60 hover:text-on-surface'}"
 				>
 					Attack Console
 				</button>
@@ -305,7 +395,7 @@
 					onclick={() => {
 						activeLabTab = 'events';
 					}}
-					class="px-3 py-1.5 rounded-lg border transition-colors cursor-pointer {activeLabTab === 'events' ? 'bg-primary-container/20 text-primary border-primary/50 font-semibold' : 'bg-surface-container-low text-on-surface-variant border-outline-variant/60 hover:text-on-surface'}"
+					class="px-3 py-1.5 rounded-lg border transition-colors cursor-pointer whitespace-nowrap {activeLabTab === 'events' ? 'bg-primary-container/20 text-primary border-primary/50 font-semibold' : 'bg-surface-container-low text-on-surface-variant border-outline-variant/60 hover:text-on-surface'}"
 				>
 					Event Timeline
 				</button>
@@ -313,11 +403,11 @@
 		</div>
 
 		{#if activeLabTab === 'telemetry'}
-			<DabaoTelemetryCard />
+			<DabaoTelemetryCard source="wasm" />
 		{:else if activeLabTab === 'attacks'}
-			<AttackConsole />
+			<AttackConsole source="wasm" />
 		{:else}
-			<CorrelatedEventTimeline />
+			<CorrelatedEventTimeline source="wasm" />
 		{/if}
 	</section>
 </div>

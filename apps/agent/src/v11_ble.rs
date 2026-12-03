@@ -132,6 +132,7 @@ impl PendingSignRegistry {
     }
 
     /// Registers a new pending request with optional linked 1P* signer session tracking.
+    #[allow(clippy::too_many_arguments)]
     pub fn begin_with_1p(
         &self,
         req_id: String,

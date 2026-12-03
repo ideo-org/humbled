@@ -2,15 +2,18 @@
 	import { onMount } from 'svelte';
 	import type { DabaoSiliconTelemetry } from '../types/protocol.js';
 	import { fetchDabaoTelemetry, triggerTamperSimulation } from '../stores/api.js';
+	import { deviceStore } from '../stores/device.svelte.js';
 	import { relayStore } from '../stores/relay.svelte.js';
+	import { WASM_OP, wasmEnclave } from '../stores/wasm.svelte.js';
 	import Icon from './Icon.svelte';
 
 	interface Props {
 		adminToken?: string;
+		source?: 'auto' | 'wasm' | 'relay';
 		onStatusChanged?: () => void;
 	}
 
-	let { adminToken = '', onStatusChanged }: Props = $props();
+	let { adminToken = '', source = 'auto', onStatusChanged }: Props = $props();
 
 	let telemetry = $state<DabaoSiliconTelemetry | null>(null);
 	let isLoading = $state(false);
@@ -21,7 +24,10 @@
 	async function loadTelemetry() {
 		isLoading = true;
 		error = null;
-		const res = await fetchDabaoTelemetry(relayStore.apiBase);
+		const res =
+			source === 'wasm'
+				? await wasmEnclave.callOpcode<DabaoSiliconTelemetry>(WASM_OP.GET_DABAO_TELEMETRY)
+				: await fetchDabaoTelemetry(relayStore.apiBase || undefined, source === 'auto');
 		isLoading = false;
 		if (res.ok && res.data) {
 			telemetry = res.data;
@@ -34,16 +40,25 @@
 		isSimulatingTamper = true;
 		tamperSuccessMessage = null;
 		error = null;
-		const res = await triggerTamperSimulation(
-			'Voltage glitch and top-layer active mesh breach simulation',
-			adminToken,
-			relayStore.apiBase
-		);
+		const reason = 'Voltage glitch and top-layer active mesh breach simulation';
+		const res =
+			source === 'wasm'
+				? await wasmEnclave.callOpcode<{ tampered: boolean; message: string }>(
+						WASM_OP.TRIGGER_TAMPER,
+						{ reason, token: adminToken || undefined }
+					)
+				: await triggerTamperSimulation(
+						reason,
+						adminToken,
+						relayStore.apiBase || undefined,
+						source === 'auto'
+					);
 		isSimulatingTamper = false;
 		if (res.ok) {
 			tamperSuccessMessage =
 				res.data?.message || 'Silicon zeroization completed. Enclave locked down.';
 			await loadTelemetry();
+			void deviceStore.refreshWasmSnapshot();
 			onStatusChanged?.();
 		} else {
 			error = res.error || 'Tamper simulation failed';
@@ -69,16 +84,16 @@
 		<div class="space-y-1">
 			<div class="flex items-center gap-2">
 				<span class="text-[11px] font-mono uppercase tracking-[0.18em] text-primary">
-					Silicon Security Telemetry
+					{source === 'relay' ? 'Physical Hardware Telemetry' : 'Silicon Security Telemetry'}
 				</span>
 				<span class="text-outline">•</span>
 				<span class="text-[11px] font-mono px-2 py-0.5 rounded bg-surface-container text-on-surface-variant border border-outline-variant/50">
-					Baochip-1x Sensor Mesh
+					{source === 'relay' ? 'Connected Enclave' : 'Baochip-1x Sensor Mesh'}
 				</span>
 			</div>
 			<h3 class="text-base font-bold text-on-surface tracking-tight flex items-center gap-2">
 				<Icon name="developer_board" class="w-4 h-4 text-primary" />
-				<span>Dabao Glitch Sensors & Hardware Telemetry</span>
+				<span>{source === 'relay' ? 'Baochip Live Silicon Telemetry' : 'Dabao Glitch Sensors & Hardware Telemetry'}</span>
 			</h3>
 		</div>
 

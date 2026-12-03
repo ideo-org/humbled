@@ -25,5 +25,8 @@ toml = { workspace = true }
 default = []
 hardware = []
 
+[target.'cfg(target_arch = "wasm32")'.dependencies]
+web-time = "1.1"
+
 [dev-dependencies]
 humbled-test-support = { path = "../../crates/test-support" }

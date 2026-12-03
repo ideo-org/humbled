@@ -1,6 +1,6 @@
-# Humbled v0.7 Interactive Demo & Reproduction Runbook
+# Humbled Interactive Demo & Reproduction Runbook
 
-For the narrated judge walkthrough covering all 4 demo acts (Zero-Wrapper SSH, Visible Visual+TOTP Flow, Adversarial Rollback, and Active Mesh Tamper Recovery), see [HACKATHON_DEMO_SCRIPT_v0.7.md](HACKATHON_DEMO_SCRIPT_v0.7.md).
+For interactive browser evaluation without physical hardware, connect via **Browser Enclave Emulator (WASM)** inside [`https://app.humbled.ideomind.org`](https://app.humbled.ideomind.org) (powered by `crates/wasm-enclave`), or run `humbled-agent ble-sign` with an ESP32 BLE bridge.
 
 ---
 
@@ -32,7 +32,7 @@ cargo test --workspace
 # Self-contained cross-platform Playwright + Stock OpenSSH + TOTP + Dabao E2E
 python tests/e2e/test_ci_fullstack_e2e.py
 
-# Simulated ESP32 SPIFFS flash budget (1.5 MB) & HTTP relay verification
+# Simulated ESP32 BLE GATT bridge & HMBL relay verification
 python tests/e2e/test_ci_esp32_bridge.py
 
 # Client contract & HMBL v1 binary framing validation

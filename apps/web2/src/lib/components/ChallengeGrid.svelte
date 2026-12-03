@@ -54,6 +54,12 @@
 		return items;
 	});
 
+	const honeycombRows = $derived(
+		Array.from({ length: Math.ceil(allItems.length / 8) }, (_, rowIdx) =>
+			allItems.slice(rowIdx * 8, rowIdx * 8 + 8)
+		)
+	);
+
 	const highlightedChar = $derived(
 		(searchInput.trim() ? Array.from(searchInput.trim()).pop() : null) || secretChar || null
 	);
@@ -224,47 +230,53 @@
 
 	<div class="relative overflow-hidden rounded-xl border border-outline-variant/60 bg-[#090b0a] text-[#e2e3e0] die-pattern p-5 sm:p-7 shadow-2xl min-h-[450px] flex items-center justify-center">
 		{#if activeView === 'honeycomb'}
-			<div class="w-full flex flex-col items-center justify-center space-y-2 select-none">
+			<div class="w-full flex flex-col items-center justify-center space-y-2 select-none overflow-x-auto py-1">
 				<div class="text-[10px] uppercase font-mono tracking-[0.22em] text-outline mb-2">
 					Hexagonal Lattice • 64-Character 1P* Array
 				</div>
 
-				<div class="flex flex-wrap justify-center max-w-[640px] mx-auto" style="gap: 2px;">
-					{#each allItems as item, idx}
-						{@const isEven = Math.floor(idx / 8) % 2 === 0}
-						{@const matched = isMatch(item.char)}
-						{@const theme = colorThemes[item.color]}
-
+				<div class="flex flex-col items-center mx-auto px-4">
+					{#each honeycombRows as row, rowIdx}
 						<div
-							class="relative group cursor-pointer transition-transform duration-200 {isEven ? '' : 'ml-[26px]'}"
-							style="width: 54px; height: 60px; margin-top: {idx >= 8 ? '-14px' : '0'};"
-							onmouseenter={() => (hoveredChar = item.char)}
-							onmouseleave={() => (hoveredChar = null)}
-							role="button"
-							tabindex="0"
+							class="flex items-center justify-center gap-[2px] {rowIdx % 2 === 1 ? 'translate-x-[27px]' : ''}"
+							style="margin-top: {rowIdx > 0 ? '-13px' : '0'};"
 						>
-							<svg viewBox="0 0 100 115" class="w-full h-full overflow-visible transition-all duration-200 {matched ? 'scale-125 z-30 filter drop-shadow-[0_0_12px_rgba(115,255,173,0.45)]' : 'hover:scale-115 hover:z-20'}">
-								<polygon
-									points="50,5 95,30 95,85 50,110 5,85 5,30"
-									fill={matched ? theme.fillHover : theme.fill}
-									stroke={matched ? '#73ffad' : theme.stroke}
-									stroke-width={matched ? '4' : '1.8'}
-									stroke-opacity={matched ? '1' : '0.6'}
-									class="transition-colors duration-200"
-								/>
-								<text
-									x="50"
-									y="68"
-									text-anchor="middle"
-									font-size={item.char.length > 1 || (item.char.codePointAt(0) ?? 0) > 255 ? '32' : '40'}
-									font-family={SVG_FONT_STACK}
-									font-weight="bold"
-									fill={matched ? '#ffffff' : theme.text}
-									class="select-none pointer-events-none tracking-normal"
+							{#each row as item}
+								{@const matched = isMatch(item.char)}
+								{@const theme = colorThemes[item.color]}
+
+								<div
+									class="relative group cursor-pointer transition-transform duration-200 shrink-0"
+									style="width: 54px; height: 60px;"
+									onmouseenter={() => (hoveredChar = item.char)}
+									onmouseleave={() => (hoveredChar = null)}
+									role="button"
+									tabindex="0"
 								>
-									{item.char}
-								</text>
-							</svg>
+									<svg viewBox="0 0 100 115" class="w-full h-full overflow-visible transition-all duration-200 {matched ? 'scale-125 z-30 filter drop-shadow-[0_0_12px_rgba(115,255,173,0.45)]' : 'hover:scale-115 hover:z-20'}">
+										<polygon
+											points="50,5 95,30 95,85 50,110 5,85 5,30"
+											fill={matched ? theme.fillHover : theme.fill}
+											stroke={matched ? '#73ffad' : theme.stroke}
+											stroke-width={matched ? '4' : '1.8'}
+											stroke-opacity={matched ? '1' : '0.6'}
+											class="transition-colors duration-200"
+										/>
+										<text
+											x="50"
+											y="68"
+											text-anchor="middle"
+											font-size={item.char.length > 1 || (item.char.codePointAt(0) ?? 0) > 255 ? '32' : '40'}
+											font-family={SVG_FONT_STACK}
+											font-weight="bold"
+											fill={matched ? '#ffffff' : theme.text}
+											class="select-none pointer-events-none tracking-normal"
+										>
+											{item.char}
+										</text>
+									</svg>
+								</div>
+							{/each}
 						</div>
 					{/each}
 				</div>
@@ -509,7 +521,7 @@
 				<span class="text-outline">Unicode: <span class="text-on-surface-variant">U+{hoveredInfo.char.charCodeAt(0).toString(16).toUpperCase().padStart(4, '0')}</span></span>
 			</div>
 			<div class="flex items-center gap-2">
-				<span class="text-outline">Direction:</span>
+				<span class="text-outline">Route:</span>
 				<span class="font-bold uppercase" style="color: {colorThemes[hoveredInfo.color].accent};">
 					{colorThemes[hoveredInfo.color].label} → {hoveredInfo.label} ({hoveredInfo.direction})
 				</span>

@@ -24,7 +24,7 @@
 | **Phase 5** | End-to-End SSH Authentication | **PASS** | Stock `ssh.exe` / `ssh` authenticates against `test_sshd.py` and fails closed when signer stopped or key mismatch |
 | **Phase 6** | Portable Tooling & Doctor | **PASS** | Portable PowerShell entry points, `justfile`, `Taskfile.yml`, `doctor.ps1` (17/17 checks) |
 | **v0.2** | Visual Challenge State Machine | **PASS** | HMBL v1 binary framing (`0x00`–`0x16`), 18 scenarios in `v02_acceptance_tests.rs`, live GCP SSH (`34.11.170.5`) |
-| **v0.3** | SvelteKit UI & ESP32 SPIFFS | **PASS** | `apps/web2` static bundle (`434,888` B / `1.5 MB` SPIFFS = `27.65%`); `sim/esp32/runner.py` & `test_contract.py` |
+| **v0.3** | SvelteKit UI & BLE Simulator | **PASS** | `apps/web2` static & Cloudflare builds; `sim/esp32/runner.py` & `test_contract.py` |
 | **Multi-P** | Cyclic Password & Unicode Domains | **PASS** | `(round - 1) % len` cyclic indexing, full UTF-8/Emoji/CJK challenge domains, proportional timeout (`rounds * 60s`) |
 | **v0.5** | Automated TOTP Dual-Factor | **PASS** | RFC 6238 coordinator OTP injection, `replay_state.json`, 2s throttle, 19 scenarios in `v05_acceptance_tests.rs` |
 | **v0.7** | Dabao Enclave Telemetry & Defense | **PASS** | `DabaoTrng` (NIST SP 800-90B RCT/APT), `DabaoRram` DPA chaff/nuisance masking, `DabaoOwc` anti-rollback, `DabaoTamper` zeroization & enclave reset |
@@ -43,7 +43,7 @@
 | **Frontend Diagnostics & Playwright UI (`apps/web2`)** | `svelte-check`, `vite build`, 10 Playwright UI specs (`dashboard`, `challenge`, `keyboard`) | **10 passed, 0 failed** |
 | **Shared TypeScript Contract (`@humbled/client`)** | `tsc --noEmit`, `tsc`, `node --test` | **6 passed, 0 failed** |
 | **Client Contract & HMBL Framing (`test_contract.py`)** | Ping, bad version/magic/64KB bounds, REST `/api/info` & negative `/api/response` | **6 passed, 0 failed** |
-| **ESP32 Packaging & Bridge Simulator (`test_ci_esp32_bridge.py`)** | SPIFFS 1.5 MB flash gate, `/api/esp32/diagnostics`, FR-08 strict 404, HTTP 502 fail-closed | **5 passed, 0 failed** |
+| **ESP32 BLE Bridge Simulator (`test_ci_esp32_bridge.py`)** | BLE GATT chunked HMBL RX/TX relay, `/api/esp32/diagnostics`, HTTP 502 fail-closed | **PASS** |
 | **Full-Stack Cross-Platform CI E2E (`test_ci_fullstack_e2e.py`)** | TOTP enroll + Signer + Web2 (:9999) + Agent IPC + `ssh-add -l` + `ssh` + Headless Playwright (Pass & Wrong-Dir Fail) + Tamper/Rollback/Reset | **100% PASS** |
 | **Live Remote GCP Playwright E2E (`test_playwright_e2e_challenge.py`)** | Stock `ssh.exe humbled whoami` -> `34.11.170.5` via Option A (`IdentityFile`) and omitted-`IdentityFile` fallback | **100% PASS** |
 
@@ -52,5 +52,5 @@
 ## Remaining Scope Requiring Physical Hardware
 
 All host-side, microkernel-simulation, browser, OpenSSH, and CI/CD pre-hardware items are closed. Only physical-board validation remains when hardware is connected:
-1. Flashing `firmware/esp32-web-bridge/` via `idf.py flash` to a connected ESP32-WROOM-32 over USB serial and pointing it at the signer host.
+1. Flashing `firmware/esp32-ble-bridge/` (`pio run -t upload`) to a connected ESP32 board over USB serial wired via UART to Baochip Dabao.
 2. Deploying `services/signer` and `humbled-xous-bridge` onto physical Baochip-1x / Dabao silicon hardware running Xous OS.

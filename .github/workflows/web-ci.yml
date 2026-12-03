@@ -6,14 +6,12 @@ on:
     paths:
       - 'apps/web2/**'
       - 'packages/client/**'
-      - 'tools/package-esp32-assets/**'
       - '.github/workflows/web-ci.yml'
   pull_request:
     branches: [main]
     paths:
       - 'apps/web2/**'
       - 'packages/client/**'
-      - 'tools/package-esp32-assets/**'
       - '.github/workflows/web-ci.yml'
   workflow_dispatch:
 
@@ -68,7 +66,7 @@ jobs:
         run: bun run check
 
   build:
-    name: SvelteKit Static Build & SPIFFS Budget
+    name: SvelteKit Static & Cloudflare Build
     needs: [check, client-contract]
     runs-on: ubuntu-latest
     steps:
@@ -80,23 +78,11 @@ jobs:
         with:
           bun-version: latest
 
-      - name: Setup Python
-        uses: actions/setup-python@v5
-        with:
-          python-version: '3.12'
-
-      - name: Install dependencies & build static bundle
+      - name: Install dependencies & build bundles (static + Cloudflare)
         working-directory: apps/web2
         run: |
           bun install --frozen-lockfile
           bun run build
-
-      - name: Verify ESP32 1.5 MB SPIFFS flash partition budget
-        run: |
-          python3 tools/package-esp32-assets/package.py \
-            --source apps/web2/build \
-            --dest /tmp/ci_spiffs_root \
-            --manifest /tmp/ci_manifest.json
 
       - name: Upload Static Web Build Artifact
         uses: actions/upload-artifact@v4

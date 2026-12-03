@@ -398,7 +398,10 @@ fn main() -> io::Result<()> {
             }
         }
         KeyMode::PubKeyFile(ref path) => {
-            println!("[INFO] Loading public-key-only hardware identity from {}...", path.display());
+            println!(
+                "[INFO] Loading public-key-only hardware identity from {}...",
+                path.display()
+            );
             match std::fs::read_to_string(path) {
                 Ok(content) => match signer.load_public_key_only(&content) {
                     Ok(pubkey) => {
@@ -411,7 +414,10 @@ fn main() -> io::Result<()> {
                     }
                     Err(e) => eprintln!("[ERROR] Failed to parse public key file: {e}"),
                 },
-                Err(e) => eprintln!("[ERROR] Failed to read public key file {}: {e}", path.display()),
+                Err(e) => eprintln!(
+                    "[ERROR] Failed to read public key file {}: {e}",
+                    path.display()
+                ),
             }
         }
         KeyMode::Ephemeral => match signer.generate_identity(&comment) {

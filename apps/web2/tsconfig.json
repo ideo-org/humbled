@@ -7,5 +7,8 @@
 		"src",
 		"vite.config.ts",
 		"playwright.config.ts"
+	],
+	"exclude": [
+		"src/lib/wasm/*.js"
 	]
 }

@@ -1,21 +1,31 @@
 <script lang="ts">
 	import { onMount } from 'svelte';
-	import type { DabaoSiliconTelemetry } from '../types/protocol.js';
+	import type {
+		ChallengeData,
+		DabaoSiliconTelemetry,
+		ResetEnclaveResponse,
+		SimulateRollbackResponse
+	} from '../types/protocol.js';
 	import {
+		fetchChallenge,
 		fetchDabaoTelemetry,
 		triggerTamperSimulation,
 		resetEnclave,
-		simulateRollback
+		simulateRollback,
+		submitDirectionResponse
 	} from '../stores/api.js';
+	import { deviceStore } from '../stores/device.svelte.js';
 	import { relayStore } from '../stores/relay.svelte.js';
+	import { WASM_OP, wasmEnclave } from '../stores/wasm.svelte.js';
 	import Icon from './Icon.svelte';
 
 	interface Props {
 		adminToken?: string;
+		source?: 'auto' | 'wasm' | 'relay';
 		onStatusChanged?: () => void;
 	}
 
-	let { adminToken = '', onStatusChanged }: Props = $props();
+	let { adminToken = '', source = 'auto', onStatusChanged }: Props = $props();
 
 	let telemetry = $state<DabaoSiliconTelemetry | null>(null);
 	let isExecuting = $state(false);
@@ -24,7 +34,10 @@
 	let targetRollbackCounter = $state(0);
 
 	async function loadTelemetry() {
-		const res = await fetchDabaoTelemetry(relayStore.apiBase);
+		const res =
+			source === 'wasm'
+				? await wasmEnclave.callOpcode<DabaoSiliconTelemetry>(WASM_OP.GET_DABAO_TELEMETRY)
+				: await fetchDabaoTelemetry(relayStore.apiBase || undefined, source === 'auto');
 		if (res.ok && res.data) {
 			telemetry = res.data;
 		}
@@ -35,37 +48,32 @@
 		lastAction = 'Replay Attack (Stale Authorization Submission)';
 		actionResult = null;
 
-		try {
-			const res = await fetch(`${relayStore.apiBase}/api/response`, {
-				method: 'POST',
-				headers: { 'Content-Type': 'application/json' },
-				body: JSON.stringify({
-					session_id: 'sess-replay-attack-sample',
-					round: 1,
-					response: 'U'
-				})
-			});
-			const data = await res.json();
-			isExecuting = false;
-			if (!data.ok || res.status >= 400) {
-				actionResult = {
-					success: true,
-					message: 'DEFENSE SUCCESS: Microkernel rejected replayed / unauthenticated challenge',
-					details: `Microkernel response: ${data.error || 'Invalid session / Authorization consumed'}`
-				};
-			} else {
-				actionResult = {
-					success: false,
-					message: 'VULNERABILITY DETECTED: Replay unexpectedly succeeded!',
-					details: JSON.stringify(data)
-				};
-			}
-		} catch (err) {
-			isExecuting = false;
+		const res =
+			source === 'wasm'
+				? await wasmEnclave.callOpcode<unknown>(WASM_OP.SUBMIT_RESPONSE, {
+						session_id: 'sess-replay-attack-sample',
+						round: 1,
+						response: 'U'
+					})
+				: await submitDirectionResponse(
+						'sess-replay-attack-sample',
+						1,
+						'U',
+						relayStore.apiBase || undefined,
+						source === 'auto'
+					);
+		isExecuting = false;
+		if (!res.ok) {
 			actionResult = {
 				success: true,
-				message: 'DEFENSE SUCCESS: Relay rejected replayed submission',
-				details: String(err)
+				message: 'DEFENSE SUCCESS: Microkernel rejected replayed / unauthenticated challenge',
+				details: `Microkernel response: ${res.error || 'Invalid session / Authorization consumed'}`
+			};
+		} else {
+			actionResult = {
+				success: false,
+				message: 'VULNERABILITY DETECTED: Replay unexpectedly succeeded!',
+				details: JSON.stringify(res.data)
 			};
 		}
 		await loadTelemetry();
@@ -77,7 +85,18 @@
 		lastAction = `Monotonic Counter Rollback Attack (Target: ${targetRollbackCounter})`;
 		actionResult = null;
 
-		const res = await simulateRollback(targetRollbackCounter, adminToken, relayStore.apiBase);
+		const res =
+			source === 'wasm'
+				? await wasmEnclave.callOpcode<SimulateRollbackResponse>(WASM_OP.SIMULATE_ROLLBACK, {
+						target_counter: targetRollbackCounter,
+						token: adminToken || undefined
+					})
+				: await simulateRollback(
+						targetRollbackCounter,
+						adminToken,
+						relayStore.apiBase || undefined,
+						source === 'auto'
+					);
 		isExecuting = false;
 		if (res.ok && res.data) {
 			if (res.data.rejected) {
@@ -109,11 +128,19 @@
 		lastAction = 'Silicon Active Mesh Breach & Glitch Fault Injection';
 		actionResult = null;
 
-		const res = await triggerTamperSimulation(
-			'Physical security mesh microprobe breach & clock/voltage glitch',
-			adminToken,
-			relayStore.apiBase
-		);
+		const reason = 'Physical security mesh microprobe breach & clock/voltage glitch';
+		const res =
+			source === 'wasm'
+				? await wasmEnclave.callOpcode<{ tampered: boolean; message: string }>(
+						WASM_OP.TRIGGER_TAMPER,
+						{ reason, token: adminToken || undefined }
+					)
+				: await triggerTamperSimulation(
+						reason,
+						adminToken,
+						relayStore.apiBase || undefined,
+						source === 'auto'
+					);
 		isExecuting = false;
 		if (res.ok && res.data) {
 			actionResult = {
@@ -121,6 +148,7 @@
 				message: 'DEFENSE SUCCESS: Active shield tripped. Keys zeroized and enclave locked down.',
 				details: res.data.message
 			};
+			void deviceStore.refreshWasmSnapshot();
 		} else {
 			actionResult = {
 				success: false,
@@ -137,23 +165,28 @@
 		lastAction = 'Post-Tamper Signing Attempt';
 		actionResult = null;
 
-		try {
-			const res = await fetch(`${relayStore.apiBase}/api/challenge?session=post-tamper-check`, {
-				headers: { Accept: 'application/json' }
-			});
-			const data = await res.json();
-			isExecuting = false;
+		const res =
+			source === 'wasm'
+				? await wasmEnclave.callOpcode<ChallengeData>(WASM_OP.GET_CHALLENGE, {
+						session_id: 'post-tamper-check'
+					})
+				: await fetchChallenge(
+						'post-tamper-check',
+						relayStore.apiBase || undefined,
+						source === 'auto'
+					);
+		isExecuting = false;
+		if (!res.ok) {
 			actionResult = {
 				success: true,
 				message: 'DEFENSE SUCCESS: Cryptographic operations fail closed while tamper latch is active.',
-				details: `Status: ${data.error || 'Signing forbidden: Enclave locked down'}`
+				details: `Status: ${res.error || 'Signing forbidden: Enclave locked down'}`
 			};
-		} catch (err) {
-			isExecuting = false;
+		} else {
 			actionResult = {
-				success: true,
-				message: 'DEFENSE SUCCESS: Microkernel rejected signing query.',
-				details: String(err)
+				success: false,
+				message: 'Enclave tamper latch is NOT active yet.',
+				details: 'Trigger Vector 3 (Active Shield Tamper) first so the enclave locks down.'
 			};
 		}
 		await loadTelemetry();
@@ -165,7 +198,10 @@
 		lastAction = 'Enclave Reset / Clean Reprovisioning';
 		actionResult = null;
 
-		const res = await resetEnclave(adminToken, relayStore.apiBase);
+		const res =
+			source === 'wasm'
+				? await wasmEnclave.resetEnclave<ResetEnclaveResponse>()
+				: await resetEnclave(adminToken, relayStore.apiBase || undefined, source === 'auto');
 		isExecuting = false;
 		if (res.ok && res.data) {
 			actionResult = {
@@ -173,6 +209,7 @@
 				message: 'RECOVERY SUCCESS: Enclave reset and reprovisioned to clean baseline.',
 				details: `${res.data.message} | Active root key restored.`
 			};
+			void deviceStore.refreshWasmSnapshot();
 		} else {
 			actionResult = {
 				success: false,
@@ -199,12 +236,12 @@
 	<!-- Header -->
 	<div class="flex flex-col sm:flex-row sm:items-center justify-between gap-3 border-b border-outline-variant/40 pb-4">
 		<div class="space-y-1">
-			<div class="flex items-center gap-2">
-				<span class="text-[11px] font-mono uppercase tracking-[0.18em] text-error">
+			<div class="flex flex-wrap items-center gap-2">
+				<span class="text-[11px] font-mono uppercase tracking-[0.18em] text-error whitespace-nowrap">
 					Adversarial & Attack Console
 				</span>
 				<span class="text-outline">•</span>
-				<span class="text-[11px] font-mono text-on-surface-variant">
+				<span class="text-[11px] font-mono text-on-surface-variant whitespace-nowrap">
 					Sandbox Fault Injection
 				</span>
 			</div>
@@ -215,11 +252,14 @@
 		</div>
 
 		<!-- Live Silicon Status Pill -->
-		<div class="flex items-center gap-2">
-			<span class="text-xs font-mono px-2.5 py-1 rounded-lg border {telemetry?.tamper_mesh_status?.includes('BREACHED') ? 'bg-error-container/30 border-error/40 text-error' : 'bg-primary-container/15 border-primary/40 text-primary'}">
-				Shield: {telemetry?.tamper_mesh_status || 'NOMINAL'}
+		<div class="flex flex-wrap items-center gap-2 shrink-0">
+			<span
+				title={telemetry?.tamper_mesh_status || 'NOMINAL'}
+				class="text-xs font-mono px-2.5 py-1 rounded-lg border whitespace-nowrap {telemetry?.tamper_mesh_status?.includes('BREACHED') ? 'bg-error-container/30 border-error/40 text-error' : 'bg-primary-container/15 border-primary/40 text-primary'}"
+			>
+				Shield: {telemetry?.tamper_mesh_status?.split(' ')[0] || 'NOMINAL'}
 			</span>
-			<span class="text-xs font-mono px-2.5 py-1 rounded-lg bg-surface-container border border-outline-variant/60 text-on-surface tabular-nums">
+			<span class="text-xs font-mono px-2.5 py-1 rounded-lg bg-surface-container border border-outline-variant/60 text-on-surface tabular-nums whitespace-nowrap">
 				OWC: {telemetry?.owc_monotonic_counter ?? 0}
 			</span>
 		</div>

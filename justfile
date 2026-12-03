@@ -79,5 +79,10 @@ web-dev:
 web-preview:
     bun run --cwd apps/web2 preview
 
+# Rebuild browser Rust WASM enclave into apps/web2/src/lib/wasm
+wasm:
+    wasm-pack build crates/wasm-enclave --target web --release --out-dir ../../apps/web2/src/lib/wasm
+    powershell -Command "Remove-Item -Force -ErrorAction SilentlyContinue apps/web2/src/lib/wasm/.gitignore"
+
 # Run quick local CI verification in one shot (Rust + Web)
 ci: fmt-check clippy test web-check web-build

@@ -288,10 +288,11 @@ tasks:
     cmds:
       - powershell.exe -ExecutionPolicy Bypass -File ./tools/windows/test-v02.ps1
 
-  test:v03:windows:
-    desc: Run full v0.3 acceptance test suite (Rust + web2 + live OpenSSH) on Windows
+  e2e:esp32:
+    desc: Verify simulated ESP32 BLE GATT bridge & HMBL relay
+    deps: [build]
     cmds:
-      - powershell.exe -ExecutionPolicy Bypass -File ./tools/windows/test-v03.ps1
+      - '{{if eq OS "windows"}}python{{else}}python3{{end}} tests/e2e/test_ci_esp32_bridge.py'
 
   test:ssh:windows:
     desc: Run OpenSSH client authentication test suite on Windows
@@ -338,12 +339,6 @@ tasks:
     deps: [build, build:web]
     cmds:
       - '{{if eq OS "windows"}}python{{else}}python3{{end}} tests/client-contract/test_contract.py'
-
-  e2e:esp32:
-    desc: Verify SPIFFS asset flash budget & simulated ESP32 web bridge
-    deps: [build, build:web]
-    cmds:
-      - '{{if eq OS "windows"}}python{{else}}python3{{end}} tests/e2e/test_ci_esp32_bridge.py'
 
   e2e:fullstack:
     desc: Run self-contained cross-platform Playwright + OpenSSH + TOTP full-stack E2E suite
