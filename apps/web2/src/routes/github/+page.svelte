@@ -59,6 +59,7 @@
 				<iframe
 					src={REPO_URL}
 					title="GitHub Repository (ideo-org/humbled)"
+					sandbox="allow-scripts allow-same-origin allow-popups"
 					class="w-full h-[58vh] min-h-[420px] rounded-xl border border-outline-variant/60 bg-[#0d1117]"
 				></iframe>
 			</div>

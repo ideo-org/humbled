@@ -430,3 +430,42 @@ fn test_v11_pure_ble_backend_without_local_signer() {
 
     let _ = std::fs::remove_dir_all(&tmp_dir);
 }
+
+#[test]
+fn test_v11_cancel_with_token() {
+    let (_sk, wire_pk) = make_test_keypair(0x55);
+    let registry = PendingSignRegistry::new();
+    let token = registry
+        .begin_with_1p(
+            "req-cancel-1".into(),
+            "SHA256:cancel-test".into(),
+            wire_pk,
+            b"cancel-payload".to_vec(),
+            Duration::from_secs(30),
+            Some("sid-upstream-42".into()),
+            false,
+        )
+        .expect("begin pending with session id");
+
+    assert_eq!(
+        registry.cancel_with_token("req-cancel-1", "wrong-token"),
+        Err(SubmitError::TokenInvalidOrReused)
+    );
+    assert_eq!(
+        registry.cancel_with_token("wrong-req", &token),
+        Err(SubmitError::RequestMismatch)
+    );
+    assert!(
+        registry.peek_pending_details("req-cancel-1").is_some(),
+        "failed cancel must keep pending slot intact"
+    );
+
+    let canceled_sid = registry
+        .cancel_with_token("req-cancel-1", &token)
+        .expect("valid cancel succeeds");
+    assert_eq!(canceled_sid.as_deref(), Some("sid-upstream-42"));
+    assert!(
+        registry.peek_pending_details("req-cancel-1").is_none(),
+        "pending slot cleared after valid cancel"
+    );
+}

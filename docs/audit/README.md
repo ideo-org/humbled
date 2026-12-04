@@ -19,7 +19,9 @@ Hardware-backed authentication systems only deserve trust when their protocol as
 | **[003](003-post-onboarding-security-audit.md)** | 2026-11-29 | `52f45a2` | Post-onboarding deep audit (admin reset, CORS TODO, `1–30` rounds / `10–60s` window, anti-oracle wrong-PIN shadow sessions) | **4 remediated, 1 tracked CORS TODO** |
 | **[004](004-baochip-dev-chip-security-audit.md)** | 2026-11-29 | `a4331eb` | Baochip-1x / Dabao dev chip (`Slot 3`) threat model, KDF vs static key boundary & full-stack simulator E2E proof | **Documented & 128/128 + OpenSSH E2E verified** |
 | **[005](005-v1.1.0-ble-wireless-audit.md)** | 2026-12-01 | `47014a9` | v1.1.0 browser-mediated BLE wireless, local origin-restricted server, paste fallback & ESP32 `XX5R69` 30-pin bridge/emulator | **7 findings identified** (1 Critical gap, 3 High, 2 Medium, 1 Open-Pairing exception) |
-| **[006](006-v1.1.0-ble-remediation-verification.md)** | 2026-12-01 | `47014a9` -> working tree | Remediation of `HMB-2026-016` through `021` (virtual BLE GATT, NimBLE UART2 firmware, `#port=` / `tok=` / pure `--ble` fixes); `HMB-2026-015` open pairing retained | **6 / 7 remediated & E2E verified** (1 policy exception kept open) |
+| **[006](006-v1.1.0-ble-remediation-verification.md)** | 2026-12-01 | `47014a9` -> `23467ba` | Remediation of `HMB-2026-016` through `021` (virtual BLE GATT, NimBLE UART2 firmware, `#port=` / `tok=` / pure `--ble` fixes); `HMB-2026-015` open pairing retained | **6 / 7 remediated & E2E verified** (1 policy exception kept open) |
+| **[007](007-v1.3.0-ui-revamp-and-wasm-audit.md)** | 2026-12-04 | `e8f6592` | v1.3.0 desktop UI revamp, Rust WASM enclave (`crates/wasm-enclave`), Service Worker, `/sign` flow & physical ESP32 BLE firmware (`main.cpp`) | **6 findings identified** (`2` Critical, `2` High, `1` Medium, `1` Verified Control; `139/139` Rust + `20/20` Playwright green) |
+| **[008](008-v1.3.0-remediation-and-roadmap-verification.md)** | 2026-12-04 | `e8f6592` -> remediated | Fixes for `HMB-2026-022..026`, ESP32 JSON escaping, proximity confirmation UX, lost-device cooldown SLA & Trusted Devices roadmap | **Remediated & verified** (`140/140` Rust + BLE/ESP32/Playwright CI suites) |
 
 ---
 
@@ -31,3 +33,4 @@ Hardware-backed authentication systems only deserve trust when their protocol as
 - `52f45a2` — `1P*` protocol, one-time accessible onboarding, and single-key UX (**audited baseline for Report 003**).
 - `a4331eb` — Anti-oracle shadow sessions, `1–30` rounds, light header theme & crack flow (**audited baseline for Report 004**).
 - `47014a9` — Browser-mediated v1.1.0 BLE signing, origin-restricted local server, and `HMBL1:` paste fallback (**audited baseline for Report 005**).
+- `e8f6592` — v1.3.0 desktop OS UI revamp, browser WASM enclave, Service Worker, and Bluetooth Setup Assistant (**audited baseline for Report 007**).

@@ -930,8 +930,8 @@
 						{/if}
 
 						<div class="p-3 rounded-lg border border-primary/30 bg-primary/5 text-xs text-on-surface-variant leading-relaxed">
-							<span class="font-mono text-primary font-semibold uppercase tracking-wider text-[10px]">Coming Next Updates:</span>
-							Trusted Devices &amp; WebAuthn Passkeys will attest your workstation alongside 1P*, making even <strong>1-round</strong> authentications cryptographically strong without sacrificing security.
+							<span class="font-mono text-primary font-semibold uppercase tracking-wider text-[10px]">Future Optional Layer (Coming Soon):</span>
+							Optional <strong class="text-on-surface">Trusted Devices &amp; WebAuthn Passkeys</strong> (<strong class="text-on-surface">Add Trusted Device</strong>, wrapped local workstation secrets in <code class="font-mono text-[11px] text-primary">localStorage</code>, or optional 2FA — kept strictly optional so everyday <code class="font-mono text-[11px] text-primary">1P*</code> stays fast and uncluttered) will let you further lock down the chip if desired. Today, security relies purely on Baochip's zero-friction anti-brute-force enforcement without extra onboarding steps.
 						</div>
 					</div>
 				</div>
@@ -1001,6 +1001,20 @@
 							{sealError}
 						</div>
 					{/if}
+
+					<!-- Lost-Device Brute-Force Protection & Single-Session Lock Disclaimer -->
+					<div class="p-4 rounded-xl border border-amber-500/35 bg-amber-500/5 text-xs text-on-surface-variant space-y-2 leading-relaxed">
+						<div class="flex items-center gap-2 font-mono text-[11px] font-semibold uppercase tracking-wider text-amber-400">
+							<Icon name="warning" class="w-4 h-4 shrink-0" />
+							<span>Stolen / Lost-Device SLA &amp; Single-Session Lock Disclaimer</span>
+						</div>
+						<p>
+							<strong class="text-on-surface">Zero UX Penalty for Normal Use:</strong> Clean round-to-round advances inside your active login have <strong class="text-on-surface">zero cooldown delay</strong>. At the same time, Baochip aggressively locks itself to <strong class="text-on-surface">only one active challenge session at a time</strong> (concurrent guesses immediately return <code class="font-mono text-primary">Busy</code> — zero parallel cracking).
+						</p>
+						<p>
+							<strong class="text-on-surface">Estimated Time to Crack If Stolen:</strong> Wrong guesses trigger <code class="font-mono text-primary">2s → 60s</code> exponential backoff, a <code class="font-mono text-primary">15m</code> SSH lockout every 10 failures, and a <code class="font-mono text-primary">1h</code> tamper lockout every 20 failures (~20 failed tries take ~91 minutes, capping a thief at ~13–20 tries/hour) plus 1h sliding-window round escalation up to <code class="font-mono text-primary">30 rounds</code>. With 5+ rounds (<code class="font-mono text-primary">3,125+</code> paths before escalation), brute-forcing takes roughly <strong class="text-on-surface">5–10+ days</strong> sequentially; report &amp; revoke your lost SSH public key within <strong class="text-on-surface">24 hours</strong>. <span class="text-on-surface/80">(Future optional Trusted Devices coming soon to further lock chip access.)</span>
+						</p>
+					</div>
 
 					<div class="p-5 rounded-xl border border-primary/35 bg-primary/5 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
 						<div class="space-y-1">
