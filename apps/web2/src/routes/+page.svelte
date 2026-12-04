@@ -39,7 +39,17 @@
 			return;
 		}
 
-		const apiTarget = deviceStore.mode === 'wasm' ? undefined : relayStore.apiBase || undefined;
+		// Do not probe live relay info for WASM simulator as if it were physical hardware
+		if (deviceStore.mode === 'wasm') {
+			signerInfo = null;
+			isRelayOnline = false;
+			if (paletteStore.onboardingSeal?.sealed) {
+				isOnboarded = true;
+			}
+			return;
+		}
+
+		const apiTarget = relayStore.apiBase || undefined;
 		const [infoRes, policyRes] = await Promise.all([
 			fetchSignerInfo(apiTarget),
 			fetchAuthPolicy(apiTarget)
@@ -90,31 +100,39 @@
 		}, 1800);
 	}
 
-	const displayPubLine = $derived(
-		deviceStore.authorizedKeysLine ||
-			signerInfo?.public_key?.authorized_keys_line ||
-			paletteStore.onboardingSeal?.authorizedKeysLine ||
-			''
+	const isPhysicalConnected = $derived(
+		deviceStore.mode === 'ble' || deviceStore.mode === 'local'
+	);
+	const rememberedHw = $derived(deviceStore.rememberedHardware);
+	const hasHardwareIdentity = $derived(
+		isPhysicalConnected || Boolean(rememberedHw) || Boolean(paletteStore.onboardingSeal?.sealed)
+	);
+	const isReturningUser = $derived(hasHardwareIdentity || Boolean(desktopStore.lastRoute));
+
+	// Never show ephemeral WASM sim keys in place of a user's real hardware SSH key
+	const hardwarePubLine = $derived(
+		isPhysicalConnected
+			? deviceStore.authorizedKeysLine || signerInfo?.public_key?.authorized_keys_line || ''
+			: rememberedHw?.authorizedKeysLine || paletteStore.onboardingSeal?.authorizedKeysLine || ''
 	);
 
-	const displayFingerprint = $derived(
-		deviceStore.fingerprint ||
-			signerInfo?.public_key?.fingerprint ||
-			paletteStore.onboardingSeal?.fingerprint ||
-			''
+	const hardwareFingerprint = $derived(
+		isPhysicalConnected
+			? deviceStore.fingerprint || signerInfo?.public_key?.fingerprint || ''
+			: rememberedHw?.fingerprint || paletteStore.onboardingSeal?.fingerprint || ''
 	);
 
-	const activeStatusLabel = $derived(
-		deviceStore.isConnected
-			? `${deviceStore.transportBadge} (${deviceStore.statusText})`
-			: isRelayOnline === true
-				? 'Connected'
-				: isRelayOnline === false
-					? 'Disconnected'
-					: 'Probing...'
+	const hardwareDeviceTitle = $derived(
+		isPhysicalConnected
+			? deviceStore.deviceName || 'Humbled Hardware'
+			: rememberedHw
+				? `${rememberedHw.deviceName} (Offline — Reconnect to Sign)`
+				: paletteStore.onboardingSeal?.sealed
+					? 'Sealed Humbled Key (Reconnect Hardware)'
+					: ''
 	);
 
-	const baoForbidden = $derived(deviceStore.mode !== 'ble' && deviceStore.mode !== 'local');
+	const baoForbidden = $derived(!isPhysicalConnected);
 	const baoReasonShort = $derived(
 		deviceStore.mode === 'wasm'
 			? 'Unsupported device'
@@ -123,268 +141,252 @@
 				: 'Hardware Ready'
 	);
 
-	const desktopEntries: {
-		href: string;
+	const desktopFolders: {
+		href?: string;
 		label: string;
-		desc: string;
+		sub: string;
 		icon: AppIconKind;
 		isBao?: boolean;
+		action?: () => void;
 	}[] = [
-		{
-			href: '/home',
-			label: 'Home.app',
-			desc: 'humbled.ideomind.org',
-			icon: 'home'
-		},
-		{
-			href: '/mission',
-			label: 'Mission.app',
-			desc: 'Episode I* & Origin',
-			icon: 'mission'
-		},
-		{
-			href: '/github',
-			label: 'GitHub.app',
-			desc: 'ideo-org/humbled',
-			icon: 'github'
-		},
-		{
-			href: '/onboarding',
-			label: 'Onboarding.app',
-			desc: '1P* Palette & Seal',
-			icon: 'onboarding'
-		},
-		{
-			href: '/oauth/device',
-			label: '1P* Auth.app',
-			desc: '6-Digit PIN Flow',
-			icon: 'auth'
-		},
-		{
-			href: '/sandbox',
-			label: 'Sandbox.app',
-			desc: 'WASM Enclave Sim',
-			icon: 'sandbox'
-		},
-		{
-			href: '/sandbox-bao',
-			label: 'Sandbox-Bao.app',
-			desc: 'Baochip Hardware',
-			icon: 'sandbox-bao',
-			isBao: true
-		},
-		{
-			href: '/settings',
-			label: 'Settings.app',
-			desc: 'USB, BLE & Policy',
-			icon: 'settings'
-		},
-		{
-			href: '/settings/about',
-			label: 'About.app',
-			desc: '1P/1P* Whitepapers',
-			icon: 'about'
-		}
+		{ href: '/home', label: 'Humbled Home', sub: 'ideomind.org', icon: 'folder' },
+		{ href: '/github', label: 'GitHub Repo', sub: 'ideo-org/humbled', icon: 'github' },
+		{ href: '/mission', label: 'Mission & Docs', sub: 'Episode I*', icon: 'folder' },
+		{ href: '/onboarding', label: 'Onboarding.app', sub: 'Setup Key', icon: 'onboarding' },
+		{ href: '/sandbox', label: 'Sandbox.app', sub: 'WASM Demo', icon: 'sandbox' },
+		{ href: '/sandbox-bao', label: 'Sandbox-Bao.app', sub: 'Baochip Lab', icon: 'sandbox-bao', isBao: true }
 	];
 </script>
 
 <svelte:head>
-	<title>Humbled OS — Live Hardware-Enforced SSH Desktop</title>
+	<title>Humbled OS — Hardware-Enforced SSH Desktop</title>
 </svelte:head>
 
-<div class="space-y-4">
-	<!-- Ubuntu-Live Top Hardware & Quick-PIN Widgets -->
-	<div class="grid grid-cols-1 lg:grid-cols-12 gap-4 items-stretch">
-		<aside
-			aria-label="Dabao Silicon Desktop Widget"
-			class="lg:col-span-6 rounded-2xl bg-surface-container-low/90 backdrop-blur-xl border border-outline-variant/70 p-4 sm:p-5 flex flex-col justify-between gap-3 shadow-lg"
-		>
-			<div class="flex items-start justify-between gap-3">
-				<div class="space-y-0.5 min-w-0">
-					<div class="flex items-center gap-1.5 text-[11px] font-mono uppercase tracking-wider text-primary">
-						<Icon name="memory" class="w-3.5 h-3.5 shrink-0" />
-						<span>Dabao Silicon · {activeStatusLabel}</span>
-					</div>
-					<div class="text-base font-mono font-bold text-on-surface tabular-nums break-words">
-						{deviceStore.isConnected
-							? deviceStore.deviceName || deviceStore.shortFingerprint || deviceStore.transportBadge
-							: isOnboarded
-								? 'Sealed Key Ready'
-								: 'No Chip Paired — Try WASM Live'}
-					</div>
-					<div class="flex flex-wrap items-center gap-x-2 gap-y-0.5 text-[11px] font-mono text-on-surface-variant">
-						<span class="truncate max-w-[260px] sm:max-w-xs">
-							{displayFingerprint || 'Hardware Ed25519 Enclave'}
+<div class="flex-1 md:min-h-0 md:overflow-y-auto flex flex-col justify-between gap-6 py-1">
+	<!-- Traditional macOS Desktop Split: Quiet Left/Center Workspace + Classic Right Desktop Icons -->
+	<div class="grid grid-cols-1 lg:grid-cols-12 gap-8 items-start">
+		<!-- Left / Center: Clean Contextual Welcome (New User) or Remembered Hardware Key (Existing User) + Quick PIN -->
+		<div class="lg:col-span-8 space-y-5">
+			{#if isReturningUser && desktopStore.lastRoute}
+				<!-- Returning User Session Resume Bar -->
+				<div class="rounded-2xl border border-primary/40 bg-surface-container-low/85 backdrop-blur-xl px-4 py-3 flex flex-wrap items-center justify-between gap-3 shadow-lg">
+					<div class="flex items-center gap-2.5 text-xs font-mono">
+						<span class="w-2 h-2 rounded-full bg-primary"></span>
+						<span class="text-on-surface-variant">
+							Welcome back · Last open app:
+							<strong class="text-on-surface">{desktopStore.lastRoute}</strong>
 						</span>
-						{#if deviceStore.owcCounter !== null}
-							<span class="shrink-0 text-primary">• OWC #{deviceStore.owcCounter}</span>
-						{/if}
 					</div>
-				</div>
-
-				<div class="flex items-center gap-2 shrink-0">
-					{#if deviceStore.isConnected}
-						<button
-							type="button"
-							onclick={() => deviceStore.disconnect()}
-							class="px-3 py-1.5 rounded-lg border border-error/40 bg-error-container/25 hover:bg-error-container/40 text-[11px] font-mono text-error cursor-pointer transition-colors"
-						>
-							Disconnect
-						</button>
-					{/if}
-					<button
-						type="button"
-						onclick={() => deviceStore.openConnectModal()}
-						class="px-3 py-1.5 rounded-lg border border-outline-variant/70 bg-surface-container hover:border-primary/50 text-[11px] font-mono font-medium text-on-surface cursor-pointer transition-colors"
+					<a
+						href={desktopStore.lastRoute}
+						class="px-3.5 py-1.5 rounded-lg bg-primary-container hover:bg-primary text-on-primary-container font-mono text-xs font-semibold transition-colors whitespace-nowrap"
 					>
-						{deviceStore.isConnected ? 'Manage' : 'Pair / WASM'}
-					</button>
-				</div>
-			</div>
-
-			{#if displayPubLine}
-				<div class="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-outline-variant/40 text-[11px] font-mono">
-					<span class="text-on-surface-variant truncate max-w-full sm:max-w-[70%] select-all">{displayPubLine}</span>
-					<div class="flex items-center gap-3 shrink-0">
-						<button
-							type="button"
-							onclick={() => copyValue(displayPubLine, 'pub')}
-							class="text-primary hover:underline cursor-pointer"
-						>
-							{copiedField === 'pub' ? 'Copied!' : 'Copy SSH Key'}
-						</button>
-						{#if signerInfo}
-							<button
-								type="button"
-								onclick={() => (showKeyModal = true)}
-								class="text-on-surface-variant hover:text-on-surface cursor-pointer"
-							>
-								Info
-							</button>
-						{/if}
-					</div>
+						Resume Last Page →
+					</a>
 				</div>
 			{/if}
-		</aside>
 
-		<section
-			aria-label="Quick 6-Digit PIN Authorization"
-			class="lg:col-span-6 rounded-2xl bg-surface-container-low/90 backdrop-blur-xl border border-primary/35 p-4 sm:p-5 flex flex-col justify-between gap-3 shadow-lg"
-		>
-			<div class="flex items-center justify-between gap-2">
-				<div class="flex items-center gap-2">
-					<Icon name="pin" class="w-4 h-4 text-primary shrink-0" />
-					<h2 class="text-xs sm:text-sm font-bold uppercase tracking-wider font-mono text-on-surface">
-						Authorize SSH Request
-					</h2>
-				</div>
-				<span class="text-[11px] font-mono text-primary whitespace-nowrap">One-Time 6-Digit PIN</span>
-			</div>
-
-			<form onsubmit={handleOpenDeviceCode} class="space-y-2">
-				<div class="flex flex-col sm:flex-row gap-2">
-					<input
-						type="text"
-						inputmode="numeric"
-						maxlength={7}
-						bind:value={devicePinInput}
-						placeholder="Enter 6-digit PIN (e.g. 482910)"
-						aria-label="Enter 6-digit device authorization code"
-						class="flex-1 px-3.5 py-2 bg-surface-container-lowest border border-outline-variant/60 rounded-xl text-xs sm:text-sm font-mono tracking-[0.18em] text-on-surface placeholder:tracking-normal placeholder:text-outline focus:outline-none focus:border-primary tabular-nums"
-					/>
-					<button
-						type="submit"
-						class="px-4 py-2 rounded-xl bg-primary-container hover:bg-primary text-on-primary-container font-mono text-xs font-semibold transition-colors cursor-pointer whitespace-nowrap"
-					>
-						Authorize PIN →
-					</button>
-				</div>
-				{#if pinError}
-					<p class="text-xs font-mono text-error">{pinError}</p>
-				{/if}
-			</form>
-		</section>
-	</div>
-
-	<!-- Ubuntu-Live Desktop App Grid -->
-	<section
-		aria-label="Humbled OS Live Desktop"
-		class="rounded-2xl border border-outline-variant/60 bg-surface-container-lowest/55 backdrop-blur-sm p-5 sm:p-8 space-y-6 shadow-xl"
-	>
-		<div class="flex flex-col sm:flex-row sm:items-center justify-between gap-3 border-b border-outline-variant/40 pb-4">
-			<div class="space-y-1">
-				<div class="inline-flex items-center gap-2 text-[11px] font-mono uppercase tracking-[0.2em] text-primary">
-					<span class="w-2 h-2 rounded-full bg-primary animate-pulse"></span>
-					<span>Humbled OS · Live Session</span>
-				</div>
-				<h2 class="text-xl sm:text-2xl font-bold tracking-tight text-on-surface">
-					Try Humbled OS Applications
-				</h2>
-				<p class="text-xs text-on-surface-variant">
-					<span class="font-mono text-primary/90">Your laptop can ask. The chip decides.</span>
-					Launch any app right from the desktop or bottom Dock — test the Rust enclave live in <strong class="text-on-surface font-mono">Sandbox.app</strong>, or attach Baochip hardware for <strong class="text-on-surface font-mono">Sandbox-Bao.app</strong>.
-				</p>
-			</div>
-
-			<div class="flex flex-wrap items-center gap-2 shrink-0 font-mono text-xs">
-				<a
-					href="/sandbox"
-					class="px-3.5 py-2 rounded-xl bg-primary-container hover:bg-primary text-on-primary-container font-semibold transition-colors whitespace-nowrap"
+			{#if hasHardwareIdentity}
+				<!-- Existing User: Remembered or Active Physical Hardware SSH Key -->
+				<section
+					aria-label="Remembered Hardware SSH Key"
+					class="rounded-2xl border border-outline-variant/70 bg-surface-container-low/90 backdrop-blur-xl p-5 sm:p-6 shadow-xl space-y-4"
 				>
-					Try Sandbox.app →
-				</a>
+					<div class="flex flex-wrap items-start justify-between gap-3">
+						<div class="space-y-1 min-w-0">
+							<div class="flex items-center gap-2 text-[11px] font-mono uppercase tracking-wider {isPhysicalConnected ? 'text-primary' : 'text-on-surface-variant'}">
+								<span class="w-2 h-2 rounded-full {isPhysicalConnected ? 'bg-primary animate-pulse' : 'bg-outline'}"></span>
+								<span>{isPhysicalConnected ? `${deviceStore.transportBadge} Connected` : 'Remembered Hardware Key'}</span>
+							</div>
+							<h1 class="text-lg sm:text-xl font-bold text-on-surface tracking-tight break-words">
+								{hardwareDeviceTitle}
+							</h1>
+							{#if hardwareFingerprint}
+								<p class="text-xs font-mono text-primary break-all">
+									{hardwareFingerprint}{isPhysicalConnected && deviceStore.owcCounter !== null ? ` • OWC #${deviceStore.owcCounter}` : ''}
+								</p>
+							{/if}
+						</div>
+
+						<div class="flex flex-wrap items-center gap-2 shrink-0 font-mono text-xs">
+							{#if isPhysicalConnected}
+								<button
+									type="button"
+									onclick={() => deviceStore.disconnect()}
+									class="px-3 py-1.5 rounded-lg border border-error/40 bg-error-container/25 hover:bg-error-container/40 text-error cursor-pointer transition-colors"
+								>
+									Disconnect
+								</button>
+							{:else if rememberedHw}
+								<button
+									type="button"
+									onclick={() => deviceStore.forgetRememberedHardware()}
+									class="px-3 py-1.5 rounded-lg border border-outline-variant/60 bg-surface-container hover:text-error text-on-surface-variant cursor-pointer transition-colors"
+								>
+									Forget
+								</button>
+							{/if}
+							<button
+								type="button"
+								onclick={() => deviceStore.openConnectModal()}
+								class="px-3.5 py-1.5 rounded-lg bg-primary-container hover:bg-primary text-on-primary-container font-semibold cursor-pointer transition-colors"
+							>
+								{isPhysicalConnected ? 'Manage' : 'Reconnect Device'}
+							</button>
+						</div>
+					</div>
+
+					{#if hardwarePubLine}
+						<div class="rounded-xl border border-outline-variant/50 bg-surface-container-lowest p-3.5 space-y-1.5 font-mono text-xs">
+							<div class="flex items-center justify-between text-[10px] uppercase text-on-surface-variant">
+								<span>Your SSH Public Key (authorized_keys)</span>
+								<div class="flex items-center gap-3">
+									<button
+										type="button"
+										onclick={() => copyValue(hardwarePubLine, 'pub')}
+										class="text-primary hover:underline cursor-pointer"
+									>
+										{copiedField === 'pub' ? 'Copied!' : 'Copy SSH Key'}
+									</button>
+									{#if signerInfo}
+										<button
+											type="button"
+											onclick={() => (showKeyModal = true)}
+											class="text-on-surface-variant hover:text-on-surface cursor-pointer"
+										>
+											Key Info
+										</button>
+									{/if}
+								</div>
+							</div>
+							<div class="text-[11px] text-on-surface break-all leading-relaxed select-all">
+								{hardwarePubLine}
+							</div>
+						</div>
+					{/if}
+				</section>
+			{:else}
+				<!-- New User: Clean, Honest Intro + Curiosity-Driven Exploration -->
+				<section
+					aria-label="Welcome to Humbled"
+					class="rounded-2xl border border-outline-variant/70 bg-surface-container-low/90 backdrop-blur-xl p-6 sm:p-8 shadow-xl space-y-5 die-pattern"
+				>
+					<div class="space-y-2.5 max-w-2xl">
+						<div class="inline-flex items-center gap-2 text-[11px] font-mono uppercase tracking-[0.2em] text-primary">
+							<Icon name="verified" class="w-3.5 h-3.5 shrink-0" />
+							<span>Humbled OS · Hardware SSH Enclave</span>
+						</div>
+						<h1 class="text-2xl sm:text-3xl font-bold tracking-tight text-on-surface leading-tight">
+							Your laptop can ask. The chip decides.
+						</h1>
+						<p class="text-sm text-on-surface-variant leading-relaxed">
+							Keep SSH private keys off your workstation inside Baochip silicon and approve logins with shoulder-surf-proof 1P* challenges. New here? Open <strong class="text-on-surface">Launchpad</strong> to explore all apps or try the interactive demo right away.
+						</p>
+					</div>
+
+					<div class="flex flex-wrap items-center gap-3 pt-1 font-mono text-xs">
+						<button
+							type="button"
+							onclick={() => desktopStore.openLaunchpad()}
+							class="px-4 py-2.5 rounded-xl bg-primary-container hover:bg-primary text-on-primary-container font-semibold inline-flex items-center gap-2 cursor-pointer transition-colors"
+						>
+							<span>Open Launchpad</span>
+						</button>
+						<button
+							type="button"
+							onclick={() => deviceStore.openConnectModal()}
+							class="px-4 py-2.5 rounded-xl border border-outline-variant/70 bg-surface-container hover:border-primary/50 text-on-surface cursor-pointer transition-colors"
+						>
+							Connect Baochip Hardware
+						</button>
+						<a
+							href="/sandbox"
+							class="px-4 py-2.5 rounded-xl border border-outline-variant/70 bg-surface-container-lowest hover:border-primary/50 text-on-surface-variant hover:text-primary transition-colors"
+						>
+							Try Interactive 1P* Demo →
+						</a>
+					</div>
+				</section>
+			{/if}
+
+			<!-- Authorize SSH PIN Card (Single clean action strip for CLI logins) -->
+			<section
+				aria-label="Quick 6-Digit PIN Authorization"
+				class="rounded-2xl border border-primary/35 bg-surface-container-low/90 backdrop-blur-xl p-5 shadow-lg space-y-3"
+			>
+				<div class="flex items-center justify-between gap-2">
+					<div class="flex items-center gap-2">
+						<Icon name="pin" class="w-4 h-4 text-primary shrink-0" />
+						<h2 class="text-xs sm:text-sm font-bold uppercase tracking-wider font-mono text-on-surface">
+							Authorize SSH Request
+						</h2>
+					</div>
+					<span class="text-[11px] font-mono text-primary whitespace-nowrap">One-Time 6-Digit PIN</span>
+				</div>
+
+				<form onsubmit={handleOpenDeviceCode} class="space-y-2">
+					<div class="flex flex-col sm:flex-row gap-2.5">
+						<input
+							type="text"
+							inputmode="numeric"
+							maxlength={7}
+							bind:value={devicePinInput}
+							placeholder="6-digit PIN (e.g. 482910)"
+							aria-label="Enter 6-digit device authorization code"
+							class="flex-1 px-3.5 py-2.5 bg-surface-container-lowest border border-outline-variant/60 rounded-xl text-xs sm:text-sm font-mono tracking-[0.18em] text-on-surface placeholder:tracking-normal placeholder:text-outline focus:outline-none focus:border-primary tabular-nums"
+						/>
+						<button
+							type="submit"
+							class="px-5 py-2.5 rounded-xl bg-primary-container hover:bg-primary text-on-primary-container font-mono text-xs font-semibold transition-colors cursor-pointer whitespace-nowrap"
+						>
+							Authorize PIN →
+						</button>
+					</div>
+					{#if pinError}
+						<p class="text-xs font-mono text-error">{pinError}</p>
+					{/if}
+				</form>
+			</section>
+		</div>
+
+		<!-- Right Column: Traditional Unboxed macOS Desktop Folder & App Icons -->
+		<aside
+			aria-label="Live Desktop Applications"
+			class="lg:col-span-4 lg:justify-self-end w-full lg:w-auto"
+		>
+			<div class="grid grid-cols-3 sm:grid-cols-6 lg:grid-cols-2 gap-3 sm:gap-4">
+				{#each desktopFolders as item (item.label)}
+					{@const isBaoForbidden = Boolean(item.isBao) && baoForbidden}
+					<a
+						href={item.href}
+						title={isBaoForbidden ? `Sandbox-Bao.app — ${baoReasonShort}` : item.label}
+						class="p-2.5 rounded-xl hover:bg-white/6 border border-transparent hover:border-white/15 transition-all flex flex-col items-center text-center gap-1.5 group w-full lg:w-32"
+					>
+						<AppIcon kind={item.icon} size="lg" forbidden={isBaoForbidden} class="shadow-md" />
+						<span class="text-[11px] font-medium leading-tight drop-shadow-sm {isBaoForbidden ? 'text-on-surface-variant' : 'text-on-surface group-hover:text-primary'}">
+							{item.label}
+						</span>
+						{#if isBaoForbidden}
+							<span class="text-[9px] font-mono text-outline leading-tight whitespace-nowrap">
+								⊘ {baoReasonShort}
+							</span>
+						{/if}
+					</a>
+				{/each}
+
 				<button
 					type="button"
-					onclick={() => desktopStore.openGuide()}
-					class="px-3.5 py-2 rounded-xl border border-outline-variant/70 bg-surface-container hover:border-primary/50 text-on-surface cursor-pointer transition-colors whitespace-nowrap"
+					onclick={() => desktopStore.openLaunchpad()}
+					class="p-2.5 rounded-xl hover:bg-white/6 border border-transparent hover:border-white/15 transition-all flex flex-col items-center text-center gap-1.5 group cursor-pointer w-full lg:w-32"
 				>
-					How 1P* Works
+					<AppIcon kind="launchpad" size="lg" class="shadow-md" />
+					<span class="text-[11px] font-medium leading-tight text-on-surface group-hover:text-primary drop-shadow-sm">
+						All Apps…
+					</span>
 				</button>
 			</div>
-		</div>
-
-		<div
-			aria-label="Live Desktop Applications"
-			class="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-5 gap-3.5 sm:gap-4"
-		>
-			{#each desktopEntries as app (app.href)}
-				{@const isBaoForbidden = Boolean(app.isBao) && baoForbidden}
-				<a
-					href={app.href}
-					title={isBaoForbidden ? `Sandbox-Bao.app — ${baoReasonShort}` : `${app.label} — ${app.desc}`}
-					class="p-4 sm:p-5 rounded-2xl border transition-all flex flex-col items-center text-center gap-2.5 group {isBaoForbidden
-						? 'bg-surface-container-low/65 border-outline-variant/45 hover:border-outline-variant hover:bg-surface-container-low'
-						: 'bg-surface-container-low/85 border-outline-variant/60 hover:border-primary/55 hover:bg-surface-container'}"
-				>
-					<AppIcon kind={app.icon} size="lg" forbidden={isBaoForbidden} />
-					<div class="space-y-0.5">
-						<div class="text-xs font-semibold {isBaoForbidden ? 'text-on-surface-variant' : 'text-on-surface group-hover:text-primary'}">
-							{app.label}
-						</div>
-						<div class="text-[10px] font-mono {isBaoForbidden ? 'text-outline' : 'text-on-surface-variant'}">
-							{isBaoForbidden ? `⊘ ${baoReasonShort}` : app.desc}
-						</div>
-					</div>
-				</a>
-			{/each}
-
-			<button
-				type="button"
-				onclick={() => desktopStore.openGuide()}
-				class="p-4 sm:p-5 rounded-2xl border bg-surface-container-low/85 border-outline-variant/60 hover:border-primary/55 hover:bg-surface-container transition-all flex flex-col items-center text-center gap-2.5 group cursor-pointer"
-			>
-				<AppIcon kind="guide" size="lg" active={desktopStore.guideOpen} />
-				<div class="space-y-0.5">
-					<div class="text-xs font-semibold text-on-surface group-hover:text-primary">
-						1P* Guide
-					</div>
-					<div class="text-[10px] font-mono text-on-surface-variant">
-						Protocol Quick-Look
-					</div>
-				</div>
-			</button>
-		</div>
-	</section>
+		</aside>
+	</div>
 </div>
 
 <KeyInfoModal

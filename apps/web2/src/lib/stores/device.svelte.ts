@@ -10,13 +10,57 @@ import { WASM_OP, wasmEnclave } from './wasm.svelte.js';
 
 export type DeviceConnectionMode = 'disconnected' | 'ble' | 'local' | 'wasm';
 
+export interface RememberedHardwareDevice {
+	deviceName: string;
+	fingerprint: string;
+	authorizedKeysLine: string;
+	transport: 'ble' | 'local';
+	lastSeenAt: string;
+}
+
 const MODE_STORAGE_KEY = 'humbled_preferred_connection';
+const REMEMBERED_HW_KEY = 'humbled_remembered_hardware';
+const BT_ASSISTANT_DISMISSED_KEY = 'humbled_bt_assistant_dismissed';
+
+function loadAssistantDismissed(): boolean {
+	if (typeof window === 'undefined') return false;
+	try {
+		return window.localStorage.getItem(BT_ASSISTANT_DISMISSED_KEY) === '1';
+	} catch {
+		return false;
+	}
+}
+
+function loadRememberedHardware(): RememberedHardwareDevice | null {
+	if (typeof window === 'undefined') return null;
+	try {
+		const raw = window.localStorage.getItem(REMEMBERED_HW_KEY);
+		if (!raw) return null;
+		const parsed = JSON.parse(raw) as Partial<RememberedHardwareDevice>;
+		if (parsed && parsed.fingerprint && parsed.authorizedKeysLine) {
+			return {
+				deviceName: parsed.deviceName || 'Humbled Hardware',
+				fingerprint: parsed.fingerprint,
+				authorizedKeysLine: parsed.authorizedKeysLine,
+				transport: parsed.transport === 'ble' ? 'ble' : 'local',
+				lastSeenAt: parsed.lastSeenAt || ''
+			};
+		}
+	} catch {
+		// Ignore malformed storage
+	}
+	return null;
+}
 
 class DeviceStore {
 	mode = $state<DeviceConnectionMode>('disconnected');
 	connecting = $state(false);
 	connectingTarget = $state<'ble' | 'local' | 'wasm' | null>(null);
 	modalOpen = $state(false);
+	assistantOpen = $state(false);
+	assistantDismissed = $state<boolean>(loadAssistantDismissed());
+	bluetoothAvailable = $state<boolean | null>(null);
+	checkingBluetooth = $state(false);
 	error = $state<string | null>(null);
 
 	deviceName = $state('');
@@ -28,6 +72,7 @@ class DeviceStore {
 	owcCounter = $state<number | null>(null);
 	hardwareAttached = $state(false);
 	totpAugmented = $state(false);
+	rememberedHardware = $state<RememberedHardwareDevice | null>(loadRememberedHardware());
 
 	bleSession = $state<BleDeviceSession | null>(null);
 	private detachBleDisconnect: (() => void) | null = null;
@@ -67,11 +112,71 @@ class DeviceStore {
 
 	openConnectModal() {
 		this.error = null;
+		this.assistantOpen = false;
 		this.modalOpen = true;
 	}
 
 	closeConnectModal() {
 		this.modalOpen = false;
+	}
+
+	async checkBluetoothAvailability(): Promise<boolean> {
+		this.checkingBluetooth = true;
+		try {
+			const bt =
+				typeof navigator !== 'undefined'
+					? (navigator as Navigator & { bluetooth?: { getAvailability?: () => Promise<boolean> } })
+							.bluetooth
+					: undefined;
+			if (!bt) {
+				this.bluetoothAvailable = false;
+				return false;
+			}
+			if (typeof bt.getAvailability === 'function') {
+				const avail = await bt.getAvailability();
+				this.bluetoothAvailable = Boolean(avail);
+				return this.bluetoothAvailable;
+			}
+			this.bluetoothAvailable = true;
+			return true;
+		} catch {
+			this.bluetoothAvailable = false;
+			return false;
+		} finally {
+			this.checkingBluetooth = false;
+		}
+	}
+
+	openAssistant() {
+		this.error = null;
+		this.modalOpen = false;
+		this.assistantOpen = true;
+		void this.checkBluetoothAvailability();
+	}
+
+	dismissAssistant(persist = true) {
+		this.assistantOpen = false;
+		if (persist) {
+			this.assistantDismissed = true;
+			if (typeof window !== 'undefined') {
+				try {
+					window.localStorage.setItem(BT_ASSISTANT_DISMISSED_KEY, '1');
+				} catch {
+					// Ignore storage restrictions
+				}
+			}
+		}
+	}
+
+	resetAssistantPreference() {
+		this.assistantDismissed = false;
+		if (typeof window !== 'undefined') {
+			try {
+				window.localStorage.removeItem(BT_ASSISTANT_DISMISSED_KEY);
+			} catch {
+				// Ignore storage restrictions
+			}
+		}
 	}
 
 	async connectBle(): Promise<boolean> {
@@ -102,6 +207,13 @@ class DeviceStore {
 				this.fingerprint = session.publicKeyInfo.fingerprint;
 				this.authorizedKeysLine = session.publicKeyInfo.authorizedKeysLine;
 				this.owcCounter = session.publicKeyInfo.owc;
+				this.saveRememberedHardware({
+					deviceName: this.deviceName,
+					fingerprint: session.publicKeyInfo.fingerprint,
+					authorizedKeysLine: session.publicKeyInfo.authorizedKeysLine,
+					transport: 'ble',
+					lastSeenAt: new Date().toISOString()
+				});
 			}
 			this.savePreferredMode('ble');
 			return true;
@@ -205,6 +317,15 @@ class DeviceStore {
 					}
 
 					this.savePreferredMode('local');
+					if (this.fingerprint && this.authorizedKeysLine) {
+						this.saveRememberedHardware({
+							deviceName: this.deviceName,
+							fingerprint: this.fingerprint,
+							authorizedKeysLine: this.authorizedKeysLine,
+							transport: 'local',
+							lastSeenAt: new Date().toISOString()
+						});
+					}
 					return true;
 				} catch {
 					// Try next candidate
@@ -354,7 +475,17 @@ class DeviceStore {
 			}
 
 			// 2. Otherwise probe live local HTTP agent / Dabao if reachable
-			await this.connectLocal(undefined, true);
+			const localFound = await this.connectLocal(undefined, true);
+			if (
+				!localFound &&
+				this.mode === 'disconnected' &&
+				!this.assistantDismissed &&
+				typeof navigator !== 'undefined' &&
+				!navigator.webdriver
+			) {
+				this.assistantOpen = true;
+				void this.checkBluetoothAvailability();
+			}
 		})();
 		return this.startupPromise;
 	}
@@ -391,6 +522,26 @@ class DeviceStore {
 		this.owcCounter = null;
 		this.hardwareAttached = false;
 		this.totpAugmented = false;
+	}
+
+	forgetRememberedHardware() {
+		this.rememberedHardware = null;
+		if (typeof window === 'undefined') return;
+		try {
+			window.localStorage.removeItem(REMEMBERED_HW_KEY);
+		} catch {
+			// Ignore storage restrictions
+		}
+	}
+
+	private saveRememberedHardware(record: RememberedHardwareDevice) {
+		this.rememberedHardware = record;
+		if (typeof window === 'undefined') return;
+		try {
+			window.localStorage.setItem(REMEMBERED_HW_KEY, JSON.stringify(record));
+		} catch {
+			// Ignore storage restrictions
+		}
 	}
 
 	private savePreferredMode(mode: DeviceConnectionMode) {

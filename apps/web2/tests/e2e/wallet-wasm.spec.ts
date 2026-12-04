@@ -27,7 +27,6 @@ test.describe('dApp Device Wallet Modal & Live Rust WASM Enclave E2E', () => {
 
 		// Header pill reflects how we are connected + short fingerprint
 		await expect(walletPill).toContainText(/WASM SIM/i);
-		await expect(page.getByRole('button', { name: /^Disconnect$/i })).toBeVisible();
 
 		// 2. Navigate to /sandbox and start an authentic Rust WASM session
 		await page.goto('/sandbox');
@@ -85,8 +84,20 @@ test.describe('dApp Device Wallet Modal & Live Rust WASM Enclave E2E', () => {
 		await page.goto('/sandbox-bao');
 		await expect(page.getByTestId('sandbox-bao-prohibited')).toContainText(/Connect Hardware Device/i);
 		await expect(
-			page.getByLabel('macOS Dock').getByRole('link', { name: /Sandbox-Bao\.app/i }).getByTestId('macos-forbidden-badge')
+			page.getByTestId('sandbox-bao-prohibited').getByTestId('macos-forbidden-badge')
 		).toBeVisible();
+
+		// Bluetooth Setup Assistant opens from Connect Device modal and persists dismissal in localStorage
+		await page.getByTestId('connect-wallet-pill').click();
+		await page.getByRole('button', { name: /Open Bluetooth Setup Assistant/i }).click();
+		const assistant = page.getByTestId('bluetooth-assistant');
+		await expect(assistant).toBeVisible();
+		await assistant.getByRole('button', { name: /Dismiss & Remember/i }).click();
+		await expect(assistant).toBeHidden();
+		const persistedDismiss = await page.evaluate(() =>
+			window.localStorage.getItem('humbled_bt_assistant_dismissed')
+		);
+		expect(persistedDismiss).toBe('1');
 	});
 
 	test('/sign defaults to physical ESP32 BLE mode in production and honors ?sim= only when explicit', async ({

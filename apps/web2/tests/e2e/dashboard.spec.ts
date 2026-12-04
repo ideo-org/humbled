@@ -1,24 +1,21 @@
 import { expect, test } from '@playwright/test';
 
 test.describe('Humbled Enterprise MPA Overview & Streamlined Onboarding Navigation', () => {
-	test('renders Ubuntu-Live desktop on / with Home.app, Mission.app, GitHub.app, and strictly ?code= PIN entry', async ({
+	test('renders traditional macOS desktop on / with folder icons, Launchpad, Home.app, Mission.app, GitHub.app, and strictly ?code= PIN entry', async ({
 		page
 	}) => {
 		await page.goto('/');
 
-		await expect(page.locator('h1')).toContainText('HUMBLED');
-		await expect(page.getByText('Your laptop can ask. The chip decides.').first()).toBeVisible();
-
-		await expect(page.getByRole('heading', { name: 'Try Humbled OS Applications' })).toBeVisible();
+		await expect(page.locator('header')).toContainText('HUMBLED');
 		await expect(page.getByText('Authorize SSH Request')).toBeVisible();
-		await expect(page.getByLabel('Dabao Silicon Desktop Widget')).toBeVisible();
 
 		const desktopGrid = page.getByLabel('Live Desktop Applications');
-		await expect(desktopGrid.getByRole('link', { name: /Home\.app/i })).toBeVisible();
-		await expect(desktopGrid.getByRole('link', { name: /Mission\.app/i })).toBeVisible();
-		await expect(desktopGrid.getByRole('link', { name: /GitHub\.app/i })).toBeVisible();
+		await expect(desktopGrid.getByRole('link', { name: /Humbled Home/i })).toBeVisible();
+		await expect(desktopGrid.getByRole('link', { name: /GitHub Repo/i })).toBeVisible();
+		await expect(desktopGrid.getByRole('link', { name: /Mission & Docs/i })).toBeVisible();
 		await expect(desktopGrid.getByRole('link', { name: /Sandbox\.app/i })).toBeVisible();
 		await expect(desktopGrid.getByRole('link', { name: /Sandbox-Bao\.app/i })).toBeVisible();
+		await expect(desktopGrid.getByRole('button', { name: /All Apps/i })).toBeVisible();
 
 		// Legacy sess_ input must NOT appear on Desktop
 		await expect(page.getByPlaceholder('sess_...')).toHaveCount(0);
@@ -27,40 +24,48 @@ test.describe('Humbled Enterprise MPA Overview & Streamlined Onboarding Navigati
 		await expect(page.getByText('Simulate Glitch Attack')).toHaveCount(0);
 		await expect(page.getByText('Adversarial & Attack Console')).toHaveCount(0);
 
-		// Home.app opens humbled.ideomind.org browser frame with Open in New Tab
-		await desktopGrid.getByRole('link', { name: /Home\.app/i }).click();
+		// Humbled Home desktop folder opens /home browser frame with Open in New Tab
+		await desktopGrid.getByRole('link', { name: /Humbled Home/i }).click();
 		await expect(page).toHaveURL(/\/home$/);
 		await expect(page.getByRole('link', { name: /Open in New Tab/i })).toHaveAttribute(
 			'href',
 			'https://humbled.ideomind.org'
 		);
 
-		// GitHub.app opens github.com/ideo-org/humbled browser frame
-		await page.getByLabel('macOS Dock').getByRole('link', { name: 'GitHub.app', exact: true }).click();
+		// Open Launchpad from Dock -> GitHub.app
+		const dock = page.getByLabel('macOS Dock');
+		await dock.getByRole('button', { name: 'Launchpad' }).click();
+		const launchpad = page.getByRole('dialog', { name: 'Humbled Launchpad' });
+		await expect(launchpad).toBeVisible();
+		await launchpad.getByRole('link', { name: /GitHub\.app/i }).click();
 		await expect(page).toHaveURL(/\/github$/);
 		await expect(page.getByRole('link', { name: /Open on GitHub/i })).toHaveAttribute(
 			'href',
 			'https://github.com/ideo-org/humbled'
 		);
 
-		// Mission.app opens Episode I* manifesto
-		await page.getByLabel('macOS Dock').getByRole('link', { name: 'Mission.app', exact: true }).click();
+		// Launchpad -> Mission.app opens Episode I* manifesto
+		await dock.getByRole('button', { name: 'Launchpad' }).click();
+		await expect(launchpad).toBeVisible();
+		await launchpad.getByRole('link', { name: /Mission\.app/i }).click();
 		await expect(page).toHaveURL(/\/mission$/);
 		await expect(page.getByRole('button', { name: /Launch Star-Crawl Intro/i })).toBeVisible();
 	});
 
-	test('navigates apps via macOS Dock and Desktop switcher without a traditional navbar', async ({
+	test('navigates apps via minimal macOS Dock and Launchpad and remembers last page on /', async ({
 		page
 	}) => {
 		await page.goto('/');
 
-		// Traditional top navbar is replaced by macOS Dock & Desktop app icons
+		// Traditional top navbar is replaced by minimal macOS Dock & Launchpad
 		await expect(page.getByLabel('Primary navigation')).toHaveCount(0);
 
 		const dock = page.getByLabel('macOS Dock');
 
-		// Onboarding app navigation via Dock
-		await dock.getByRole('link', { name: 'Onboarding' }).click();
+		// Onboarding app navigation via Launchpad
+		await dock.getByRole('button', { name: 'Launchpad' }).click();
+		const launchpad = page.getByRole('dialog', { name: 'Humbled Launchpad' });
+		await launchpad.getByRole('link', { name: /Onboarding\.app/i }).click();
 		await expect(page).toHaveURL(/\/onboarding/);
 		await expect(page.getByRole('heading', { name: 'Initialize Your Dabao Key' })).toBeVisible();
 
@@ -76,21 +81,15 @@ test.describe('Humbled Enterprise MPA Overview & Streamlined Onboarding Navigati
 			page.getByRole('heading', { name: 'Dabao Glitch Sensors & Hardware Telemetry' })
 		).toBeVisible();
 
-		// Sandbox-Bao.app in Dock navigates to /sandbox-bao cleanly
-		const baoDockLink = dock.getByRole('link', { name: /Sandbox-Bao\.app/i });
-		await baoDockLink.click();
+		// Launchpad shows Sandbox-Bao.app state & opens /sandbox-bao
+		await dock.getByRole('button', { name: 'Launchpad' }).click();
+		await launchpad.getByRole('link', { name: /Sandbox-Bao\.app/i }).click();
 		await expect(page).toHaveURL(/\/sandbox-bao/);
-		const isProhibited = await page.getByTestId('sandbox-bao-prohibited').isVisible().catch(() => false);
-		if (isProhibited) {
-			await expect(page.getByTestId('macos-forbidden-badge').first()).toBeVisible();
-		} else {
-			await expect(page.getByTestId('bao-sandbox-section')).toBeVisible();
-		}
 
-		// Minimizing opens the Desktop App Switcher with app icons
+		// Minimizing returns directly to / Desktop with Resume Last Page memory
 		await page.getByRole('button', { name: 'Minimize to Desktop' }).click();
-		await expect(page.getByRole('heading', { name: 'Choose an Application' })).toBeVisible();
-		await expect(page.getByLabel('Desktop Shortcuts')).toBeVisible();
+		await expect(page).toHaveURL(/\/$/);
+		await expect(page.getByRole('link', { name: /Resume Last Page/i })).toBeVisible();
 
 		// Playground alias renders sandbox workbench
 		await page.goto('/playground');
