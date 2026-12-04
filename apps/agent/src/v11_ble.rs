@@ -268,6 +268,39 @@ impl PendingSignRegistry {
         Ok(())
     }
 
+    /// Validates `req_id` + single-use `token` and immediately cancels/burns the pending slot,
+    /// returning any linked signer `session_id` so the daemon can cancel upstream challenge state.
+    pub fn cancel_with_token(
+        &self,
+        req_id: &str,
+        token: &str,
+    ) -> Result<Option<String>, SubmitError> {
+        let mut guard = self.inner.lock().unwrap_or_else(|e| e.into_inner());
+        let entry = guard.as_mut().ok_or(SubmitError::NoPendingRequest)?;
+
+        if Instant::now() >= entry.expires_at {
+            *guard = None;
+            return Err(SubmitError::Expired);
+        }
+
+        if entry.consumed {
+            return Err(SubmitError::TokenInvalidOrReused);
+        }
+
+        if entry.req_id != req_id {
+            return Err(SubmitError::RequestMismatch);
+        }
+
+        let candidate_hash: [u8; 32] = Sha256::digest(token.as_bytes()).into();
+        if !constant_time_eq_32(&candidate_hash, &entry.token_sha256) {
+            return Err(SubmitError::TokenInvalidOrReused);
+        }
+
+        let signer_sid = entry.signer_session_id.clone();
+        *guard = None;
+        Ok(signer_sid)
+    }
+
     /// Submits a signature via the paste fallback (`humbled paste` -> `POST /api/v1.1/paste`).
     pub fn submit_paste(&self, paste_str: &str) -> Result<String, SubmitError> {
         let decoded =

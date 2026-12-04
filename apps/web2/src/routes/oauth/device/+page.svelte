@@ -229,9 +229,9 @@
 						</h2>
 						<p class="text-sm text-on-surface-variant leading-relaxed">
 							{#if prefilledCode}
-								Your SSH terminal pre-filled code <strong class="font-mono text-primary">{prefilledCode.slice(0, 3)}-{prefilledCode.slice(3)}</strong>. Click <strong class="text-on-surface">Connect &amp; Authorize</strong> to claim and burn this single-use PIN.
+								Your SSH terminal pre-filled code <strong class="font-mono text-primary">{prefilledCode.slice(0, 3)}-{prefilledCode.slice(3)}</strong>. Confirm this code matches your nearby SSH terminal (Apple AirDrop / iCloud-style proximity check) to defeat phishing or session hijacking, then click <strong class="text-on-surface">Connect &amp; Authorize</strong> to claim and burn this single-use PIN.
 							{:else}
-								Enter the 6-digit one-time code displayed in your terminal when running <code class="font-mono text-xs text-primary">ssh</code>.
+								Ensure your Humbled hardware is within close USB or BLE proximity, then enter the 6-digit one-time code displayed in your terminal when running <code class="font-mono text-xs text-primary">ssh</code> to prevent phishing or remote hijacking.
 							{/if}
 						</p>
 					</div>

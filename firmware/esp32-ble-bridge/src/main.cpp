@@ -237,6 +237,32 @@ static void send_ble_hmbl_response(uint8_t status, uint32_t req_id, const std::s
   }
 }
 
+static std::string json_escape(const std::string &in) {
+  std::string out;
+  out.reserve(in.size() + 8);
+  for (unsigned char c : in) {
+    switch (c) {
+      case '"':  out += "\\\""; break;
+      case '\\': out += "\\\\"; break;
+      case '\b': out += "\\b"; break;
+      case '\f': out += "\\f"; break;
+      case '\n': out += "\\n"; break;
+      case '\r': out += "\\r"; break;
+      case '\t': out += "\\t"; break;
+      default:
+        if (c < 0x20) {
+          char esc[7];
+          snprintf(esc, sizeof(esc), "\\u%04x", c);
+          out += esc;
+        } else {
+          out.push_back((char)c);
+        }
+        break;
+    }
+  }
+  return out;
+}
+
 static void handle_hmbl_frame(const std::vector<uint8_t> &frame) {
   if (frame.size() < HMBL_HEADER_LEN ||
       frame[0] != 'H' || frame[1] != 'M' || frame[2] != 'B' || frame[3] != 'L') {
@@ -276,11 +302,11 @@ static void handle_hmbl_frame(const std::vector<uint8_t> &frame) {
       send_ble_hmbl_response(STATUS_ERROR, req_id, "{\"ok\":false,\"error\":\"DEVICE_ABSENT: Baochip Dabao not responding on UART2\"}");
       return;
     }
-    char buf[512];
-    snprintf(buf, sizeof(buf),
-             "{\"ok\":true,\"status\":\"READY\",\"owc\":%lu,\"pub_hex\":\"%s\",\"raw\":\"%s\"}",
-             (unsigned long)g_last_dabao_owc, g_last_dabao_pub.c_str(), info.c_str());
-    send_ble_hmbl_response(STATUS_OK, req_id, buf);
+    std::string resp = std::string("{\"ok\":true,\"status\":\"READY\",\"owc\":") +
+                       std::to_string((unsigned long)g_last_dabao_owc) +
+                       ",\"pub_hex\":\"" + json_escape(g_last_dabao_pub) +
+                       "\",\"raw\":\"" + json_escape(info) + "\"}";
+    send_ble_hmbl_response(STATUS_OK, req_id, resp);
   } else if (op == OP_SIGN) {
     update_status_char("BUSY");
     std::string line;
@@ -304,7 +330,7 @@ static void handle_hmbl_frame(const std::vector<uint8_t> &frame) {
       return;
     }
     update_status_char("READY");
-    std::string resp = "{\"ok\":true,\"sig_line\":\"" + line + "\"}";
+    std::string resp = "{\"ok\":true,\"sig_line\":\"" + json_escape(line) + "\"}";
     send_ble_hmbl_response(STATUS_OK, req_id, resp);
   } else {
     send_ble_hmbl_response(STATUS_ERROR, req_id, "{\"ok\":false,\"error\":\"Unsupported opcode on ESP32 BLE bridge\"}");

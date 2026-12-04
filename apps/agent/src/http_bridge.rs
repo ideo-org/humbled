@@ -1250,13 +1250,58 @@ fn handle_v11_request(
                     }
                 }
             }
+            if req_id.is_empty() || token.is_empty() {
+                return write_json_with_origin(
+                    stream,
+                    400,
+                    &json!({ "ok": false, "error": "Missing req_id or token" }),
+                    &allowed_origin,
+                );
+            }
+
+            if body.get("cancelled").and_then(|v| v.as_bool()) == Some(true) {
+                match cfg.pending_registry.cancel_with_token(req_id, &token) {
+                    Ok(signer_sid_opt) => {
+                        if let Some(signer_sid) = signer_sid_opt {
+                            let _ = call_signer_json(
+                                &cfg.signer_addr,
+                                Opcode::CancelRequest,
+                                &CancelRequestPayload {
+                                    session_id: signer_sid,
+                                },
+                            );
+                        }
+                        return write_json_with_origin(
+                            stream,
+                            200,
+                            &json!({ "ok": true, "req_id": req_id, "cancelled": true }),
+                            &allowed_origin,
+                        );
+                    }
+                    Err(e) => {
+                        let status = match e {
+                            SubmitError::TokenInvalidOrReused | SubmitError::Expired => 401,
+                            SubmitError::NoPendingRequest | SubmitError::RequestMismatch => 409,
+                            _ => 400,
+                        };
+                        return write_json_with_origin(
+                            stream,
+                            status,
+                            &json!({ "ok": false, "error": e.to_string() }),
+                            &allowed_origin,
+                        );
+                    }
+                }
+            }
+
             let sig_b64 = body
                 .get("signature_b64")
+                .or_else(|| body.get("ssh_signature_b64"))
                 .and_then(|v| v.as_str())
                 .unwrap_or("")
                 .trim();
 
-            if req_id.is_empty() || token.is_empty() || sig_b64.is_empty() {
+            if sig_b64.is_empty() {
                 return write_json_with_origin(
                     stream,
                     400,

@@ -153,7 +153,7 @@
 		const base = `http://127.0.0.1:${parsed.localPort}`;
 		try {
 			const res = await fetch(
-				`${base}/api/v1.1/sign-request?req=${encodeURIComponent(parsed.reqId)}&tok=${encodeURIComponent(parsed.token)}`,
+				`${base}/api/v1.1/pending?req=${encodeURIComponent(parsed.reqId)}`,
 				{ headers: { Accept: 'application/json' }, signal: AbortSignal.timeout(1500) }
 			);
 			if (res.ok) {
@@ -162,12 +162,13 @@
 					agentReachable = true;
 					payloadDigest = meta.payload_digest || '';
 					keyFingerprint = meta.key_fingerprint || '';
-					expirySecs = meta.expiry_secs || 60;
+					expirySecs = meta.remaining_secs ?? meta.expiry_secs ?? 60;
 					dataToSignB64 = meta.data_to_sign_b64 || '';
-					has1pChallenge = Boolean(meta.requires_1p_challenge || meta.challenge_session_id);
-					if (meta.challenge_session_id) {
-						await loadChallengeForSession(meta.challenge_session_id, base);
-					} else if (meta.requires_1p_challenge) {
+					const signerSid = meta.session_id ?? meta.challenge_session_id;
+					has1pChallenge = meta.skip_1p_protocol === false || Boolean(meta.requires_1p_challenge || signerSid != null);
+					if (!meta.skip_1p_protocol && signerSid != null) {
+						await loadChallengeForSession(signerSid, base);
+					} else if (!meta.skip_1p_protocol && meta.requires_1p_challenge) {
 						await requestChallengeViaBle(parsed);
 					}
 				}
@@ -341,7 +342,7 @@
 					body: JSON.stringify({
 						req_id: params.reqId,
 						token: params.token,
-						ssh_signature_b64: sigB64,
+						signature_b64: sigB64,
 						mode
 					})
 				});
@@ -421,6 +422,10 @@
 
 <svelte:head>
 	<title>Humbled · Wireless BLE Hardware Signing</title>
+	<meta
+		http-equiv="content-security-policy"
+		content="default-src 'self'; script-src 'self' 'unsafe-inline' 'wasm-unsafe-eval'; style-src 'self' 'unsafe-inline'; connect-src 'self' http://127.0.0.1:*; object-src 'none'; base-uri 'none'; form-action 'none';"
+	/>
 </svelte:head>
 
 <WindowFrame
@@ -502,6 +507,14 @@
 			class="rounded-2xl border border-outline-variant/60 bg-surface-container-low p-5 sm:p-6 shadow-2xl space-y-6"
 			in:fly={{ y: 10, duration: 240, easing: cubicOut }}
 		>
+			<!-- Apple-style Proximity Confirmation Banner -->
+			<div class="rounded-xl border border-primary/35 bg-primary/8 px-3.5 py-2.5 text-xs text-on-surface-variant flex items-start gap-2.5">
+				<Icon name="verified" class="w-4 h-4 text-primary shrink-0 mt-0.5" />
+				<span>
+					<strong class="text-on-surface">Terminal Proximity Check:</strong> Confirm your Humbled hardware is within close USB/BLE range and that Request ID <code class="font-mono text-primary font-semibold">{params.reqId}</code> matches your SSH terminal before approving.
+				</span>
+			</div>
+
 			<!-- Request Summary -->
 			<div class="grid grid-cols-1 sm:grid-cols-3 gap-3 text-xs">
 				<div class="rounded-xl border border-outline-variant/50 bg-surface-container-lowest p-3.5 space-y-1">

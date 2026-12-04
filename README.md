@@ -165,6 +165,14 @@ Connecting physical hardware requires:
 
 ---
 
+## Security Disclaimer, Proximity Model & Roadmap
+
+- **Close-Proximity Hardware & Offline PWA UX:** Humbled assumes the Baochip hardware (USB or BLE GATT) is physically in close proximity to the user's workstation, so local loopback callbacks (`127.0.0.1`) and Apple AirDrop/iCloud-style terminal code checks (`/oauth/device` & `/sign`) defeat phishing and social engineering while keeping the Cloudflare-deployed console (`apps/web2`) Service Worker offline-ready.
+- **Zero-UX-Friction Stolen-Device Defense & Single-Session Lock:** Normal round-to-round advances inside a valid `1P*` session incur **zero cooldown delay**, while Baochip aggressively locks itself to **one active challenge session at a time** (`SignerError::Busy` blocks all concurrent/parallel cracking). Failed guesses trigger `2s -> 60s` exponential backoff, `15m` SSH lockout after `10` failures (`30m` Admin after `5`), `1h` tamper lockout after `20` failures (~20 failed tries per ~91 minutes, capping sequential brute force at ~13–20 guesses/hour), and 1h sliding-window escalation up to `30` rounds. With `5+` rounds (`3,125+` base paths before escalation), brute-forcing a stolen device takes **~5–10+ days** (`~120–240+ hours`), giving plenty of time to revoke its SSH public key within **24 hours**.
+- **Future Optional Layer — Trusted Devices (Coming Soon):** Upcoming releases may introduce strictly **optional** **Add Trusted Device** / WebAuthn Passkeys / wrapped local workstation secret (`localStorage`) / optional 2FA controls to further lock down chip access without adding complexity to baseline `1P*`.
+
+---
+
 ## Repository Layout
 
 ```text
