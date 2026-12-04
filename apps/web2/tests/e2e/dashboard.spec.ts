@@ -84,12 +84,13 @@ test.describe('Humbled Enterprise MPA Overview & Streamlined Onboarding Navigati
 		// Launchpad shows Sandbox-Bao.app state & opens /sandbox-bao
 		await dock.getByRole('button', { name: 'Launchpad' }).click();
 		await launchpad.getByRole('link', { name: /Sandbox-Bao\.app/i }).click();
+		await expect(launchpad).toBeHidden();
 		await expect(page).toHaveURL(/\/sandbox-bao/);
 
 		// Minimizing returns directly to / Desktop with Resume Last Page memory
 		await page.getByRole('button', { name: 'Minimize to Desktop' }).click();
 		await expect(page).toHaveURL(/\/$/);
-		await expect(page.getByRole('link', { name: /Resume Last Page/i })).toBeVisible();
+		await expect(page.getByRole('link', { name: 'Resume Last Page →', exact: true })).toBeVisible();
 
 		// Playground alias renders sandbox workbench
 		await page.goto('/playground');
@@ -116,13 +117,13 @@ test.describe('Humbled Enterprise MPA Overview & Streamlined Onboarding Navigati
 		await page.getByLabel('1P* Secret Passphrase (1–64 UTF-8 Chars)').fill('ha');
 		await page.getByLabel('Single Immutable SSH Key Label').fill('alice@acme.corp');
 
-		// Test configurable 1-30 rounds + 10-60s time period warnings & future trust roadmap
-		await page.getByLabel('Custom Min Rounds (1–30, Default 3)').fill('1');
+		// Test configurable 1-30 rounds (variadic 2+ default) + 10-60s (30s default) time period warnings
+		await page.getByLabel('Custom Min Rounds (1–30, Default 2 · Variadic)').fill('1');
 		await expect(page.getByText(/Security Warning \(1 round\)/i)).toBeVisible();
 		await expect(page.getByText(/Trusted Devices & WebAuthn Passkeys/i)).toBeVisible();
 		await page.getByLabel('Challenge Time Period Per Round (10s – 60s)').fill('15');
 		await expect(page.getByText(/Time-Period Warning \(15s\/round\)/i)).toBeVisible();
-		await page.getByLabel('Custom Min Rounds (1–30, Default 3)').fill('3');
+		await page.getByLabel('Custom Min Rounds (1–30, Default 2 · Variadic)').fill('2');
 		await page.getByLabel('Challenge Time Period Per Round (10s – 60s)').fill('30');
 		await page.getByRole('button', { name: /Next Step/i }).click();
 

@@ -474,6 +474,17 @@
 			</span>
 		</div>
 
+		{#if (authPolicy?.ssh_recent_failures ?? 0) > 0 || (authPolicy?.ssh_lockout_remaining_secs ?? 0) > 0}
+			<div
+				role="alert"
+				class="p-3.5 rounded-xl border border-error/50 bg-error-container/25 text-xs font-mono flex flex-wrap items-center justify-between gap-2"
+			>
+				<span class="text-error font-bold">
+					⚠ Brute-Force Alert: +{authPolicy?.ssh_recent_failures ?? 0} persistent failure penalty latched (never resets with time; steps down exponentially per cleared login) — variadic difficulty escalated to {authPolicy?.ssh_effective_rounds} rounds{authPolicy?.ssh_lockout_remaining_secs ? ` (${authPolicy.ssh_lockout_remaining_secs}s lockout remaining)` : ''}.
+				</span>
+			</div>
+		{/if}
+
 		<div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3 font-mono text-xs">
 			<div class="p-3.5 rounded-xl bg-surface-container-lowest border border-outline-variant/50 space-y-1">
 				<span class="text-[10px] uppercase text-on-surface-variant">Protocol &amp; Legend</span>
@@ -484,7 +495,7 @@
 			<div class="p-3.5 rounded-xl bg-surface-container-lowest border border-outline-variant/50 space-y-1">
 				<span class="text-[10px] uppercase text-on-surface-variant">SSH Effective Rounds</span>
 				<p class="text-on-surface font-semibold">
-					{authPolicy?.ssh_effective_rounds ?? 3} rounds
+					{authPolicy?.ssh_effective_rounds ?? 2} rounds
 					{#if (authPolicy?.ssh_recent_failures ?? 0) > 0}
 						<span class="text-amber-400 ml-1">(+{authPolicy?.ssh_recent_failures} escalated)</span>
 					{/if}

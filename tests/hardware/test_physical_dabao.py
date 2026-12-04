@@ -330,18 +330,10 @@ def main():
                 raise RuntimeError("Timed out waiting for SSH visual challenge on http API")
 
             sid = ch_data["session_id"]
-            groups = ch_data.get("color_groups", {})
-            target_color = None
-            for c, chars in groups.items():
-                if args.secret_char in chars:
-                    target_color = c
-                    break
-
-            if not target_color:
-                ssh_p.kill()
-                raise RuntimeError(f"Secret '{args.secret_char}' not found in color groups: {groups}")
-
-            correct_dir = LEGEND[target_color]
+            groups = ch_data.get("color_buckets") or ch_data.get("color_groups", {})
+            legend = ch_data.get("legend") or LEGEND
+            target_color = next((c for c, chars in groups.items() if args.secret_char in chars), "skip")
+            correct_dir = legend.get(target_color, "S")
             print(f"      [CHALLENGE] Session={sid} | Secret='{args.secret_char}' in {target_color.upper()} -> Direction={correct_dir}")
 
             # Submit challenge response

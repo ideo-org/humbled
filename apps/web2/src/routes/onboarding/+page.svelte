@@ -52,8 +52,8 @@
 	// Step 3: Password + Single Key Identity
 	let passwordInput = $state<string>('ha');
 	let showPassword = $state<boolean>(false);
-	let sshMinRounds = $state<number>(3);
-	let roundTimeoutSecs = $state<number>(60);
+	let sshMinRounds = $state<number>(2);
+	let roundTimeoutSecs = $state<number>(30);
 	let decoyRoundsEnabled = $state<boolean>(true);
 	let keyComment = $state<string>('enterprise@humbled-chip');
 
@@ -73,6 +73,7 @@
 
 	const audit = $derived(paletteStore.audit);
 	const isAlreadySealed = $derived(backendOnboarded || Boolean(paletteStore.onboardingSeal?.sealed));
+	let colorBlindComingSoon = $state<boolean>(false);
 	const passwordChars = $derived(Array.from(passwordInput));
 	const isPasswordValid = $derived(passwordChars.length >= 1 && passwordChars.length <= 64);
 	const verifyTotalRounds = $derived(Math.max(2, passwordChars.length));
@@ -702,6 +703,22 @@
 								⚠ {audit.warnings.join(' ')}
 							</p>
 						{/if}
+
+						<div class="pt-2 border-t border-outline-variant/40 flex flex-wrap items-center justify-between gap-2">
+							<label class="inline-flex items-center gap-2 text-xs font-mono text-on-surface-variant hover:text-on-surface cursor-pointer select-none">
+								<input
+									type="checkbox"
+									bind:checked={colorBlindComingSoon}
+									class="h-3.5 w-3.5 rounded border-outline-variant accent-primary cursor-pointer"
+								/>
+								<span>I am color blind</span>
+							</label>
+							{#if colorBlindComingSoon}
+								<span class="px-2.5 py-0.5 rounded-full border border-primary/40 bg-primary/10 text-primary font-mono text-[11px] font-semibold">
+									Coming soon — full 12-hue geometric pattern accessibility mode is coming in the next release.
+								</span>
+							{/if}
+						</div>
 					</div>
 				</div>
 			{:else if step === 2}
@@ -832,15 +849,15 @@
 						<button
 							type="button"
 							onclick={() => {
-								sshMinRounds = 3;
+								sshMinRounds = 2;
 								decoyRoundsEnabled = true;
 							}}
-							class="p-3.5 rounded-xl border text-left cursor-pointer transition-all {sshMinRounds === 3 && decoyRoundsEnabled
+							class="p-3.5 rounded-xl border text-left cursor-pointer transition-all {sshMinRounds === 2 && decoyRoundsEnabled
 								? 'border-primary bg-primary/10'
 								: 'border-outline-variant/50 bg-surface-container-lowest'}"
 						>
-							<div class="font-mono text-xs font-bold text-primary">Enterprise Standard</div>
-							<div class="text-[11px] text-on-surface-variant mt-1">3+ rounds + Skip Decoys + TRNG rotation</div>
+							<div class="font-mono text-xs font-bold text-primary">Variadic Standard</div>
+							<div class="text-[11px] text-on-surface-variant mt-1">Starts at 2+ rounds · scales automatically with passphrase &amp; failures</div>
 						</button>
 
 						<button
@@ -859,7 +876,7 @@
 
 						<div class="p-3.5 rounded-xl border border-outline-variant/50 bg-surface-container-lowest space-y-2.5">
 							<label for="onboard-rounds" class="block font-mono text-[10px] uppercase text-on-surface-variant">
-								Custom Min Rounds (1–30, Default 3)
+								Custom Min Rounds (1–30, Default 2 · Variadic)
 							</label>
 							<div class="flex items-center gap-2">
 								<input
@@ -890,7 +907,7 @@
 									Challenge Time Period Per Round (10s – 60s)
 								</label>
 								<p class="text-[11px] text-on-surface-variant">
-									Default is 60s/round (total session window: <strong class="text-primary">{sshMinRounds * roundTimeoutSecs}s</strong> for {sshMinRounds} round{sshMinRounds === 1 ? '' : 's'}).
+									Default is 30s/round (total session window: <strong class="text-primary">{sshMinRounds * roundTimeoutSecs}s</strong> for {sshMinRounds} round{sshMinRounds === 1 ? '' : 's'}).
 								</p>
 							</div>
 							<div class="flex items-center gap-2.5 shrink-0">
@@ -915,10 +932,10 @@
 							</div>
 						</div>
 
-						{#if sshMinRounds < 3}
+						{#if sshMinRounds < 2}
 							<div class="p-3 rounded-lg border border-amber-500/40 bg-amber-500/10 text-amber-200 text-xs font-mono leading-relaxed">
 								<strong>Security Warning ({sshMinRounds} round{sshMinRounds === 1 ? '' : 's'}):</strong>
-								1–2 rounds carry {sshMinRounds === 1 ? '20%' : '4%'} first-try random guess odds today. We recommend <strong>3+ rounds</strong> until Trusted Devices &amp; Passkey hardware binding ship.
+								1 fixed round carries 20% first-try random guess odds today. We recommend keeping <strong>2+ variadic rounds</strong> (auto-escalating on failures) until optional Trusted Devices &amp; Passkey binding ship.
 							</div>
 						{/if}
 
@@ -968,6 +985,9 @@
 
 							<ChallengeGrid
 								buckets={crackChallenge.buckets || crackChallenge.color_groups!}
+								colorBuckets={crackChallenge.color_buckets || null}
+								grid={crackChallenge.grid || null}
+								colors={crackChallenge.colors || null}
 								legend={crackChallenge.legend}
 							/>
 
@@ -1012,7 +1032,7 @@
 							<strong class="text-on-surface">Zero UX Penalty for Normal Use:</strong> Clean round-to-round advances inside your active login have <strong class="text-on-surface">zero cooldown delay</strong>. At the same time, Baochip aggressively locks itself to <strong class="text-on-surface">only one active challenge session at a time</strong> (concurrent guesses immediately return <code class="font-mono text-primary">Busy</code> — zero parallel cracking).
 						</p>
 						<p>
-							<strong class="text-on-surface">Estimated Time to Crack If Stolen:</strong> Wrong guesses trigger <code class="font-mono text-primary">2s → 60s</code> exponential backoff, a <code class="font-mono text-primary">15m</code> SSH lockout every 10 failures, and a <code class="font-mono text-primary">1h</code> tamper lockout every 20 failures (~20 failed tries take ~91 minutes, capping a thief at ~13–20 tries/hour) plus 1h sliding-window round escalation up to <code class="font-mono text-primary">30 rounds</code>. With 5+ rounds (<code class="font-mono text-primary">3,125+</code> paths before escalation), brute-forcing takes roughly <strong class="text-on-surface">5–10+ days</strong> sequentially; report &amp; revoke your lost SSH public key within <strong class="text-on-surface">24 hours</strong>. <span class="text-on-surface/80">(Future optional Trusted Devices coming soon to further lock chip access.)</span>
+							<strong class="text-on-surface">Zero Double-Digit Guessing + Persistent Escalation:</strong> Rounds are variadic (starting at <code class="font-mono text-primary">2+</code>, scaling with passphrase length and latching <code class="font-mono text-primary">+1</code> per failure up to <code class="font-mono text-primary">30 rounds / 5^30</code> — <strong class="text-on-surface">never resetting with elapsed time</strong>, only stepping down exponentially per cleared login e.g. <code class="font-mono text-primary">30 → 10 → 5 → 3 → 2</code>), with 4 active hues of 12 (<code class="font-mono text-primary">11,880</code> legends, <code class="font-mono text-primary">&lt;= 20%</code> <code class="font-mono text-primary">Skip</code> parity) and a TRNG-enforced Skip quota (<strong class="text-on-surface">0% all-Skip win rate</strong>). Even slow multi-month brute forcing stays capped below <strong class="text-on-surface">&lt; 5%</strong> (<strong class="text-on-surface">&lt; 0.04%</strong> at <code class="font-mono text-primary">5+</code> chars) lifetime probability before latching <code class="font-mono text-primary">5^30</code>. <span class="text-on-surface/80">(Future optional Trusted Devices coming soon to further lock chip access.)</span>
 						</p>
 					</div>
 

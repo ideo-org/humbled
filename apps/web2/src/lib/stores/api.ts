@@ -340,49 +340,96 @@ export function generateMockChallenge(options?: {
 	}
 
 	const directions: Direction[] = ['U', 'D', 'L', 'R'];
-	const colors: (keyof ColorBuckets)[] = ['yellow', 'green', 'blue', 'red'];
+	const allPalette: Array<[string, string]> = [
+		['yellow', '#F59E0B'],
+		['green', '#10B981'],
+		['blue', '#3B82F6'],
+		['red', '#EF4444'],
+		['purple', '#A855F7'],
+		['orange', '#F97316'],
+		['cyan', '#06B6D4'],
+		['pink', '#EC4899'],
+		['lime', '#84CC16'],
+		['indigo', '#818CF8'],
+		['teal', '#14B8A6'],
+		['coral', '#FB7185']
+	];
+	const shuffledPalette = [...allPalette];
+	for (let i = shuffledPalette.length - 1; i > 0; i--) {
+		const j = Math.floor(Math.random() * (i + 1));
+		[shuffledPalette[i], shuffledPalette[j]] = [shuffledPalette[j], shuffledPalette[i]];
+	}
+	const activeColors = shuffledPalette.slice(0, 4).map(([name]) => name);
+	const unmappedColors = shuffledPalette.slice(4).map(([name]) => name);
+
 	const shuffledDirs = [...directions];
 	for (let i = shuffledDirs.length - 1; i > 0; i--) {
 		const j = Math.floor(Math.random() * (i + 1));
 		[shuffledDirs[i], shuffledDirs[j]] = [shuffledDirs[j], shuffledDirs[i]];
 	}
+
 	const legend: Record<string, Direction> = {
-		[colors[0]]: shuffledDirs[0],
-		[colors[1]]: shuffledDirs[1],
-		[colors[2]]: shuffledDirs[2],
-		[colors[3]]: shuffledDirs[3],
+		[activeColors[0]]: shuffledDirs[0],
+		[activeColors[1]]: shuffledDirs[1],
+		[activeColors[2]]: shuffledDirs[2],
+		[activeColors[3]]: shuffledDirs[3],
 		skip: 'S'
 	};
 
-	const chosenDirection: Direction =
-		options?.secretDirection || directions[Math.floor(Math.random() * directions.length)];
+	// Partition 64 chars evenly: 13 each across 4 active hues (52 -> ~20.3% per dir) + 12 across 8 unmapped hues (18.75% Skip <= 20%)
+	const colorSlots: string[] = [];
+	for (const c of activeColors) {
+		for (let k = 0; k < 13; k++) colorSlots.push(c);
+	}
+	let extraIdx = 0;
+	while (colorSlots.length < 64) {
+		colorSlots.push(unmappedColors[extraIdx % unmappedColors.length]);
+		extraIdx++;
+	}
+	for (let i = colorSlots.length - 1; i > 0; i--) {
+		const j = Math.floor(Math.random() * (i + 1));
+		[colorSlots[i], colorSlots[j]] = [colorSlots[j], colorSlots[i]];
+	}
 
-	const secretBucketName: keyof ColorBuckets =
-		colors.find((c) => legend[c] === chosenDirection) || 'yellow';
-
-	const buckets: ColorBuckets = {
-		red: charList.slice(0, 16),
-		green: charList.slice(16, 32),
-		blue: charList.slice(32, 48),
-		yellow: charList.slice(48, 64)
+	const ensureInSlot = (ch: string, targetSlot: string) => {
+		const currentIdx = charList.indexOf(ch);
+		const targetPos = colorSlots.indexOf(targetSlot);
+		if (currentIdx !== -1 && targetPos !== -1) {
+			[charList[currentIdx], charList[targetPos]] = [charList[targetPos], charList[currentIdx]];
+		} else if (targetPos !== -1) {
+			charList[targetPos] = ch;
+		}
 	};
 
-	if (!buckets[secretBucketName].includes(secretChar)) {
-		let swapped = false;
-		for (const otherKey of colors) {
-			const idx = buckets[otherKey].indexOf(secretChar);
-			if (idx !== -1) {
-				const displaced = buckets[secretBucketName][0];
-				buckets[secretBucketName][0] = secretChar;
-				buckets[otherKey][idx] = displaced;
-				swapped = true;
-				break;
-			}
-		}
-		if (!swapped) {
-			buckets[secretBucketName][0] = secretChar;
+	if (options?.secretDirection === 'S') {
+		ensureInSlot(secretChar, unmappedColors[0]);
+	} else if (options?.secretDirection) {
+		const wantedColor = activeColors.find((c) => legend[c] === options.secretDirection) || activeColors[0];
+		ensureInSlot(secretChar, wantedColor);
+	}
+
+	const colorBuckets: Record<string, string[]> = {};
+	for (const [name] of allPalette) colorBuckets[name] = [];
+	let resolvedSecretColor = 'skip';
+	for (let i = 0; i < charList.length; i++) {
+		const col = colorSlots[i];
+		colorBuckets[col].push(charList[i]);
+		if (charList[i] === secretChar) {
+			resolvedSecretColor = col;
 		}
 	}
+
+	const chosenDirection: Direction = legend[resolvedSecretColor] || 'S';
+
+	const buckets: ColorBuckets = {
+		red: colorBuckets.red,
+		green: colorBuckets.green,
+		blue: colorBuckets.blue,
+		yellow: colorBuckets.yellow
+	};
+
+	const colorsMap: Record<string, string> = {};
+	for (const [name, hex] of allPalette) colorsMap[name] = hex;
 
 	const hexChars = '0123456789abcdef';
 	let payloadDigest = '';
@@ -393,8 +440,11 @@ export function generateMockChallenge(options?: {
 	const challenge: ChallengeData = {
 		session_id: sessionId,
 		round: 1,
+		grid: charList.join(''),
 		buckets,
 		color_groups: buckets,
+		color_buckets: colorBuckets,
+		colors: colorsMap,
 		legend,
 		expires_in_secs: timeoutSecs,
 		timeout_remaining_secs: timeoutSecs,

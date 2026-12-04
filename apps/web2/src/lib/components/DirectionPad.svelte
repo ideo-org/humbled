@@ -37,7 +37,7 @@
 					{d?.label} ({selectedDirection})
 				</span>
 			{:else}
-				<span class="text-outline">Select matching round direction (or Skip if absent)</span>
+				<span class="text-outline">Select matching round direction (or Skip if absent/unmapped hue)</span>
 			{/if}
 		</div>
 	</div>

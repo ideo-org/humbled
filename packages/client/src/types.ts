@@ -31,8 +31,11 @@ export interface ChallengeData {
   session_id: string;
   round: number;
   total_rounds?: number;
+  grid?: string;
   buckets?: ColorBuckets;
   color_groups?: ColorBuckets;
+  color_buckets?: Record<string, string[]>;
+  colors?: Record<string, string>;
   legend?: Record<string, Direction>;
   expires_in_secs?: number;
   timeout_remaining_secs?: number;

@@ -10,9 +10,10 @@
 	import { deviceStore } from '#lib/stores/device.svelte.js';
 	import { paletteStore } from '#lib/stores/palette.svelte.js';
 	import { relayStore } from '#lib/stores/relay.svelte.js';
-	import type { SignerInfo } from '#lib/types/protocol.js';
+	import type { AuthPolicyInfo, SignerInfo } from '#lib/types/protocol.js';
 
 	let signerInfo = $state<SignerInfo | null>(null);
+	let authPolicy = $state<AuthPolicyInfo | null>(null);
 	let isRelayOnline = $state<boolean | null>(null);
 	let isOnboarded = $state<boolean>(false);
 	let devicePinInput = $state('');
@@ -32,6 +33,7 @@
 		await deviceStore.whenReady();
 		if (deviceStore.mode === 'disconnected') {
 			signerInfo = null;
+			authPolicy = null;
 			isRelayOnline = false;
 			if (paletteStore.onboardingSeal?.sealed) {
 				isOnboarded = true;
@@ -61,10 +63,16 @@
 			signerInfo = null;
 			isRelayOnline = false;
 		}
-		if (policyRes.ok && policyRes.data?.onboarded) {
-			isOnboarded = true;
-		} else if (paletteStore.onboardingSeal?.sealed) {
-			isOnboarded = true;
+		if (policyRes.ok && policyRes.data) {
+			authPolicy = policyRes.data;
+			if (policyRes.data.onboarded) {
+				isOnboarded = true;
+			}
+		} else {
+			authPolicy = null;
+			if (paletteStore.onboardingSeal?.sealed) {
+				isOnboarded = true;
+			}
 		}
 	}
 
@@ -167,6 +175,32 @@
 	<div class="grid grid-cols-1 lg:grid-cols-12 gap-8 items-start">
 		<!-- Left / Center: Clean Contextual Welcome (New User) or Remembered Hardware Key (Existing User) + Quick PIN -->
 		<div class="lg:col-span-8 space-y-5">
+			{#if (authPolicy?.ssh_recent_failures ?? 0) > 0 || (authPolicy?.ssh_lockout_remaining_secs ?? 0) > 0}
+				<!-- Brute-Force Attempt & Escalation Alert -->
+				<div
+					role="alert"
+					class="rounded-2xl border border-error/50 bg-error-container/25 px-4 py-3.5 flex flex-wrap items-center justify-between gap-3 shadow-lg"
+				>
+					<div class="flex items-start gap-2.5 text-xs font-mono">
+						<Icon name="warning" class="w-4 h-4 text-error shrink-0 mt-0.5" />
+						<div class="space-y-0.5">
+							<p class="font-bold text-error uppercase tracking-wider">
+								Brute-Force Attempt Alert
+							</p>
+							<p class="text-on-surface-variant">
+								+{authPolicy?.ssh_recent_failures ?? 0} persistent escalation penalty latched — variadic difficulty raised to <strong class="text-on-surface">{authPolicy?.ssh_effective_rounds} rounds</strong> (steps down exponentially per cleared login{authPolicy?.ssh_lockout_remaining_secs ? ` · Lockout active (${authPolicy.ssh_lockout_remaining_secs}s)` : ''}).
+							</p>
+						</div>
+					</div>
+					<a
+						href="/settings"
+						class="px-3 py-1.5 rounded-lg border border-error/40 bg-error-container/40 hover:bg-error-container/60 text-error font-mono text-[11px] font-semibold transition-colors whitespace-nowrap"
+					>
+						Inspect Telemetry →
+					</a>
+				</div>
+			{/if}
+
 			{#if isReturningUser && desktopStore.lastRoute}
 				<!-- Returning User Session Resume Bar -->
 				<div class="rounded-2xl border border-primary/40 bg-surface-container-low/85 backdrop-blur-xl px-4 py-3 flex flex-wrap items-center justify-between gap-3 shadow-lg">

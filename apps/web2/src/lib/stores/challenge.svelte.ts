@@ -33,6 +33,9 @@ export class ChallengeStore {
 		blue: [],
 		yellow: []
 	});
+	colorBuckets = $state<Record<string, string[]> | null>(null);
+	grid = $state<string>('');
+	colors = $state<Record<string, string> | null>(null);
 	legend = $state<Record<string, Direction> | null>(null);
 	remainingSeconds = $state<number>(60);
 	selectedDirection = $state<Direction | null>(null);
@@ -138,6 +141,9 @@ export class ChallengeStore {
 				yellow: [...(buckets.yellow || [])]
 			};
 		}
+		this.colorBuckets = data.color_buckets ? { ...data.color_buckets } : null;
+		this.grid = data.grid || '';
+		this.colors = data.colors ? { ...data.colors } : null;
 		this.legend = data.legend ? { ...data.legend } : null;
 		if (!this.isMock && data.colors) {
 			paletteStore.applyServerHexMap(data.colors);
