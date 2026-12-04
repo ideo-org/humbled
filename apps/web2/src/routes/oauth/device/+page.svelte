@@ -432,7 +432,13 @@
 				deviceCode={store.deviceCode}
 			/>
 
-			<ChallengeGrid buckets={store.buckets} legend={store.legend} />
+			<ChallengeGrid
+				buckets={store.buckets}
+				colorBuckets={store.colorBuckets}
+				grid={store.grid}
+				colors={store.colors}
+				legend={store.legend}
+			/>
 
 			{#if store.errorMessage}
 				<div class="rounded-lg border border-[var(--color-wasm-border)] bg-[var(--color-wasm-bg)] px-4 py-2.5 text-xs font-mono text-[var(--color-wasm)]">

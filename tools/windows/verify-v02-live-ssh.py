@@ -61,9 +61,9 @@ def wait_for_port(port, timeout=12.0):
 
 
 def find_correct_direction(challenge_data, secret_char):
-    """Finds which color bucket contains secret_char, and returns the direction for that color."""
-    color_groups = challenge_data.get("color_groups", {})
-    legend = {
+    """Finds which color bucket contains secret_char, returning Skip ('S') if unmapped or absent."""
+    color_groups = challenge_data.get("color_buckets") or challenge_data.get("color_groups", {})
+    legend = challenge_data.get("legend") or {
         "yellow": "U",
         "green": "D",
         "blue": "R",
@@ -73,11 +73,9 @@ def find_correct_direction(challenge_data, secret_char):
 
     for color, chars in color_groups.items():
         if secret_char in chars:
-            dir_code = legend.get(color.lower())
-            if dir_code:
-                return dir_code
+            return legend.get(color.lower(), "S")
 
-    raise ValueError(f"Secret char '{secret_char}' not found in color_groups: {color_groups}")
+    return "S"
 
 
 def post_json(url, data):

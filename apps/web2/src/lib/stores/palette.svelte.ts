@@ -40,6 +40,28 @@ export const SLOT_SHAPES: Record<SlotKey, string> = {
 	red: '■'
 };
 
+export interface ExtendedColorMeta {
+	key: string;
+	name: string;
+	hex: string;
+	shape: string;
+}
+
+export const ALL_VISUAL_COLORS: Record<string, ExtendedColorMeta> = {
+	yellow: { key: 'yellow', name: 'Amber', hex: '#F59E0B', shape: '◆' },
+	green: { key: 'green', name: 'Emerald', hex: '#10B981', shape: '▲' },
+	blue: { key: 'blue', name: 'Cobalt', hex: '#3B82F6', shape: '●' },
+	red: { key: 'red', name: 'Crimson', hex: '#EF4444', shape: '■' },
+	purple: { key: 'purple', name: 'Violet', hex: '#A855F7', shape: '★' },
+	orange: { key: 'orange', name: 'Orange', hex: '#F97316', shape: '⬢' },
+	cyan: { key: 'cyan', name: 'Cyan', hex: '#06B6D4', shape: '◉' },
+	pink: { key: 'pink', name: 'Rose', hex: '#EC4899', shape: '▼' },
+	lime: { key: 'lime', name: 'Lime', hex: '#84CC16', shape: '✚' },
+	indigo: { key: 'indigo', name: 'Indigo', hex: '#818CF8', shape: '✦' },
+	teal: { key: 'teal', name: 'Teal', hex: '#14B8A6', shape: '◈' },
+	coral: { key: 'coral', name: 'Coral', hex: '#FB7185', shape: '✖' }
+};
+
 export const PALETTE_PRESETS: PalettePreset[] = [
 	{
 		id: 'okabe-ito',

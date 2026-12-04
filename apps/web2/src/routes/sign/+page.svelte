@@ -583,7 +583,10 @@
 					</p>
 
 					<ChallengeGrid
-						buckets={v11Challenge.buckets || { red: [], green: [], blue: [], yellow: [] }}
+						buckets={v11Challenge.buckets || v11Challenge.color_groups || { red: [], green: [], blue: [], yellow: [] }}
+						colorBuckets={v11Challenge.color_buckets || null}
+						grid={v11Challenge.grid || null}
+						colors={v11Challenge.colors || null}
 						legend={v11Challenge.legend || null}
 					/>
 

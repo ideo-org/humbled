@@ -60,8 +60,8 @@ def wait_for_port(port, timeout=12.0):
 
 
 def find_direction_for_char(challenge_data, target_char):
-    color_groups = challenge_data.get("color_groups") or challenge_data.get("buckets", {})
-    legend = {
+    color_groups = challenge_data.get("color_buckets") or challenge_data.get("color_groups") or challenge_data.get("buckets", {})
+    legend = challenge_data.get("legend") or {
         "yellow": "U",
         "green": "D",
         "blue": "R",
@@ -70,10 +70,8 @@ def find_direction_for_char(challenge_data, target_char):
     }
     for color, chars in color_groups.items():
         if target_char in chars:
-            dir_code = legend.get(color.lower())
-            if dir_code:
-                return dir_code
-    raise ValueError(f"Target char '{target_char}' not found in color_groups: {color_groups}")
+            return legend.get(color.lower(), "S")
+    return "S"
 
 
 def post_json(url, data):

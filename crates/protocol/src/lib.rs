@@ -542,6 +542,8 @@ pub struct ChallengeData {
     pub total_rounds: u32,
     pub grid: String,
     pub color_groups: ChallengeColorGroups,
+    #[serde(default, skip_serializing_if = "std::collections::HashMap::is_empty")]
+    pub color_buckets: std::collections::HashMap<String, Vec<String>>,
     pub colors: std::collections::HashMap<String, String>,
     #[serde(default = "default_direction_legend")]
     pub legend: std::collections::HashMap<String, String>,
@@ -551,6 +553,46 @@ pub struct ChallengeData {
     pub key_fingerprint: String,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub correlation_id: Option<String>,
+}
+
+impl ChallengeData {
+    /// Resolves the canonical expected direction (`"U"|"D"|"L"|"R"|"S"`) for `target_char`.
+    /// Returns `"S"` (Skip) both when the character is absent from the grid and when
+    /// the character's grid color is unmapped in `self.legend` (color mismatch).
+    pub fn resolve_expected_direction(&self, target_char: char) -> String {
+        let s = target_char.to_string();
+        if !self.color_buckets.is_empty() {
+            for (color, chars) in &self.color_buckets {
+                if chars.contains(&s) {
+                    return self
+                        .legend
+                        .get(color)
+                        .cloned()
+                        .unwrap_or_else(|| "S".to_string());
+                }
+            }
+            return "S".to_string();
+        }
+        let color = if self.color_groups.yellow.contains(&s) {
+            Some("yellow")
+        } else if self.color_groups.green.contains(&s) {
+            Some("green")
+        } else if self.color_groups.blue.contains(&s) {
+            Some("blue")
+        } else if self.color_groups.red.contains(&s) {
+            Some("red")
+        } else {
+            None
+        };
+        match color {
+            Some(c) => self
+                .legend
+                .get(c)
+                .cloned()
+                .unwrap_or_else(|| "S".to_string()),
+            None => "S".to_string(),
+        }
+    }
 }
 
 #[derive(serde::Serialize, serde::Deserialize, Debug, Clone, Copy, PartialEq, Eq, Default)]
@@ -1178,13 +1220,27 @@ fn generate_dynamic_unicode_domain(target_char: char) -> Vec<char> {
     chars
 }
 
+/// Full 12-color visual palette used by hardened 1P* challenges (4 active legend colors + 8 unmapped distractor hues).
+pub const ALL_1P_STAR_COLORS: [(&str, &str); 12] = [
+    ("yellow", "#F59E0B"),
+    ("green", "#10B981"),
+    ("blue", "#3B82F6"),
+    ("red", "#EF4444"),
+    ("purple", "#A855F7"),
+    ("orange", "#F97316"),
+    ("cyan", "#06B6D4"),
+    ("pink", "#EC4899"),
+    ("lime", "#84CC16"),
+    ("indigo", "#818CF8"),
+    ("teal", "#14B8A6"),
+    ("coral", "#FB7185"),
+];
+
 pub fn default_color_hex_map() -> std::collections::HashMap<String, String> {
-    let mut map = std::collections::HashMap::new();
-    map.insert("red".to_string(), "#EF4444".to_string());
-    map.insert("green".to_string(), "#10B981".to_string());
-    map.insert("blue".to_string(), "#3B82F6".to_string());
-    map.insert("yellow".to_string(), "#F59E0B".to_string());
-    map
+    ALL_1P_STAR_COLORS
+        .iter()
+        .map(|(k, v)| ((*k).to_string(), (*v).to_string()))
+        .collect()
 }
 
 pub fn default_direction_legend() -> std::collections::HashMap<String, String> {
@@ -1197,8 +1253,7 @@ pub fn default_direction_legend() -> std::collections::HashMap<String, String> {
     map
 }
 
-/// 1P* per-round legend rotation: generates a fresh random permutation of 4 colors to 4 directions.
-/// Defeats CCTV / shoulder-surfing 1:1 bijection attacks.
+/// 1P* legacy 4-color legend rotation (bijection over RGBY -> U/D/L/R).
 pub fn generate_rotated_legend<R: rand::Rng>(
     rng: &mut R,
 ) -> std::collections::HashMap<String, String> {
@@ -1210,6 +1265,26 @@ pub fn generate_rotated_legend<R: rand::Rng>(
     let mut legend = std::collections::HashMap::with_capacity(5);
     for (color, dir) in colors.iter().zip(directions.iter()) {
         legend.insert((*color).to_string(), (*dir).to_string());
+    }
+    legend.insert("skip".to_string(), "S".to_string());
+    legend
+}
+
+/// 1P* multi-hue legend rotation: selects 4 distinct active colors out of 12 visual colors using
+/// hardware TRNG and maps them bijectively onto `U/D/L/R` (`P(12,4) = 11,880` round legends).
+/// Characters falling into any of the remaining 8 unmapped colors (or omitted) require `Skip ("S")`.
+pub fn generate_1p_star_legend<R: rand::Rng>(
+    rng: &mut R,
+) -> std::collections::HashMap<String, String> {
+    use rand::seq::SliceRandom;
+    let mut colors: Vec<&str> = ALL_1P_STAR_COLORS.iter().map(|(c, _)| *c).collect();
+    let mut directions = ["U", "D", "L", "R"];
+    colors.shuffle(rng);
+    directions.shuffle(rng);
+
+    let mut legend = std::collections::HashMap::with_capacity(5);
+    for (color, dir) in colors.into_iter().take(4).zip(directions) {
+        legend.insert(color.to_string(), dir.to_string());
     }
     legend.insert("skip".to_string(), "S".to_string());
     legend
@@ -1228,7 +1303,7 @@ pub struct DifficultyProfile {
 
 impl DifficultyProfile {
     pub const SSH_SIGNING: Self = Self {
-        min_rounds: 3,
+        min_rounds: 2,
         round_multiplier: 1,
         throttle_base_secs: 2,
         lockout_threshold: 10,
@@ -1323,6 +1398,7 @@ fn generate_multip_challenge_from_pool<R: rand::Rng>(
     is_decoy: bool,
     round: u32,
     total_rounds: u32,
+    use_multi_hue: bool,
     mut grid_chars: Vec<char>,
     legend: &std::collections::HashMap<String, String>,
     rng: &mut R,
@@ -1353,27 +1429,87 @@ fn generate_multip_challenge_from_pool<R: rand::Rng>(
     }
 
     let mut color_groups = ChallengeColorGroups::default();
+    let mut color_buckets: std::collections::HashMap<String, Vec<String>> =
+        std::collections::HashMap::new();
     let mut secret_color = "skip".to_string();
 
-    for (i, &ch) in grid_chars.iter().enumerate() {
-        let color = match i % 4 {
-            0 => {
-                color_groups.red.push(ch.to_string());
-                "red"
+    let mut active_legend_colors: Vec<String> = legend
+        .iter()
+        .filter_map(|(k, v)| {
+            if k != "skip" && v != "S" {
+                Some(k.clone())
+            } else {
+                None
             }
-            1 => {
-                color_groups.green.push(ch.to_string());
-                "green"
-            }
-            2 => {
-                color_groups.blue.push(ch.to_string());
-                "blue"
-            }
-            _ => {
-                color_groups.yellow.push(ch.to_string());
-                "yellow"
-            }
+        })
+        .collect();
+    active_legend_colors.sort();
+
+    let mut color_slots: Vec<&str> = Vec::with_capacity(64);
+    if !use_multi_hue {
+        for i in 0..64 {
+            color_slots.push(match i % 4 {
+                0 => "red",
+                1 => "green",
+                2 => "blue",
+                _ => "yellow",
+            });
+        }
+    } else {
+        // Multi-hue 1P* (12 visual hues across 64 characters):
+        // Each of the 4 active legend hues holds 13 chars (52 total -> ~20.3% per direction),
+        // while the 8 unmapped distractor hues hold 12 chars (18.75% natural Skip rate <= 20%),
+        // eliminating any Skip-spam statistical advantage while preserving 11,880 round legends.
+        let unmapped_colors: Vec<&str> = ALL_1P_STAR_COLORS
+            .iter()
+            .map(|(c, _)| *c)
+            .filter(|c| !active_legend_colors.iter().any(|a| a == c))
+            .collect();
+        let per_active = if active_legend_colors.is_empty() {
+            0
+        } else if active_legend_colors.len() == 4 {
+            13
+        } else if active_legend_colors.len() <= 3 {
+            14
+        } else {
+            (64usize.saturating_sub(unmapped_colors.len().max(1))) / active_legend_colors.len()
         };
+        for active in &active_legend_colors {
+            let static_name = ALL_1P_STAR_COLORS
+                .iter()
+                .find(|(c, _)| *c == active.as_str())
+                .map(|(c, _)| *c)
+                .unwrap_or("yellow");
+            for _ in 0..per_active {
+                if color_slots.len() < 64 {
+                    color_slots.push(static_name);
+                }
+            }
+        }
+        let mut idx = 0usize;
+        while color_slots.len() < 64 {
+            if unmapped_colors.is_empty() {
+                color_slots.push(ALL_1P_STAR_COLORS[idx % ALL_1P_STAR_COLORS.len()].0);
+            } else {
+                color_slots.push(unmapped_colors[idx % unmapped_colors.len()]);
+            }
+            idx += 1;
+        }
+        color_slots.shuffle(rng);
+    }
+
+    for (&ch, &color) in grid_chars.iter().zip(color_slots.iter()) {
+        color_buckets
+            .entry(color.to_string())
+            .or_default()
+            .push(ch.to_string());
+        match color {
+            "red" => color_groups.red.push(ch.to_string()),
+            "green" => color_groups.green.push(ch.to_string()),
+            "blue" => color_groups.blue.push(ch.to_string()),
+            "yellow" => color_groups.yellow.push(ch.to_string()),
+            _ => {}
+        }
         if !is_decoy && ch == target_char {
             secret_color = color.to_string();
         }
@@ -1396,6 +1532,7 @@ fn generate_multip_challenge_from_pool<R: rand::Rng>(
         total_rounds,
         grid: grid_str,
         color_groups,
+        color_buckets,
         colors: default_color_hex_map(),
         legend: legend.clone(),
         directions: vec![
@@ -1444,6 +1581,7 @@ pub fn generate_multip_challenge_with_preset<R: rand::Rng>(
         false,
         round,
         total_rounds,
+        true,
         grid_chars,
         legend,
         rng,
@@ -1476,6 +1614,7 @@ pub fn generate_multip_challenge_with_decoy<R: rand::Rng>(
         is_decoy,
         round,
         total_rounds,
+        true,
         grid_chars,
         legend,
         rng,
@@ -1525,16 +1664,23 @@ pub fn generate_1p_challenge_with_preset<R: rand::Rng>(
     legend: &std::collections::HashMap<String, String>,
     rng: &mut R,
 ) -> (ChallengeData, String) {
-    generate_multip_challenge_with_preset(
+    let mut grid_chars = preset.characters();
+    if !grid_chars.contains(&secret_char) {
+        let idx = rng.gen_range(0..grid_chars.len());
+        grid_chars[idx] = secret_char;
+    }
+    generate_multip_challenge_from_pool(
         session_id,
         challenge_id,
         payload_digest,
         key_fingerprint,
         timeout_remaining_secs,
         secret_char,
+        false,
         1,
         1,
-        preset,
+        false,
+        grid_chars,
         legend,
         rng,
     )
@@ -1552,15 +1698,19 @@ pub fn generate_1p_challenge<R: rand::Rng>(
     legend: &std::collections::HashMap<String, String>,
     rng: &mut R,
 ) -> (ChallengeData, String) {
-    generate_multip_challenge(
+    let grid_chars = resolve_domain_for_char(secret_char);
+    generate_multip_challenge_from_pool(
         session_id,
         challenge_id,
         payload_digest,
         key_fingerprint,
         timeout_remaining_secs,
         secret_char,
+        false,
         1,
         1,
+        false,
+        grid_chars,
         legend,
         rng,
     )
@@ -2398,11 +2548,11 @@ Eagp7/dv/A6/Qyk8noDDgO4fO5RNSIRGh0vPbbt3g8BJf+Ub2mqVCiFoDUhbC3YVYqmMqm\n\
 
     #[test]
     fn test_1p_star_difficulty_profiles_and_escalation() {
-        // SSH signing starts at min 3 rounds, escalates with recent failures
-        assert_eq!(DifficultyProfile::SSH_SIGNING.compute_rounds(1, 0), 3);
-        assert_eq!(DifficultyProfile::SSH_SIGNING.compute_rounds(2, 0), 3);
+        // SSH signing is variadic: starts at min 2 rounds, scales with passphrase length and recent failures
+        assert_eq!(DifficultyProfile::SSH_SIGNING.compute_rounds(1, 0), 2);
+        assert_eq!(DifficultyProfile::SSH_SIGNING.compute_rounds(2, 0), 2);
         assert_eq!(DifficultyProfile::SSH_SIGNING.compute_rounds(6, 0), 6);
-        assert_eq!(DifficultyProfile::SSH_SIGNING.compute_rounds(1, 3), 6);
+        assert_eq!(DifficultyProfile::SSH_SIGNING.compute_rounds(1, 3), 5);
         assert_eq!(DifficultyProfile::SSH_SIGNING.compute_rounds(1, 50), 30);
 
         // Admin/Config is strictly stronger
@@ -2448,5 +2598,62 @@ Eagp7/dv/A6/Qyk8noDDgO4fO5RNSIRGh0vPbbt3g8BJf+Ub2mqVCiFoDUhbC3YVYqmMqm\n\
         assert!(!chal.grid.contains('h'));
         assert_eq!(exp, "S");
         assert_eq!(chal.legend, legend);
+    }
+
+    #[test]
+    fn test_1p_star_multi_hue_skip_and_legend_hardening() {
+        let mut rng = rand::thread_rng();
+        let mut seen_active_colors = std::collections::HashSet::new();
+        let mut saw_unmapped_skip = false;
+
+        for r in 1..=48u32 {
+            let legend = generate_1p_star_legend(&mut rng);
+            assert_eq!(legend.get("skip").map(String::as_str), Some("S"));
+            let active_keys: Vec<&String> =
+                legend.keys().filter(|k| k.as_str() != "skip").collect();
+            assert_eq!(
+                active_keys.len(),
+                4,
+                "Expected 4 active legend colors out of 12 hues"
+            );
+            for k in &active_keys {
+                seen_active_colors.insert((*k).clone());
+            }
+
+            let (chal, expected) = generate_multip_challenge_with_decoy(
+                "sess-multihue",
+                "chal-mh",
+                "digest",
+                "fp",
+                60,
+                'K',
+                false,
+                r,
+                48,
+                &legend,
+                &mut rng,
+            );
+            assert_eq!(chal.grid.chars().count(), 64);
+            assert_eq!(chal.color_buckets.len(), 12);
+            let total_chars: usize = chal.color_buckets.values().map(Vec::len).sum();
+            assert_eq!(total_chars, 64);
+            for k in active_keys {
+                assert_eq!(chal.color_buckets[k].len(), 13);
+            }
+            assert_eq!(chal.resolve_expected_direction('K'), expected);
+            if expected == "S" {
+                saw_unmapped_skip = true;
+            }
+        }
+
+        assert!(
+            seen_active_colors.len() >= 8,
+            "Expected wide rotation across 12 visual hues, saw {:?}",
+            seen_active_colors
+        );
+        assert!(
+            saw_unmapped_skip,
+            "Expected unmapped non-legend colors to trigger Skip ('S') even when target char is present"
+        );
     }
 }

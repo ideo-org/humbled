@@ -33,15 +33,16 @@ The original **1P (1-Letter Password)** protocol introduced a zero-knowledge, So
 
 ## 3. Core 1P* Mechanisms
 
-### 3.1 Per-Round TRNG Legend Rotation (`generate_rotated_legend`)
+### 3.1 Multi-Hue Distractor Grid & Hardware TRNG Subset Legend (`generate_1p_star_legend`)
 
-In every round $r \in \{1, \dots, n\}$, the Verifier draws randomness from `DabaoTrng` to generate a fresh random bijection $\pi_r$:
+In every round $r \in \{1, \dots, n\}$, the Verifier draws fresh entropy from `DabaoTrng` (NIST SP 800-90B continuous health checks) to select **4 active colors** out of **12 distinct visual hues** (`yellow`, `green`, `blue`, `red`, `purple`, `orange`, `cyan`, `pink`, `lime`, `indigo`, `teal`, `coral`) and maps them bijectively onto $\{\text{U}, \text{D}, \text{L}, \text{R}\}$:
 
-$$\pi_r : \{\text{yellow}, \text{green}, \text{blue}, \text{red}\} \xrightarrow{\text{random permutation}} \{\text{U}, \text{D}, \text{L}, \text{R}\}, \quad \pi_r(\text{skip}) = \text{S}$$
+$$\pi_r : \{c_{i_1}, c_{i_2}, c_{i_3}, c_{i_4}\} \xrightarrow{\text{TRNG random bijection}} \{\text{U}, \text{D}, \text{L}, \text{R}\}, \quad \pi_r(c_{\text{other}}) = \pi_r(\text{absent}) = \text{S}$$
 
-- The client UI (`ChallengeGrid.svelte`) has **zero hardcoded color-to-direction mappings**; it renders strictly from `challenge.legend` for the current round.
-- The directional keypad (`DirectionPad.svelte`) is **strictly monochrome/color-neutral** so no visual color cue appears on input controls under camera observation.
-- Even across consecutive rounds within the *same* session, the same color (e.g., `Emerald`) maps to completely different directions.
+- **`11,880` Per-Round Legend Combinations ($P(12, 4)$):** With `3×` more visual hues (`12`) scattered across the 64 tiles than active entries (`4`) in the round legend, an observer cannot deduce color-to-direction mappings across `2–3` surveillance sessions.
+- **Exact $1/5$ Probability Parity & Anti-Skip-Spam Quota:** Each of the `4` active legend hues holds **`13` characters** (`52` total -> `20.31%` per direction `U/D/L/R`), while the **`8` unmapped distractor hues hold `12` characters** (`18.75%` unmapped-color `Skip` rate $\le 1/5$). Furthermore, `SignerInner::generate_guarded_1p_star_round` enforces an explicit Skip quota per session (`<= floor(total_rounds / 2)`) and re-draws with `DabaoTrng` whenever needed so **no multi-round session can ever be solved by all-`Skip` (`0%` Skip-spam success rate)** — eliminating any statistical shortcut below the uniform SHA-like $5^{-n}$ difficulty floor.
+- **Spatial Interleaving (`ChallengeGrid.svelte`):** All `12` visual hues are interleaved in TRNG grid order across `Honeycomb`, `Radar Dial`, `Orbital`, `Spiral`, and `Matrix` with **no** quadrant clustering (`UP/DOWN/LEFT/RIGHT` boxes removed).
+- **Color-Neutral Keypad (`DirectionPad.svelte`):** Directional controls remain strictly monochrome so no key reveals a hue under camera surveillance.
 
 ### 3.2 Arbitrary-Length Passwords with Cyclic Indexing & Decoy Rounds
 
@@ -67,18 +68,17 @@ $$c_{\text{target}}(r) = P[(r - 1) \bmod L]$$
 
 | Purpose | Min Rounds ($n_{\min}$) | Multiplier ($\mu$) | Base Throttle | Lockout Threshold | Lockout Duration |
 |---|---|---|---|---|---|
-| `SSH_SIGNING` | `3` | `1` | `2s` | `10` consecutive fails | `900s` (15 min) |
+| `SSH_SIGNING` | `2` (variadic floor) | `1` | `2s` | `10` consecutive fails | `900s` (15 min) |
 | `ADMIN_CONFIG` | `6` | `2` | `4s` | `5` consecutive fails | `1800s` (30 min) |
 | `KEY_MANAGEMENT` | `8` | `3` | `4s` | `3` consecutive fails | `3600s` (1 hour) |
 
-Effective rounds for a session are computed dynamically using recent failures $f_{\text{recent}}$ tracked inside a **3600-second (1-hour) sliding window**, with configurable round timeout $t_{\text{round}} \in [10, 60]$ seconds (default `60s/round`):
+Effective rounds for a session are computed **variadically** (`compute_rounds`), starting at a minimum of **2 rounds** and scaling with passphrase length $L$ plus persistent escalation penalty $f_{\text{recent}}$ (**never decays or resets after 24 hours**), with configurable round timeout $t_{\text{round}} \in [10, 60]$ seconds (**default `30s/round`**):
 
 $$n = \min\Big(n_{\max},\; \max\big(n_{\min},\; L \cdot \mu\big) + f_{\text{recent}}\Big), \quad n_{\max} = 30$$
 
-- `SSH_SIGNING` defaults to $n_{\min} = 3$ (range `1–30`; onboarding displays security warnings for `1–2` rounds pending upcoming Trusted Device & Passkey attestation).
-- Each failed verification increments $f_{\text{recent}}$ (increasing the required rounds for subsequent attempts up to $30$ rounds, where $(1/5)^{30} \approx 1.07 \times 10^{-21}$).
+- `SSH_SIGNING` is variadic: starts at **$n_{\min} = 2$** and auto-escalates `+1` round after every failure persistently up to $30$ rounds ($5^{30} \approx 9.31 \times 10^{20}$). Because time never clears $f_{\text{recent}}$, **no attacker ever gets repeated 2-round attempts**, even by waiting weeks between guesses. Every failed guess also emits `[SECURITY ALERT] BRUTEFORCE_ATTEMPT` / `BRUTEFORCE_LOCKOUT` events surfaced live in the Humbled console (`/` & `/settings`).
 - Wrong, consumed, or cancelled 6-digit device PIN claims are diverted into **constant-shape shadow sessions** (`ShadowSession`) that run all $n$ rounds and reject uniformly on the final round without leaking PIN validity or visual error details.
-- A full successful verification resets both consecutive failures and $f_{\text{recent}}$ back to `0`.
+- A full successful verification clears `consecutive_failures` and steps $f_{\text{recent}}$ down **exponentially** (`step_down_escalation`, e.g. from `30` rounds at base 2: **`30 -> 10 -> 5 -> 3 -> 2`**).
 
 ### 3.4 Exponential Backoff & Adaptive Lockout (`ExponentialThrottle`)
 
@@ -89,11 +89,27 @@ $$n = \min\Big(n_{\max},\; \max\big(n_{\min},\; L \cdot \mu\big) + f_{\text{rece
 
 $$\text{delay}(k) = \min\big(60\text{s},\; t_{\text{base}} \cdot 2^{\min(k, 6)}\big)$$
 
-  - SSH progression: `2s -> 4s -> 8s -> 16s -> 32s -> 60s`
-  - Admin progression: `4s -> 8s -> 16s -> 32s -> 60s`
-- **Lockout:**
-  - Reaching `lockout_threshold` triggers `SignerError::LockedOut` for `900s` (SSH) or `1800s` (Admin).
-  - Reaching `20` consecutive failures triggers a `3600s` high-abuse security lockout and emits a `[SIMULATED HARDWARE EVENT] TAMPER_LOCKOUT` audit record.
+  - SSH progression (`k = 0..9` before lockout): `2s, 4s, 8s, 16s, 32s, 60s, 60s, 60s, 60s` = `302s` (`5m 02s`) cumulative backoff, plus `900s` (`15m 00s`) lockout on failure `10` = **`1,202s` (`20m 02s`) per 10-guess cycle**.
+  - Admin progression (`k = 0..4` before lockout): `4s, 8s, 16s, 32s` = `60s`, plus `1,800s` (`30m`) lockout on failure `5` = **`1,860s` (`31m 00s`) per 5-guess cycle**.
+- **Lockout & Persistent Escalation:**
+  - Reaching `lockout_threshold` triggers `SignerError::LockedOut` for `900s` (SSH) or `1800s` (Admin), then resets `consecutive_failures` cooldown on expiry while **preserving escalated rounds (`f_recent`) indefinitely** (only full session recovery steps it down exponentially).
+  - Reaching `TAMPER_LOCKOUT_THRESHOLD = 20` consecutive failures (when configured threshold >= 20) triggers a `TAMPER_LOCKOUT_SECS = 3600s` (1-hour) tamper lockout and records `[SIMULATED HARDWARE EVENT] TAMPER_LOCKOUT`.
+
+### 3.5 Sequential Hardware Lock (`SignerError::Busy`), `Skip` Entropy & Geometric Attack Resistance
+
+1. **Aggressive Single-Session Lock (`SignerError::Busy`):** Only one active challenge session may exist at any moment (`services/signer/src/lib.rs:885-898, 1057-1060`). Parallel cracking is impossible, while clean in-session round progression stays frictionless (`check_admission_for_round`).
+2. **Geometric Escalation Bound (Lifetime Guarantee, Zero Time-Reset):** Because each failed guess permanently raises the required round count $n_k = \max(2, L) + (k - 1)$ with **no 24-hour reset**, any sequence of attacks (fast or arbitrarily slow over years) converges irreversibly to $30$ rounds ($5^{30} \approx 9.31 \times 10^{20}$ combinations), bounding cumulative lifetime success probability to a small geometric sum:
+   $$\sum_{k=1}^{30 - n_{\text{base}}} 5^{-(n_{\text{base}} + k - 1)} < \frac{5^{-n_{\text{base}}}}{1 - 1/5} = \frac{5}{4} \cdot 5^{-n_{\text{base}}}$$
+3. **Guarded Skip-Round & Multi-Hue Ambiguity Amplification:** On every round, `Skip (S)` preserves **`<= 20%` probability parity** (`18.75%` unmapped rate across `8` unmapped hues out of `12`, vs `13` chars / `20.31%` per cardinal bucket), yielding **`42+` surviving candidates** per `Skip` round and `$11,880$` possible per-round legends ($P(12,4)$) against partial observation — while `SignerInner::generate_guarded_1p_star_round` enforces `max_skips = floor(total_rounds / 2)` via hardware TRNG re-iteration so **all-`Skip` guessing succeeds `0%` of the time**.
+
+| Passphrase Profile ($n_{\text{base}}$) | Attempt #1 Hit Odds | Total **Lifetime** Win Ceiling *(Any Speed or Multi-Year Slow Drip)* | Step-Down Path From `30` Rounds *(Per Cleared Session)* | Escalation Saturation Ceiling |
+|---|---|---|---|---|
+| **Variadic `2+` Floor** ($L \le 2$) | $4.00\%$ | **Strict `< 5.0%`** ($\sum 5^{-k}$) before locking permanently at $5^{30}$ | **`30 -> 10 -> 5 -> 3 -> 2`** | `30` rounds ($5^{30} \approx 9.31\times 10^{20}$) |
+| **`4`-Char Variadic** ($L = 4$) | $0.16\%$ | **Strict `< 0.20%`** | **`30 -> 11 -> 6 -> 5 -> 4`** | `30` rounds ($5^{30}$) |
+| **`5+`-Char Variadic** *(Recommended)* | $0.032\%$ | **Strict `< 0.040%`** | **`30 -> 12 -> 7 -> 6 -> 5`** | `30` rounds ($5^{30}$) |
+| **`6`-Char / Admin** | $0.0064\%$ | **Strict `< 0.0080%`** | **`30 -> 13 -> 8 -> 7 -> 6`** | `30` rounds ($5^{30}$) |
+
+- **Lost-Device Alerting & SLA:** Every failed attempt logs `[SECURITY ALERT] BRUTEFORCE_ATTEMPT` / `BRUTEFORCE_LOCKOUT` telemetry (surfaced in the `/` desktop & `/settings` alerts). Because escalation never decays back to baseline with time, attackers cannot wait out `24h` windows to bypass it (`< 5%` to `< 0.04%` lifetime cap before latching $5^{30}$), while legitimate owners clear back down via exponential step-down (`30 -> 10 -> 5 -> 3 -> 2`). Operators should revoke lost SSH keys as soon as possible.
 
 ---
 
@@ -101,7 +117,7 @@ $$\text{delay}(k) = \min\big(60\text{s},\; t_{\text{base}} \cdot 2^{\min(k, 6)}\
 
 ### 4.1 `ChallengeData` (`Opcode::GetChallenge = 0x07`, `Opcode::ClaimDeviceCode = 0x17`)
 
-Adds per-round `legend` without revealing the target character, password length, or decoy status:
+Adds per-round `legend` (3 active hues out of 12) and `color_buckets` across all 12 hues without revealing `target_char`, password length, or decoy status:
 
 ```json
 {
@@ -116,17 +132,20 @@ Adds per-round `legend` without revealing the target character, password length,
     "blue": ["..."],
     "yellow": ["..."]
   },
+  "color_buckets": {
+    "yellow": ["..."], "green": ["..."], "blue": ["..."], "red": ["..."],
+    "purple": ["..."], "orange": ["..."], "cyan": ["..."], "pink": ["..."],
+    "lime": ["..."], "indigo": ["..."], "teal": ["..."], "coral": ["..."]
+  },
   "colors": {
-    "red": "#EF4444",
-    "green": "#10B981",
-    "blue": "#3B82F6",
-    "yellow": "#F59E0B"
+    "red": "#EF4444", "green": "#10B981", "blue": "#3B82F6", "yellow": "#F59E0B",
+    "purple": "#A855F7", "orange": "#F97316", "cyan": "#06B6D4", "pink": "#EC4899",
+    "lime": "#84CC16", "indigo": "#818CF8", "teal": "#14B8A6", "coral": "#FB7185"
   },
   "legend": {
-    "yellow": "L",
-    "green": "U",
-    "blue": "R",
-    "red": "D",
+    "purple": "L",
+    "cyan": "U",
+    "coral": "R",
     "skip": "S"
   },
   "directions": ["U", "D", "L", "R", "S"],
@@ -151,13 +170,15 @@ HTTP REST counterparts on both `humbled-agent` (`apps/agent/src/http_bridge.rs`)
 
 ## 5. Security Comparison: 1P vs. 1P*
 
-| Security Property | Base 1P (`95f2142`) | 1P* (Hardened) |
+| Security Property | Base 1P (`95f2142`) | 1P* (Multi-Hue Hardened) |
 |---|---|---|
-| **Default SSH Challenge Keyspace** | $5^1 = 5$ (single round) | $5^3 = 125$ minimum, escalating with failures |
-| **Default Admin/Config Keyspace** | $5^1 = 5$ | $5^6 = 15,625$ minimum, escalating with failures |
-| **Legend Mapping** | Static 1:1 (`yellow=U`, etc.) | TRNG-shuffled per round (`generate_rotated_legend`) |
+| **Default SSH Challenge Keyspace** | $5^1 = 5$ (fixed single round) | **Variadic starting at $2$ rounds** ($\max(2, L) + f_{\text{recent}}$, up to $5^{30}$) at `30s/round` default |
+| **Brute-Force User Alerts** | Silent until fail-closed | Real-time `[SECURITY ALERT] BRUTEFORCE_ATTEMPT` / `BRUTEFORCE_LOCKOUT` telemetry & UI banners |
+| **Default Admin/Config Keyspace** | $5^1 = 5$ | $5^6 = 15,625$ minimum, escalating to $5^{30}$ on failures |
+| **Grid Hues vs. Legend Keys** | Static 1:1 (`4` hues = `4` legend entries; `4!` = 24) | **`12` visual hues**, `4` active rotated legend keys (**`11,880`** round legends), `8` unmapped `Skip` hues (`<= 20%` parity) |
+| **Skip (`S`) Triggers** | Absent character only | Both **absent character** AND **unmapped tile color** (`18.75% <= 20%` parity, capped at `floor(rounds / 2)` -> `0%` all-`Skip` spam) |
+| **Spatial Clustering / Quadrant Leaks** | Colored direction clusters | Shuffled mosaic order across all 5 visualizations (`ChallengeGrid.svelte`) |
 | **Keypad Color Leakage** | Color-coded direction buttons | Strictly monochrome / color-neutral buttons |
-| **CCTV 2–3 Session Secret Recovery** | Vulnerable via bucket intersection | Defeated (per-round legend permutation + decoys) |
-| **Throttle & Lockout** | Flat `2s`, unlimited retries | Exponential (`2s..60s`) + 15m/30m/1h lockouts |
+| **Concurrency & Lockout** | Flat `2s`, unlimited retries | Single active session lock (`Busy`), exponential backoff (`2s..60s`) + `15m`/`30m`/`1h` lockouts |
 | **Config Authorization** | No policy gating | 6+ round `ADMIN_CONFIG` challenge + `admin_token` |
 | **Password Support** | Single char / fixed rounds | $1\text{–}64$ UTF-8 chars, cyclic + decoy Skip rounds |

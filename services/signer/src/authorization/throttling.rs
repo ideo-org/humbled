@@ -1,9 +1,11 @@
-//! 1P* Exponential Verification Throttling & Adaptive Lockout
+//! 1P* Exponential Verification Throttling, Persistent Escalation & Adaptive Lockout
 //!
-//! Replaces flat throttling with exponential backoff, 1-hour failure sliding window
-//! (for adaptive round escalation), and temporary/tamper lockouts:
+//! Replaces flat throttling with exponential backoff, non-decaying round escalation,
+//! exponential step-down recovery on full authentication, and temporary/tamper lockouts:
 //! - Base interval: 2s (SSH signing) / 4s (Admin/Config)
 //! - Exponential backoff on consecutive failures: 2s -> 4s -> 8s -> 16s -> 32s -> 60s
+//! - Persistent failure escalation: rounds NEVER reset on wall-clock timers (no 24h reset);
+//!   each cleared full session steps escalation down exponentially (e.g. 30 -> 10 -> 5 -> 3 -> 2)
 //! - Lockout after threshold consecutive failures (10 fails -> 15m SSH, 5 fails -> 30m Admin)
 //! - High-abuse tamper lockout at 20 consecutive failures (1 hour)
 
@@ -14,7 +16,7 @@ use thiserror::Error;
 use web_time::{Duration, Instant};
 
 pub const MIN_VERIFICATION_INTERVAL: Duration = Duration::from_millis(2000);
-pub const SLIDING_WINDOW_SECS: u64 = 3600;
+pub const MAX_ESCALATION_PENALTY: u32 = 30;
 pub const MAX_BACKOFF_SECS: u64 = 60;
 pub const TAMPER_LOCKOUT_THRESHOLD: u32 = 20;
 pub const TAMPER_LOCKOUT_SECS: u64 = 3600;
@@ -36,7 +38,6 @@ pub struct ExponentialThrottle {
     base_interval: Duration,
     consecutive_failures: u32,
     recent_failures: u32,
-    window_start: Option<Instant>,
     lockout_until: Option<Instant>,
     lockout_threshold: u32,
     lockout_duration: Duration,
@@ -66,11 +67,22 @@ impl ExponentialThrottle {
             base_interval,
             consecutive_failures: 0,
             recent_failures: 0,
-            window_start: None,
             lockout_until: None,
             lockout_threshold: lockout_threshold.max(1),
             lockout_duration,
             last_verified_round: None,
+        }
+    }
+
+    /// Exponential step-down decay of escalated round penalty upon clearing a full valid session.
+    /// Never resets to zero in one shot from heavy escalation (e.g. from +28 at base 2 -> 30 rounds:
+    /// 30 -> 10 (+8) -> 5 (+3) -> 3 (+1) -> 2 (+0)).
+    pub fn step_down_escalation(current: u32) -> u32 {
+        match current {
+            0 | 1 => 0,
+            2..=5 => current / 2,
+            6..=9 => (current + 1) / 3,
+            n => (n * 3) / 10,
         }
     }
 
@@ -87,14 +99,9 @@ impl ExponentialThrottle {
         Duration::from_secs(base_secs.saturating_mul(mult).min(MAX_BACKOFF_SECS))
     }
 
-    /// Returns number of failures in the active 1-hour sliding window (used to escalate rounds).
+    /// Returns active failure-escalation penalty rounds.
+    /// Does NOT decay or reset after 24 hours; only exponential step-down on valid auth reduces it.
     pub fn recent_failures(&mut self) -> u32 {
-        if let Some(start) = self.window_start {
-            if Instant::now().duration_since(start) >= Duration::from_secs(SLIDING_WINDOW_SECS) {
-                self.recent_failures = 0;
-                self.window_start = None;
-            }
-        }
         self.recent_failures
     }
 
@@ -166,22 +173,24 @@ impl ExponentialThrottle {
         self.last_verified_round = Some((session_id.to_string(), round));
     }
 
-    /// Records a failed verification attempt, updating exponential backoff, sliding window,
-    /// and lockout state. Returns `true` if the tamper-level lockout threshold was reached.
+    /// Records a failed verification attempt, updating exponential backoff, persistent
+    /// round escalation (capped at `MAX_ESCALATION_PENALTY`), and lockout state.
     pub fn record_failure(&mut self) -> bool {
+        self.record_failure_with_cap(MAX_ESCALATION_PENALTY)
+    }
+
+    /// Records a failed verification attempt while capping persistent round escalation at
+    /// `max_escalation` (so reaching the 30-round ceiling does not trap recovery above 30).
+    /// Escalated rounds NEVER reset after 24 hours; only clearing sessions steps them down.
+    /// Returns `true` if the tamper-level lockout threshold was reached.
+    pub fn record_failure_with_cap(&mut self, max_escalation: u32) -> bool {
         let now = Instant::now();
         self.consecutive_failures = self.consecutive_failures.saturating_add(1);
         self.last_verified_round = None;
-
-        match self.window_start {
-            Some(start) if now.duration_since(start) < Duration::from_secs(SLIDING_WINDOW_SECS) => {
-                self.recent_failures = self.recent_failures.saturating_add(1);
-            }
-            _ => {
-                self.window_start = Some(now);
-                self.recent_failures = 1;
-            }
-        }
+        self.recent_failures = self
+            .recent_failures
+            .saturating_add(1)
+            .min(max_escalation.min(MAX_ESCALATION_PENALTY));
 
         if !self.base_interval.is_zero() {
             if self.consecutive_failures >= TAMPER_LOCKOUT_THRESHOLD {
@@ -195,18 +204,59 @@ impl ExponentialThrottle {
         false
     }
 
-    /// Resets failure counters upon full authentication success.
+    /// Clears temporary failure backoff/lockout and steps down round escalation exponentially
+    /// upon full authentication success (`30 -> 10 -> 5 -> 3 -> 2` rounds at baseline 2).
     pub fn record_success(&mut self) {
         self.consecutive_failures = 0;
-        self.recent_failures = 0;
-        self.window_start = None;
+        self.recent_failures = Self::step_down_escalation(self.recent_failures);
         self.lockout_until = None;
         self.last_verified_round = None;
     }
 
-    /// Resets attempt timer and failure counters (for test fixtures only).
+    /// Resets attempt timer and all failure counters (for test fixtures only).
     pub fn reset_for_test(&mut self) {
         self.last_attempt = None;
-        self.record_success();
+        self.consecutive_failures = 0;
+        self.recent_failures = 0;
+        self.lockout_until = None;
+        self.last_verified_round = None;
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn test_exponential_step_down_decay_from_max_escalation() {
+        let mut throttle = ExponentialThrottle::new(Duration::ZERO);
+        for _ in 0..50 {
+            throttle.record_failure_with_cap(28); // saturates at 30 rounds for base=2
+        }
+        assert_eq!(throttle.recent_failures(), 28);
+
+        // Clearing 30 rounds -> 10 (+8), clear 10 -> 5 (+3), clear 5 -> 3 (+1), clear 3 -> 2 (0)
+        throttle.record_success();
+        assert_eq!(throttle.recent_failures(), 8);
+        throttle.record_success();
+        assert_eq!(throttle.recent_failures(), 3);
+        throttle.record_success();
+        assert_eq!(throttle.recent_failures(), 1);
+        throttle.record_success();
+        assert_eq!(throttle.recent_failures(), 0);
+    }
+
+    #[test]
+    fn test_step_down_is_strictly_decreasing_and_monotonic() {
+        let mut prev_next = 0;
+        for p in 1..=30u32 {
+            let next = ExponentialThrottle::step_down_escalation(p);
+            assert!(next < p, "step_down({p}) = {next} must decrease");
+            assert!(
+                next >= prev_next,
+                "step_down must be monotonic non-decreasing: {next} < {prev_next}"
+            );
+            prev_next = next;
+        }
     }
 }

@@ -28,26 +28,7 @@ fn now_secs() -> u64 {
 }
 
 fn solve_challenge(challenge: &ChallengeData, secret_char: char) -> String {
-    let s = secret_char.to_string();
-    let color = if challenge.color_groups.yellow.contains(&s) {
-        Some("yellow")
-    } else if challenge.color_groups.green.contains(&s) {
-        Some("green")
-    } else if challenge.color_groups.blue.contains(&s) {
-        Some("blue")
-    } else if challenge.color_groups.red.contains(&s) {
-        Some("red")
-    } else {
-        None
-    };
-    match color {
-        Some(c) => challenge
-            .legend
-            .get(c)
-            .cloned()
-            .unwrap_or_else(|| "S".to_string()),
-        None => "S".to_string(),
-    }
+    challenge.resolve_expected_direction(secret_char)
 }
 
 fn complete_v05_rounds(
@@ -259,9 +240,14 @@ fn test_tc05_invalid_visual_plus_invalid_totp() {
         })
         .unwrap();
 
+    let chal = signer.get_challenge(&begin.session_id).unwrap();
+    let expected = solve_challenge(&chal, DEFAULT_SECRET_CHAR);
+    let wrong_visual = if expected == "U" { "D" } else { "U" };
+
     let sub = signer
         .submit_response(
-            &SubmitResponsePayload::new(begin.session_id, 1, "S").with_totp("123456".to_string()),
+            &SubmitResponsePayload::new(begin.session_id, 1, wrong_visual)
+                .with_totp("123456".to_string()),
         )
         .unwrap();
 
