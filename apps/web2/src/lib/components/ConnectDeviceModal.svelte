@@ -355,7 +355,29 @@
 						</button>
 					</div>
 
-					{#if deviceStore.isConnected}
+					{#if !deviceStore.isConnected}
+						<div class="pt-2 flex flex-wrap justify-between items-center gap-2 border-t border-outline-variant/40 text-xs font-mono">
+							<button
+								type="button"
+								onclick={() => deviceStore.openAssistant()}
+								class="text-primary hover:underline cursor-pointer"
+							>
+								Open Bluetooth Setup Assistant…
+							</button>
+							{#if deviceStore.assistantDismissed}
+								<button
+									type="button"
+									onclick={() => {
+										deviceStore.resetAssistantPreference();
+										deviceStore.openAssistant();
+									}}
+									class="text-on-surface-variant hover:text-on-surface cursor-pointer"
+								>
+									Re-enable Startup Prompt
+								</button>
+							{/if}
+						</div>
+					{:else}
 						<div class="pt-2 flex justify-between items-center border-t border-outline-variant/40 text-xs font-mono">
 							<button
 								type="button"

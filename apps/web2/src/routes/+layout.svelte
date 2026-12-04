@@ -13,9 +13,11 @@
 	import { page } from '$app/state';
 	import favicon from '#lib/assets/favicon.svg';
 	import AppIcon, { type AppIconKind } from '#lib/components/AppIcon.svelte';
+	import BluetoothAssistant from '#lib/components/BluetoothAssistant.svelte';
 	import ConnectDeviceModal from '#lib/components/ConnectDeviceModal.svelte';
 	import HumbledMark from '#lib/components/HumbledMark.svelte';
 	import Icon from '#lib/components/Icon.svelte';
+	import LaunchpadModal from '#lib/components/LaunchpadModal.svelte';
 	import ProtocolGuideModal from '#lib/components/ProtocolGuideModal.svelte';
 	import StoryCrawlModal from '#lib/components/StoryCrawlModal.svelte';
 	import { desktopStore } from '#lib/stores/desktop.svelte.js';
@@ -30,26 +32,8 @@
 	let appearance = $state<AppearanceMode>('dark');
 	let nowText = $state('—');
 
-	const dockApps = [
-		{ href: '/home', label: 'Home.app', icon: 'home' as AppIconKind, match: (p: string) => p.startsWith('/home') },
-		{
-			href: '/mission',
-			label: 'Mission.app',
-			icon: 'mission' as AppIconKind,
-			match: (p: string) => p.startsWith('/mission')
-		},
-		{
-			href: '/github',
-			label: 'GitHub.app',
-			icon: 'github' as AppIconKind,
-			match: (p: string) => p.startsWith('/github')
-		},
-		{
-			href: '/onboarding',
-			label: 'Onboarding.app',
-			icon: 'onboarding' as AppIconKind,
-			match: (p: string) => p.startsWith('/onboarding') || p.startsWith('/configuration')
-		},
+	const pinnedDockApps = [
+		{ href: '/', label: 'Desktop', icon: 'overview' as AppIconKind, match: (p: string) => p === '/' },
 		{
 			href: '/oauth/device',
 			label: '1P* Auth.app',
@@ -61,6 +45,18 @@
 			label: 'Sandbox.app',
 			icon: 'sandbox' as AppIconKind,
 			match: (p: string) => p === '/sandbox' || p.startsWith('/playground')
+		}
+	];
+
+	const secondaryApps = [
+		{ href: '/home', label: 'Home.app', icon: 'home' as AppIconKind, match: (p: string) => p.startsWith('/home') },
+		{ href: '/mission', label: 'Mission.app', icon: 'mission' as AppIconKind, match: (p: string) => p.startsWith('/mission') },
+		{ href: '/github', label: 'GitHub.app', icon: 'github' as AppIconKind, match: (p: string) => p.startsWith('/github') },
+		{
+			href: '/onboarding',
+			label: 'Onboarding.app',
+			icon: 'onboarding' as AppIconKind,
+			match: (p: string) => p.startsWith('/onboarding') || p.startsWith('/configuration')
 		},
 		{
 			href: '/sandbox-bao',
@@ -69,6 +65,8 @@
 			match: (p: string) => p.startsWith('/sandbox-bao')
 		}
 	];
+
+	const dockApps = [...pinnedDockApps, ...secondaryApps];
 
 	const baoForbidden = $derived(deviceStore.mode !== 'ble' && deviceStore.mode !== 'local');
 	const baoReasonShort = $derived(
@@ -86,21 +84,35 @@
 				: 'Sandbox-Bao.app — Baochip Dabao Hardware Lab'
 	);
 
+	// Dynamic trailing Dock app slot (shows currently open secondary app or Sandbox-Bao.app when hardware attached)
+	const dynamicDockApp = $derived.by(() => {
+		const p = page.url.pathname;
+		const activeSecondary = secondaryApps.find((a) => a.match(p));
+		if (activeSecondary) return activeSecondary;
+		if (aboutActive) {
+			return { href: '/settings/about', label: 'About.app', icon: 'about' as AppIconKind, match: () => true };
+		}
+		if (!baoForbidden) {
+			return secondaryApps.find((a) => a.href === '/sandbox-bao') ?? null;
+		}
+		return null;
+	});
+
 	const activeAppName = $derived.by(() => {
 		const p = page.url.pathname;
-		if (desktopStore.minimized || p === '/') return 'Desktop';
+		if (p === '/') return 'Desktop';
 		if (p.startsWith('/home')) return 'Home.app';
 		if (p.startsWith('/mission')) return 'Mission.app';
 		if (p.startsWith('/github')) return 'GitHub.app';
-		if (p.startsWith('/onboarding') || p.startsWith('/configuration')) return 'Onboarding';
-		if (p.startsWith('/oauth/device') || p.startsWith('/auth/device')) return '1P* Auth';
-		if (p.startsWith('/sign')) return 'BleSign';
+		if (p.startsWith('/onboarding') || p.startsWith('/configuration')) return 'Onboarding.app';
+		if (p.startsWith('/oauth/device') || p.startsWith('/auth/device')) return '1P* Auth.app';
+		if (p.startsWith('/sign')) return 'BleSign.app';
 		if (p.startsWith('/sandbox-bao')) return 'Sandbox-Bao.app';
 		if (p.startsWith('/sandbox') || p.startsWith('/playground')) return 'Sandbox.app';
-		if (p.startsWith('/settings/about')) return 'About Humbled';
+		if (p.startsWith('/settings/about')) return 'About.app';
 		if (p.startsWith('/settings/usb') || p.startsWith('/usb')) return 'USB-C Direct';
 		if (p.startsWith('/settings/esp32') || p.startsWith('/esp32')) return 'ESP32 Bridge';
-		if (p.startsWith('/settings')) return 'Settings';
+		if (p.startsWith('/settings')) return 'Settings.app';
 		return 'Humbled';
 	});
 
@@ -194,7 +206,7 @@
 				page.url.pathname === '/' &&
 				!page.url.searchParams.get('code') &&
 				!window.location.hash &&
-				desktopStore.shouldAutoLaunchStory()
+				desktopStore.shouldAutoLaunchStory(Boolean(deviceStore.rememberedHardware))
 			) {
 				desktopStore.openStory();
 			}
@@ -253,7 +265,7 @@
 	</button>
 {/snippet}
 
-<div class="min-h-screen bg-background text-on-surface flex flex-col selection:bg-primary/25 selection:text-primary font-sans antialiased transition-colors duration-200 die-pattern">
+<div class="min-h-screen {isFocusedPrompt ? '' : 'md:h-dvh md:overflow-hidden'} bg-background text-on-surface flex flex-col selection:bg-primary/25 selection:text-primary font-sans antialiased transition-colors duration-200 die-pattern">
 	<!-- Subtle Cryptographic Obsidian Radial Glow -->
 	<div class="fixed inset-0 pointer-events-none overflow-hidden z-0">
 		<div class="absolute -top-48 left-1/2 -translate-x-1/2 w-[900px] h-[420px] bg-primary/[0.06] blur-[150px] rounded-full"></div>
@@ -404,6 +416,17 @@
 									role="menuitem"
 									onclick={() => {
 										desktopStore.closeAppleMenu();
+										deviceStore.openAssistant();
+									}}
+									class="w-full text-left px-3 py-1.5 rounded-lg hover:bg-primary/15 hover:text-primary transition-colors cursor-pointer"
+								>
+									Bluetooth Assistant…
+								</button>
+								<button
+									type="button"
+									role="menuitem"
+									onclick={() => {
+										desktopStore.closeAppleMenu();
 										deviceStore.openConnectModal();
 									}}
 									class="w-full text-left px-3 py-1.5 rounded-lg hover:bg-primary/15 hover:text-primary transition-colors cursor-pointer"
@@ -469,6 +492,16 @@
 
 					<button
 						type="button"
+						onclick={() => desktopStore.toggleLaunchpad()}
+						title="Open Launchpad (Ctrl/Cmd + K)"
+						aria-label="Open Launchpad"
+						class="hidden md:inline-flex items-center gap-1 px-2 py-1 rounded-full border border-outline-variant/70 bg-surface-container-low hover:border-primary/50 text-[11px] font-mono text-on-surface-variant hover:text-primary cursor-pointer transition-colors whitespace-nowrap"
+					>
+						<span>Launchpad</span>
+					</button>
+
+					<button
+						type="button"
 						onclick={() => desktopStore.openGuide()}
 						title="New to Humbled? Quick-look 1P* Protocol Guide"
 						class="hidden lg:inline-flex items-center gap-1 px-2 py-1 rounded-full border border-outline-variant/70 bg-surface-container-low hover:border-primary/50 text-[11px] font-mono text-on-surface-variant hover:text-primary cursor-pointer transition-colors whitespace-nowrap"
@@ -511,15 +544,23 @@
 					class="md:hidden border-t border-outline-variant/50 bg-surface-container-lowest/98 px-4 py-3"
 				>
 					<nav class="flex flex-col gap-1.5 font-mono text-xs" aria-label="Mobile app switcher">
+						<button
+							type="button"
+							onclick={() => {
+								mobileMenuOpen = false;
+								desktopStore.openLaunchpad();
+							}}
+							class="px-3 py-2 rounded-lg border border-primary/40 bg-primary/10 text-primary font-semibold flex items-center justify-between gap-2 cursor-pointer"
+						>
+							<span>Launchpad (All Apps)</span>
+							<span>⌘K</span>
+						</button>
 						{#each dockApps as item (item.href)}
-							{@const active = !desktopStore.minimized && item.match(page.url.pathname)}
+							{@const active = item.match(page.url.pathname)}
 							{@const isBaoForbidden = item.href === '/sandbox-bao' && baoForbidden}
 							<a
 								href={item.href}
-								onclick={() => {
-									mobileMenuOpen = false;
-									desktopStore.restore();
-								}}
+								onclick={() => (mobileMenuOpen = false)}
 								aria-current={active ? 'page' : undefined}
 								class="px-3 py-2 rounded-lg border transition-colors flex items-center justify-between gap-2 {active
 									? 'bg-primary/12 text-primary border-primary/45 font-semibold'
@@ -535,23 +576,17 @@
 						{/each}
 						<a
 							href="/settings"
-							onclick={() => {
-								mobileMenuOpen = false;
-								desktopStore.restore();
-							}}
-							class="px-3 py-2 rounded-lg border transition-colors {!desktopStore.minimized && settingsOnlyActive
+							onclick={() => (mobileMenuOpen = false)}
+							class="px-3 py-2 rounded-lg border transition-colors {settingsOnlyActive
 								? 'bg-primary/12 text-primary border-primary/45 font-semibold'
 								: 'text-on-surface-variant border-transparent hover:text-on-surface hover:bg-surface-container'}"
 						>
-							Settings
+							Settings.app
 						</a>
 						<a
 							href="/settings/about"
-							onclick={() => {
-								mobileMenuOpen = false;
-								desktopStore.restore();
-							}}
-							class="px-3 py-2 rounded-lg border transition-colors {!desktopStore.minimized && aboutActive
+							onclick={() => (mobileMenuOpen = false)}
+							class="px-3 py-2 rounded-lg border transition-colors {aboutActive
 								? 'bg-primary/12 text-primary border-primary/45 font-semibold'
 								: 'text-on-surface-variant border-transparent hover:text-on-surface hover:bg-surface-container'}"
 						>
@@ -589,184 +624,75 @@
 			{@render children()}
 		</main>
 	{:else}
-		<main class="w-full max-w-7xl mx-auto px-3 sm:px-6 py-4 sm:py-6 relative z-10 flex-1 flex flex-col">
-			{#if desktopStore.minimized}
-				<!-- Clean macOS Desktop with Switchable Apps -->
-				<section
-					aria-label="Humbled OS Desktop"
-					class="rounded-2xl border border-outline-variant/60 bg-surface-container-lowest/45 backdrop-blur-sm p-5 sm:p-6 flex flex-col justify-start gap-4"
-				>
-					<div class="flex flex-col sm:flex-row sm:items-center justify-between gap-3 border-b border-outline-variant/40 pb-4">
-						<div class="space-y-0.5">
-							<span class="text-[11px] font-mono uppercase tracking-[0.2em] text-primary">
-								Humbled OS Desktop
-							</span>
-							<h2 class="text-lg sm:text-xl font-bold tracking-tight text-on-surface">
-								Choose an Application
-							</h2>
-							<p class="text-xs text-on-surface-variant">
-								Resume the current window or launch any app below or from the Dock.
-							</p>
-						</div>
-
-						<button
-							type="button"
-							onclick={() => desktopStore.restore()}
-							class="self-start sm:self-auto px-4 py-2 rounded-xl bg-primary-container hover:bg-primary text-on-primary-container font-mono text-xs font-semibold cursor-pointer transition-colors whitespace-nowrap"
-						>
-							Resume Current App →
-						</button>
-					</div>
-
-					<!-- Desktop App Grid (Unified with Live Desktop naming) -->
-					<div
-						aria-label="Desktop Shortcuts"
-						class="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-5 gap-3 sm:gap-4 max-w-5xl mx-auto w-full py-1"
-					>
-						{#each dockApps as app (app.href)}
-							{@const active = app.match(page.url.pathname)}
-							{@const isBaoForbidden = app.href === '/sandbox-bao' && baoForbidden}
-							<a
-								href={app.href}
-								title={app.href === '/sandbox-bao' ? baoTooltip : app.label}
-								onclick={() => desktopStore.restore()}
-								class="p-4 rounded-2xl border transition-all flex flex-col items-center text-center gap-2 group {active
-									? 'bg-primary/10 border-primary/50'
-									: isBaoForbidden
-										? 'bg-surface-container-low/65 border-outline-variant/45 hover:border-outline-variant hover:bg-surface-container-low'
-										: 'bg-surface-container-low/80 border-outline-variant/60 hover:border-primary/50 hover:bg-surface-container'}"
-							>
-								<AppIcon kind={app.icon} size="lg" {active} forbidden={isBaoForbidden} />
-								<span class="text-xs font-semibold {active ? 'text-primary' : isBaoForbidden ? 'text-on-surface-variant' : 'text-on-surface group-hover:text-primary'}">
-									{app.label}
-								</span>
-								{#if isBaoForbidden}
-									<span class="text-[10px] font-mono text-outline leading-tight">
-										⊘ {baoReasonShort}
-									</span>
-								{/if}
-							</a>
-						{/each}
-
-						<a
-							href="/settings"
-							onclick={() => desktopStore.restore()}
-							class="p-4 rounded-2xl border transition-all flex flex-col items-center text-center gap-2 group {settingsOnlyActive
-								? 'bg-primary/10 border-primary/50'
-								: 'bg-surface-container-low/80 border-outline-variant/60 hover:border-primary/50 hover:bg-surface-container'}"
-						>
-							<AppIcon kind="settings" size="lg" active={settingsOnlyActive} />
-							<span class="text-xs font-semibold {settingsOnlyActive ? 'text-primary' : 'text-on-surface group-hover:text-primary'}">
-								Settings.app
-							</span>
-						</a>
-
-						<a
-							href="/settings/about"
-							onclick={() => desktopStore.restore()}
-							class="p-4 rounded-2xl border transition-all flex flex-col items-center text-center gap-2 group {aboutActive
-								? 'bg-primary/10 border-primary/50'
-								: 'bg-surface-container-low/80 border-outline-variant/60 hover:border-primary/50 hover:bg-surface-container'}"
-						>
-							<AppIcon kind="about" size="lg" active={aboutActive} />
-							<span class="text-xs font-semibold {aboutActive ? 'text-primary' : 'text-on-surface group-hover:text-primary'}">
-								About.app
-							</span>
-						</a>
-
-						<button
-							type="button"
-							onclick={() => desktopStore.openGuide()}
-							class="p-4 rounded-2xl border bg-surface-container-low/80 border-outline-variant/60 hover:border-primary/50 hover:bg-surface-container transition-all flex flex-col items-center text-center gap-2 group cursor-pointer"
-						>
-							<AppIcon kind="guide" size="lg" active={desktopStore.guideOpen} />
-							<span class="text-xs font-semibold text-on-surface group-hover:text-primary">
-								1P* Guide
-							</span>
-						</button>
-					</div>
-
-					<div class="pt-3 border-t border-outline-variant/40 flex flex-wrap items-center justify-between gap-2 text-xs font-mono text-on-surface-variant">
-						<span>
-							Status: <strong class="text-on-surface">{deviceStore.isConnected ? (deviceStore.deviceName || deviceStore.transportBadge) : 'No Chip Paired'}</strong>
-						</span>
-						<button
-							type="button"
-							onclick={() => deviceStore.openConnectModal()}
-							class="text-primary hover:underline cursor-pointer"
-						>
-							{deviceStore.isConnected ? 'Manage Device Connection →' : 'Connect Hardware / WASM →'}
-						</button>
-					</div>
-				</section>
-			{:else}
-				<div class="flex flex-col gap-4 min-w-0">
-					{@render children()}
-				</div>
-			{/if}
+		<main class="w-full max-w-7xl mx-auto px-3 sm:px-6 pt-3 pb-1.5 relative z-10 flex-1 md:min-h-0 flex flex-col">
+			<div class="flex-1 md:min-h-0 flex flex-col gap-4 min-w-0">
+				{@render children()}
+			</div>
 		</main>
 
-		<!-- Compact macOS Bottom Dock -->
-		<footer class="mt-auto w-full px-4 pt-2 pb-5 flex flex-col items-center gap-2.5">
+		<!-- Fixed Minimal macOS Bottom Dock -->
+		<footer class="shrink-0 w-full px-4 pt-1 pb-3 flex flex-col items-center gap-1.5 relative z-30">
 			<nav
 				data-chrome={isLightChrome ? 'light' : 'dark'}
 				aria-label="macOS Dock"
 				class="hidden md:flex bg-surface-container-lowest/95 backdrop-blur-xl border border-outline-variant/75 rounded-2xl px-3 py-2 shadow-[0_14px_40px_rgba(0,0,0,0.45)] items-center gap-2.5"
 			>
-				{#each dockApps as app (app.href)}
-					{@const active = !desktopStore.minimized && app.match(page.url.pathname)}
-					{@const isBaoForbidden = app.href === '/sandbox-bao' && baoForbidden}
+				{#each pinnedDockApps as app (app.href)}
+					{@const active = app.match(page.url.pathname)}
 					<a
 						href={app.href}
-						title={app.href === '/sandbox-bao' ? baoTooltip : app.label}
-						aria-label={app.href === '/sandbox-bao' && isBaoForbidden ? `${app.label} (${baoReasonShort})` : app.label}
-						onclick={() => desktopStore.restore()}
+						title={app.label}
+						aria-label={app.label}
 						class="relative group flex flex-col items-center transition-transform duration-150 hover:-translate-y-0.5"
 					>
-						<AppIcon kind={app.icon} {active} forbidden={isBaoForbidden} />
+						<AppIcon kind={app.icon} {active} />
 						{#if active}
 							<span class="absolute -bottom-1.5 w-1 h-1 rounded-full bg-primary"></span>
 						{/if}
 					</a>
 				{/each}
 
-				<span class="w-px h-7 bg-outline-variant/60 mx-0.5" aria-hidden="true"></span>
+				<button
+					type="button"
+					title="Launchpad — View All Apps (Ctrl/Cmd + K)"
+					aria-label="Launchpad"
+					onclick={() => desktopStore.toggleLaunchpad()}
+					class="relative group flex flex-col items-center transition-transform duration-150 hover:-translate-y-0.5 cursor-pointer"
+				>
+					<AppIcon kind="launchpad" active={desktopStore.launchpadOpen} />
+					{#if desktopStore.launchpadOpen}
+						<span class="absolute -bottom-1.5 w-1 h-1 rounded-full bg-primary"></span>
+					{/if}
+				</button>
 
 				<a
 					href="/settings"
-					title="Settings"
+					title="Settings.app"
 					aria-label="System Settings"
-					onclick={() => desktopStore.restore()}
 					class="relative group flex flex-col items-center transition-transform duration-150 hover:-translate-y-0.5"
 				>
-					<AppIcon kind="settings" active={!desktopStore.minimized && settingsOnlyActive} />
-					{#if !desktopStore.minimized && settingsOnlyActive}
+					<AppIcon kind="settings" active={settingsOnlyActive} />
+					{#if settingsOnlyActive}
 						<span class="absolute -bottom-1.5 w-1 h-1 rounded-full bg-primary"></span>
 					{/if}
 				</a>
 
-				<a
-					href="/settings/about"
-					title="About.app — Motivation & 1P* Papers"
-					aria-label="About.app"
-					onclick={() => desktopStore.restore()}
-					class="relative group flex flex-col items-center transition-transform duration-150 hover:-translate-y-0.5"
-				>
-					<AppIcon kind="about" active={!desktopStore.minimized && aboutActive} />
-					{#if !desktopStore.minimized && aboutActive}
-						<span class="absolute -bottom-1.5 w-1 h-1 rounded-full bg-primary"></span>
-					{/if}
-				</a>
-
-				<button
-					type="button"
-					title="What is Humbled & 1P*?"
-					aria-label="1P* Protocol Guide"
-					onclick={() => desktopStore.openGuide()}
-					class="relative group flex flex-col items-center transition-transform duration-150 hover:-translate-y-0.5 cursor-pointer"
-				>
-					<AppIcon kind="guide" active={desktopStore.guideOpen} />
-				</button>
+				{#if dynamicDockApp}
+					{@const dynActive = dynamicDockApp.match(page.url.pathname)}
+					{@const isBaoForbidden = dynamicDockApp.href === '/sandbox-bao' && baoForbidden}
+					<span class="w-px h-7 bg-outline-variant/60 mx-0.5" aria-hidden="true"></span>
+					<a
+						href={dynamicDockApp.href}
+						title={dynamicDockApp.href === '/sandbox-bao' ? baoTooltip : dynamicDockApp.label}
+						aria-label={dynamicDockApp.href === '/sandbox-bao' && isBaoForbidden ? `${dynamicDockApp.label} (${baoReasonShort})` : dynamicDockApp.label}
+						class="relative group flex flex-col items-center transition-transform duration-150 hover:-translate-y-0.5"
+					>
+						<AppIcon kind={dynamicDockApp.icon} active={dynActive} forbidden={isBaoForbidden} />
+						{#if dynActive}
+							<span class="absolute -bottom-1.5 w-1 h-1 rounded-full bg-primary"></span>
+						{/if}
+					</a>
+				{/if}
 			</nav>
 
 			<div class="flex flex-wrap items-center justify-center gap-2 text-[10px] font-mono text-on-surface-variant/85 text-center">
@@ -785,6 +711,10 @@
 	{/if}
 
 	<ConnectDeviceModal />
+	{#if !isFocusedPrompt}
+		<BluetoothAssistant />
+	{/if}
+	<LaunchpadModal />
 	<ProtocolGuideModal />
 	<StoryCrawlModal />
 </div>

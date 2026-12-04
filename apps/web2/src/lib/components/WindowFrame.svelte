@@ -2,7 +2,6 @@
 	import type { Snippet } from 'svelte';
 	import { goto } from '$app/navigation';
 	import { fly } from 'svelte/transition';
-	import { desktopStore } from '#lib/stores/desktop.svelte.js';
 	import { deviceStore } from '#lib/stores/device.svelte.js';
 
 	interface Props {
@@ -34,33 +33,29 @@
 			onClose();
 			return;
 		}
-		if (focused) {
-			goto('/');
-		} else {
-			desktopStore.minimize();
-		}
+		goto('/');
 	}
 </script>
 
 <section
 	in:fly={{ y: 8, duration: 180 }}
 	aria-label={title}
-	class="w-full rounded-2xl bg-surface-container-low/95 backdrop-blur-xl border border-outline-variant/75 shadow-[0_24px_64px_rgba(0,0,0,0.45)] overflow-hidden flex flex-col transition-all duration-200"
+	class="w-full {focused ? '' : 'flex-1 md:min-h-0'} rounded-2xl bg-surface-container-low/95 backdrop-blur-xl border border-outline-variant/75 shadow-[0_24px_64px_rgba(0,0,0,0.45)] overflow-hidden flex flex-col transition-all duration-200"
 >
 	<!-- macOS Window Titlebar -->
-	<div class="bg-surface-container-lowest/95 border-b border-outline-variant/60 px-4 py-2.5 flex items-center justify-between gap-3 select-none">
+	<div class="shrink-0 bg-surface-container-lowest/95 border-b border-outline-variant/60 px-4 py-2.5 flex items-center justify-between gap-3 select-none">
 		<!-- Traffic Lights -->
 		<div class="flex items-center gap-2 shrink-0">
 			<button
 				type="button"
 				onclick={handleClose}
-				title={focused ? 'Return to Overview' : 'Show Desktop'}
+				title="Return to Desktop"
 				aria-label={focused ? 'Close and return to Overview' : 'Close to Desktop'}
 				class="w-3 h-3 rounded-full bg-[#ff5f57] hover:brightness-110 transition-all cursor-pointer border border-black/20"
 			></button>
 			<button
 				type="button"
-				onclick={() => (focused ? goto('/') : desktopStore.minimize())}
+				onclick={() => goto('/')}
 				title="Minimize to Desktop"
 				aria-label="Minimize to Desktop"
 				class="w-3 h-3 rounded-full bg-[#febc2e] hover:brightness-110 transition-all cursor-pointer border border-black/20"
@@ -110,7 +105,7 @@
 	</div>
 
 	<!-- Window Body -->
-	<div class="p-4 sm:p-6">
+	<div class="flex-1 min-h-0 overflow-y-auto p-4 sm:p-6 flex flex-col">
 		{@render children()}
 	</div>
 </section>

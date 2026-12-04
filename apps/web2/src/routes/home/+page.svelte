@@ -5,7 +5,7 @@
 
 	const TARGET_URL = 'https://humbled.ideomind.org';
 	let reloadKey = $state(0);
-	let showLiveFrame = $state(false);
+	let showLiveFrame = $state(true);
 	let loaded = $state(false);
 </script>
 
@@ -14,9 +14,9 @@
 </svelte:head>
 
 <WindowFrame title="Home.app" subtitle="humbled.ideomind.org" badge="BROWSER">
-	<div class="space-y-4">
+	<div class="flex-1 min-h-0 flex flex-col gap-3">
 		<!-- macOS Safari-style URL Bar -->
-		<div class="flex flex-wrap items-center gap-2 rounded-xl border border-outline-variant/60 bg-surface-container-lowest px-3 py-2">
+		<div class="shrink-0 flex flex-wrap items-center gap-2 rounded-xl border border-outline-variant/60 bg-surface-container-lowest px-3 py-2">
 			<div class="flex items-center gap-2 shrink-0">
 				<AppIcon kind="home" size="sm" active={true} />
 				{#if showLiveFrame}
@@ -42,7 +42,7 @@
 					readonly
 					value={TARGET_URL}
 					aria-label="Browser URL"
-					class="w-full bg-transparent text-xs font-mono text-on-surface focus:outline-none select-all"
+					class="w-full bg-transparent border-0 text-xs font-mono text-on-surface focus:outline-none focus:ring-0 select-all"
 				/>
 			</div>
 
@@ -54,7 +54,7 @@
 				}}
 				class="px-3 py-1.5 rounded-lg border border-outline-variant/70 bg-surface-container hover:border-primary/50 font-mono text-xs text-on-surface-variant hover:text-on-surface cursor-pointer transition-colors whitespace-nowrap"
 			>
-				{showLiveFrame ? 'Show Summary Card' : 'Attempt Live Iframe'}
+				{showLiveFrame ? 'Show Summary Card' : 'Show Live Site'}
 			</button>
 
 			<a
@@ -68,27 +68,28 @@
 		</div>
 
 		{#if showLiveFrame}
-			<div class="space-y-2">
-				<div class="rounded-lg border border-[color:var(--color-wasm-border)] bg-[var(--color-wasm-bg)] px-3.5 py-2 text-[11px] font-mono text-[var(--color-wasm)] flex flex-wrap items-center justify-between gap-2">
-					<span>
-						{loaded ? 'Live iframe mounted.' : `Attempting to embed ${TARGET_URL}…`} If the frame appears blank due to <code class="font-bold">X-Frame-Options</code> / network rules, use <strong>Open in New Tab ↗</strong>.
-					</span>
-					<a href={TARGET_URL} target="_blank" rel="noopener noreferrer" class="underline font-semibold">
-						Open directly ↗
-					</a>
-				</div>
+			<div class="relative flex-1 min-h-[420px] rounded-xl border border-outline-variant/60 bg-[#0d0f0e] overflow-hidden flex flex-col">
+				{#if !loaded}
+					<div class="shrink-0 px-4 py-1.5 bg-surface-container-low/95 border-b border-outline-variant/40 text-[11px] font-mono text-on-surface-variant flex items-center justify-between gap-2">
+						<span>Loading {TARGET_URL} inside maximized Home.app…</span>
+						<a href={TARGET_URL} target="_blank" rel="noopener noreferrer" class="text-primary hover:underline">
+							Open directly ↗
+						</a>
+					</div>
+				{/if}
+
 				{#key reloadKey}
 					<iframe
 						src={TARGET_URL}
 						title="Humbled Landing Page (humbled.ideomind.org)"
 						onload={() => (loaded = true)}
 						sandbox="allow-scripts allow-same-origin allow-forms allow-popups"
-						class="w-full h-[60vh] min-h-[420px] rounded-xl border border-outline-variant/60 bg-[#0d0f0e]"
+						class="flex-1 w-full h-full min-h-[380px] bg-[#0d0f0e] border-0"
 					></iframe>
 				{/key}
 			</div>
 		{:else}
-			<!-- Built-in Humbled Landing Overview (never blank if iframe blocked) -->
+			<!-- Built-in Humbled Landing Overview (offline fallback) -->
 			<section class="rounded-2xl border border-outline-variant/60 bg-surface-container-lowest p-5 sm:p-7 space-y-6 die-pattern">
 				<div class="flex flex-col sm:flex-row sm:items-center justify-between gap-4 border-b border-outline-variant/40 pb-5">
 					<div class="space-y-1.5 max-w-2xl">
