@@ -1,3 +1,5 @@
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { svelteDevtools } from '@sveltejs/vite-devtools-svelte';
 import { link_check } from '@mdsvex/plugin-link-check';
 import { page_data } from '@mdsvex/plugin-page-data';
@@ -34,10 +36,48 @@ export default defineConfig(({ mode }) => {
 		? cloudflareAdapter()
 		: staticAdapter({ fallback: 'index.html', strict: false });
 
+	const rootDir = path.resolve(fileURLToPath(new URL('.', import.meta.url)), '../..');
+	const rootDocsDir = path.join(rootDir, 'docs');
+
+	function escapeSvelteBracesInMath(source: string): string {
+		// Prevent Svelte's template parser from treating LaTeX `{...}` inside $...$ / $$...$$ as JS expressions
+		return source
+			.replace(/\$\$([\s\S]*?)\$\$/g, (_, expr: string) => {
+				const safe = expr.replace(/\{/g, '&#123;').replace(/\}/g, '&#125;');
+				return `$$${safe}$$`;
+			})
+			.replace(/(?<!\$)\$(?!\$)([^$\n]+?)\$(?!\$)/g, (_, expr: string) => {
+				const safe = expr.replace(/\{/g, '&#123;').replace(/\}/g, '&#125;');
+				return `$${safe}$`;
+			})
+			.replace(/\(1p-whitepaper\.pdf\)/g, '(/docs/1p-whitepaper.pdf)');
+	}
+
 	return {
+		resolve: {
+			alias: {
+				$root: rootDir
+			}
+		},
 		plugins: [
+			{
+				name: 'humbled-root-md-sanitize',
+				enforce: 'pre' as const,
+				transform(code: string, id: string) {
+					const cleanId = id.split('?')[0];
+					if (
+						cleanId.endsWith('.md') &&
+						(path.resolve(cleanId).startsWith(rootDocsDir) ||
+							path.resolve(cleanId) === path.join(rootDir, 'MOTIVATION.md'))
+					) {
+						return { code: escapeSvelteBracesInMath(code), map: null };
+					}
+					return null;
+				}
+			},
 			svelteDevtools(),
 			mdsvex({
+				extensions: ['.svx', '.md'],
 				heading_ids: true,
 				unwrap_images: true,
 				plugins: [
@@ -72,6 +112,11 @@ export default defineConfig(({ mode }) => {
 				experimental: { remoteFunctions: true, forkPreloads: true }
 			})
 		],
+		server: {
+			fs: {
+				allow: ['.', '../..']
+			}
+		},
 		devtools: { apply: 'serve', clientAuth: true }
 	};
 });

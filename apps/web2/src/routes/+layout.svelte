@@ -46,13 +46,13 @@
 		},
 		{
 			href: '/onboarding',
-			label: 'Onboarding',
+			label: 'Onboarding.app',
 			icon: 'onboarding' as AppIconKind,
 			match: (p: string) => p.startsWith('/onboarding') || p.startsWith('/configuration')
 		},
 		{
 			href: '/oauth/device',
-			label: '1P* Auth',
+			label: '1P* Auth.app',
 			icon: 'auth' as AppIconKind,
 			match: (p: string) => p.startsWith('/oauth/device') || p.startsWith('/auth/device')
 		},
@@ -594,18 +594,18 @@
 				<!-- Clean macOS Desktop with Switchable Apps -->
 				<section
 					aria-label="Humbled OS Desktop"
-					class="rounded-2xl border border-outline-variant/60 bg-surface-container-lowest/45 backdrop-blur-sm p-6 sm:p-8 flex flex-col justify-start gap-6"
+					class="rounded-2xl border border-outline-variant/60 bg-surface-container-lowest/45 backdrop-blur-sm p-5 sm:p-6 flex flex-col justify-start gap-4"
 				>
-					<div class="flex flex-col sm:flex-row sm:items-center justify-between gap-4 border-b border-outline-variant/40 pb-5">
-						<div class="space-y-1">
+					<div class="flex flex-col sm:flex-row sm:items-center justify-between gap-3 border-b border-outline-variant/40 pb-4">
+						<div class="space-y-0.5">
 							<span class="text-[11px] font-mono uppercase tracking-[0.2em] text-primary">
 								Humbled OS Desktop
 							</span>
-							<h2 class="text-xl sm:text-2xl font-bold tracking-tight text-on-surface">
+							<h2 class="text-lg sm:text-xl font-bold tracking-tight text-on-surface">
 								Choose an Application
 							</h2>
 							<p class="text-xs text-on-surface-variant">
-								Every app runs full-width when opened. Minimize anytime to switch here or use the Dock.
+								Resume the current window or launch any app below or from the Dock.
 							</p>
 						</div>
 
@@ -618,10 +618,10 @@
 						</button>
 					</div>
 
-					<!-- Desktop App Grid -->
+					<!-- Desktop App Grid (Unified with Live Desktop naming) -->
 					<div
 						aria-label="Desktop Shortcuts"
-						class="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 gap-4 sm:gap-5 max-w-4xl mx-auto w-full py-1"
+						class="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-5 gap-3 sm:gap-4 max-w-5xl mx-auto w-full py-1"
 					>
 						{#each dockApps as app (app.href)}
 							{@const active = app.match(page.url.pathname)}
@@ -630,7 +630,7 @@
 								href={app.href}
 								title={app.href === '/sandbox-bao' ? baoTooltip : app.label}
 								onclick={() => desktopStore.restore()}
-								class="p-5 rounded-2xl border transition-all flex flex-col items-center text-center gap-2.5 group {active
+								class="p-4 rounded-2xl border transition-all flex flex-col items-center text-center gap-2 group {active
 									? 'bg-primary/10 border-primary/50'
 									: isBaoForbidden
 										? 'bg-surface-container-low/65 border-outline-variant/45 hover:border-outline-variant hover:bg-surface-container-low'
@@ -651,20 +651,20 @@
 						<a
 							href="/settings"
 							onclick={() => desktopStore.restore()}
-							class="p-5 rounded-2xl border transition-all flex flex-col items-center text-center gap-2.5 group {settingsOnlyActive
+							class="p-4 rounded-2xl border transition-all flex flex-col items-center text-center gap-2 group {settingsOnlyActive
 								? 'bg-primary/10 border-primary/50'
 								: 'bg-surface-container-low/80 border-outline-variant/60 hover:border-primary/50 hover:bg-surface-container'}"
 						>
 							<AppIcon kind="settings" size="lg" active={settingsOnlyActive} />
 							<span class="text-xs font-semibold {settingsOnlyActive ? 'text-primary' : 'text-on-surface group-hover:text-primary'}">
-								Settings
+								Settings.app
 							</span>
 						</a>
 
 						<a
 							href="/settings/about"
 							onclick={() => desktopStore.restore()}
-							class="p-5 rounded-2xl border transition-all flex flex-col items-center text-center gap-2.5 group {aboutActive
+							class="p-4 rounded-2xl border transition-all flex flex-col items-center text-center gap-2 group {aboutActive
 								? 'bg-primary/10 border-primary/50'
 								: 'bg-surface-container-low/80 border-outline-variant/60 hover:border-primary/50 hover:bg-surface-container'}"
 						>
@@ -677,27 +677,16 @@
 						<button
 							type="button"
 							onclick={() => desktopStore.openGuide()}
-							class="p-5 rounded-2xl border bg-surface-container-low/80 border-outline-variant/60 hover:border-primary/50 hover:bg-surface-container transition-all flex flex-col items-center text-center gap-2.5 group cursor-pointer"
+							class="p-4 rounded-2xl border bg-surface-container-low/80 border-outline-variant/60 hover:border-primary/50 hover:bg-surface-container transition-all flex flex-col items-center text-center gap-2 group cursor-pointer"
 						>
 							<AppIcon kind="guide" size="lg" active={desktopStore.guideOpen} />
 							<span class="text-xs font-semibold text-on-surface group-hover:text-primary">
 								1P* Guide
 							</span>
 						</button>
-
-						<button
-							type="button"
-							onclick={() => desktopStore.openStory()}
-							class="p-5 rounded-2xl border bg-surface-container-low/80 border-outline-variant/60 hover:border-primary/50 hover:bg-surface-container transition-all flex flex-col items-center text-center gap-2.5 group cursor-pointer"
-						>
-							<AppIcon kind="story" size="lg" active={desktopStore.storyOpen} />
-							<span class="text-xs font-semibold text-on-surface group-hover:text-primary">
-								Origin Story
-							</span>
-						</button>
 					</div>
 
-					<div class="pt-4 border-t border-outline-variant/40 flex flex-wrap items-center justify-between gap-2 text-xs font-mono text-on-surface-variant">
+					<div class="pt-3 border-t border-outline-variant/40 flex flex-wrap items-center justify-between gap-2 text-xs font-mono text-on-surface-variant">
 						<span>
 							Status: <strong class="text-on-surface">{deviceStore.isConnected ? (deviceStore.deviceName || deviceStore.transportBadge) : 'No Chip Paired'}</strong>
 						</span>

@@ -149,7 +149,7 @@
 				{urgency === 'critical'
 					? 'text-error animate-pulse'
 					: urgency === 'warning'
-						? 'text-amber-300'
+						? 'text-[var(--color-wasm)]'
 						: 'text-primary'}"
 			>
 				{remainingSeconds}

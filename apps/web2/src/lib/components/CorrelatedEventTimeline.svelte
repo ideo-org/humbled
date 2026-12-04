@@ -64,7 +64,7 @@
 			return 'bg-primary-container/15 text-primary border-primary/40';
 		}
 		if (provenance.includes('HARDWARE')) {
-			return 'bg-amber-500/10 text-amber-300 border-amber-500/30';
+			return 'bg-[var(--color-wasm-bg)] text-[var(--color-wasm)] border-[var(--color-wasm-border)]';
 		}
 		return 'bg-surface-container-high text-secondary border-outline-variant/60';
 	}
