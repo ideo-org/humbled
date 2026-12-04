@@ -207,7 +207,7 @@
 						onclick={runLiveWasmSession}
 						disabled={wasmStarting}
 						data-testid="run-wasm-session-btn"
-						class="px-3.5 py-2 rounded-lg border border-violet-500/40 bg-violet-500/15 hover:bg-violet-500/25 text-violet-300 font-mono text-xs font-semibold inline-flex items-center gap-1.5 transition-colors cursor-pointer disabled:opacity-50"
+						class="px-3.5 py-2 rounded-lg border border-[var(--color-wasm-border)] bg-[var(--color-wasm-bg)] hover:opacity-90 text-[var(--color-wasm)] font-mono text-xs font-semibold inline-flex items-center gap-1.5 transition-colors cursor-pointer disabled:opacity-50"
 					>
 						<Icon name="developer_board" class="w-3.5 h-3.5" />
 						<span>{wasmStarting ? 'Booting WASM...' : 'Live Rust WASM Session'}</span>
@@ -291,8 +291,8 @@
 							</div>
 						{/if}
 					{:else}
-						<div class="flex flex-wrap items-center gap-2 text-violet-300">
-							<span class="px-2 py-0.5 rounded bg-violet-500/15 border border-violet-500/30 font-semibold">
+						<div class="flex flex-wrap items-center gap-2 text-[var(--color-wasm)]">
+							<span class="px-2 py-0.5 rounded bg-[var(--color-wasm-bg)] border border-[var(--color-wasm-border)] font-semibold">
 								SIMULATED / SANDBOX ONLY · RUST WASM
 							</span>
 							<span class="text-on-surface-variant">
@@ -301,7 +301,7 @@
 						</div>
 						{#if wasmPinHint}
 							<div class="text-on-surface-variant">
-								OAuth PIN: <span class="text-violet-300 font-bold">{wasmPinHint}</span>
+								OAuth PIN: <span class="text-[var(--color-wasm)] font-bold">{wasmPinHint}</span>
 							</div>
 						{/if}
 					{/if}

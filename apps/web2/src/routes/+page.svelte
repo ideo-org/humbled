@@ -205,7 +205,7 @@
 						<Icon name="memory" class="w-3.5 h-3.5 shrink-0" />
 						<span>Dabao Silicon · {activeStatusLabel}</span>
 					</div>
-					<div class="text-base font-mono font-bold text-on-surface tabular-nums truncate">
+					<div class="text-base font-mono font-bold text-on-surface tabular-nums break-words">
 						{deviceStore.isConnected
 							? deviceStore.deviceName || deviceStore.shortFingerprint || deviceStore.transportBadge
 							: isOnboarded
@@ -243,9 +243,9 @@
 			</div>
 
 			{#if displayPubLine}
-				<div class="flex items-center justify-between gap-2 pt-2 border-t border-outline-variant/40 text-[11px] font-mono">
-					<span class="text-on-surface-variant truncate select-all">{displayPubLine}</span>
-					<div class="flex items-center gap-2 shrink-0">
+				<div class="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-outline-variant/40 text-[11px] font-mono">
+					<span class="text-on-surface-variant truncate max-w-full sm:max-w-[70%] select-all">{displayPubLine}</span>
+					<div class="flex items-center gap-3 shrink-0">
 						<button
 							type="button"
 							onclick={() => copyValue(displayPubLine, 'pub')}

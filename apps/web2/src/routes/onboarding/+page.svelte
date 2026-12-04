@@ -265,23 +265,36 @@
 			return;
 		}
 
-		// Standalone / Cloudflare / offline preview fallback
-		await new Promise((r) => setTimeout(r, 450));
-		const cleanComment = keyComment.trim() || 'enterprise@humbled-chip';
-		const demoFp =
-			signerInfo?.public_key?.fingerprint || 'SHA256:bT5+L9uKbDUZSYOoTt3wubfeQz4eGfqPY9xFnClUu5U';
-		const demoLine =
-			signerInfo?.public_key?.authorized_keys_line ||
-			`ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIE7HumbledEnterpriseSingleIdentity ${cleanComment}`;
+		// No local relay attached: execute real Rust WASM enclave onboarding (ephemeral browser Ed25519)
+		if (deviceStore.mode !== 'wasm') {
+			await deviceStore.connectWasm();
+		}
+		const wasmRes = await completeOnboarding({
+			password: passwordInput,
+			ssh_min_rounds: sshMinRounds,
+			decoy_rounds_enabled: decoyRoundsEnabled,
+			key_comment: keyComment.trim() || 'wasm-sim@humbled-enclave',
+			palette_colors: { ...paletteStore.hexMap },
+			round_timeout_secs: roundTimeoutSecs
+		});
 		isSealing = false;
+		if (!wasmRes.ok || !wasmRes.data) {
+			sealError = wasmRes.error || 'WASM enclave rejected onboarding request.';
+			return;
+		}
+		backendOnboarded = true;
+		signerInfo = {
+			...(signerInfo ?? {}),
+			public_key: wasmRes.data.public_key
+		};
 		paletteStore.sealOnboarding({
 			sealed: true,
 			sealedAt: new Date().toISOString(),
-			fingerprint: demoFp,
-			authorizedKeysLine: demoLine,
-			sshMinRounds,
-			decoyRoundsEnabled,
-			roundTimeoutSecs
+			fingerprint: wasmRes.data.public_key.fingerprint,
+			authorizedKeysLine: wasmRes.data.public_key.authorized_keys_line,
+			sshMinRounds: wasmRes.data.policy.ssh_min_rounds,
+			decoyRoundsEnabled: wasmRes.data.policy.decoy_rounds_enabled,
+			roundTimeoutSecs: wasmRes.data.policy.round_timeout_secs ?? roundTimeoutSecs
 		});
 	}
 
@@ -302,7 +315,7 @@
 	const sealedFingerprint = $derived(
 		signerInfo?.public_key?.fingerprint ||
 			paletteStore.onboardingSeal?.fingerprint ||
-			'SHA256:bT5+L9uKbDUZSYOoTt3wubfeQz4eGfqPY9xFnClUu5U'
+			''
 	);
 </script>
 
@@ -481,7 +494,7 @@
 							</h3>
 							<span class="px-2.5 py-0.5 rounded-full text-[11px] font-mono border {audit.passesAll
 								? 'bg-primary/10 text-primary border-primary/40'
-								: 'bg-amber-500/10 text-amber-300 border-amber-500/40'}">
+								: 'bg-[var(--color-wasm-bg)] text-[var(--color-wasm)] border-[var(--color-wasm-border)]'}">
 								CVD Audit: {audit.scoreLabel} ({audit.minBgContrast}:1 contrast)
 							</span>
 						</div>
@@ -685,7 +698,7 @@
 						</div>
 
 						{#if audit.warnings.length > 0}
-							<p class="text-[11px] font-mono text-amber-300">
+							<p class="text-[11px] font-mono text-[var(--color-wasm)]">
 								⚠ {audit.warnings.join(' ')}
 							</p>
 						{/if}
@@ -962,7 +975,7 @@
 								<div
 									class="p-3 rounded-lg border font-mono text-xs {crackFeedback.ok
 										? 'bg-primary/10 border-primary/40 text-primary'
-										: 'bg-amber-500/10 border-amber-500/40 text-amber-300'}"
+										: 'bg-[var(--color-wasm-bg)] border-[var(--color-wasm-border)] text-[var(--color-wasm)]'}"
 								>
 									{crackFeedback.msg}
 								</div>

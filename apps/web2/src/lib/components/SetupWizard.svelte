@@ -276,7 +276,7 @@
 							<div class="p-3 rounded-xl bg-surface-container-lowest border border-outline-variant/50 space-y-1">
 								<div class="flex items-center justify-between text-xs font-mono">
 									<span class="text-on-surface font-semibold">{d.name}</span>
-									<span class="px-1.5 py-0.5 rounded text-[10px] font-bold {d.status === 'PASS' ? 'bg-primary-container/15 text-primary border border-primary/40' : d.status === 'WARN' ? 'bg-amber-500/10 text-amber-300 border border-amber-500/30' : 'bg-error-container/30 text-error border border-error/40'}">
+									<span class="px-1.5 py-0.5 rounded text-[10px] font-bold {d.status === 'PASS' ? 'bg-primary-container/15 text-primary border border-primary/40' : d.status === 'WARN' ? 'bg-[var(--color-wasm-bg)] text-[var(--color-wasm)] border border-[var(--color-wasm-border)]' : 'bg-error-container/30 text-error border border-error/40'}">
 										{d.status}
 									</span>
 								</div>

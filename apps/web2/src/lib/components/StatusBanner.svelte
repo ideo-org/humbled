@@ -138,15 +138,15 @@
 	</div>
 {:else if status === 'Expired'}
 	<div
-		class="rounded-xl border border-amber-500/40 bg-surface-container-low p-7 sm:p-8 text-center space-y-5 shadow-2xl"
+		class="rounded-xl border border-[var(--color-wasm-border)] bg-surface-container-low p-7 sm:p-8 text-center space-y-5 shadow-2xl"
 		role="alert"
 	>
-		<div class="inline-flex h-14 w-14 items-center justify-center rounded-xl bg-amber-500/10 text-amber-300 border border-amber-500/30">
+		<div class="inline-flex h-14 w-14 items-center justify-center rounded-xl bg-[var(--color-wasm-bg)] text-[var(--color-wasm)] border border-[var(--color-wasm-border)]">
 			<Icon name="warning" class="w-7 h-7" />
 		</div>
 
 		<div class="space-y-1.5">
-			<div class="text-[11px] font-mono font-bold uppercase tracking-[0.2em] text-amber-300">
+			<div class="text-[11px] font-mono font-bold uppercase tracking-[0.2em] text-[var(--color-wasm)]">
 				AUTHORIZATION WINDOW EXPIRED
 			</div>
 			<h2 class="text-xl font-semibold tracking-tight text-on-surface">
@@ -157,7 +157,7 @@
 			</p>
 		</div>
 
-		<div class="inline-flex items-center gap-2 px-3 py-1 rounded border border-amber-500/30 bg-amber-500/10 text-xs font-mono text-amber-300">
+		<div class="inline-flex items-center gap-2 px-3 py-1 rounded border border-[var(--color-wasm-border)] bg-[var(--color-wasm-bg)] text-xs font-mono text-[var(--color-wasm)]">
 			<span>Session Atomically Burned</span>
 		</div>
 

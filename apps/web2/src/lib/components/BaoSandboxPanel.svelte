@@ -43,7 +43,7 @@
 	});
 </script>
 
-{#if deviceStore.mode === 'ble' || deviceStore.mode === 'local'}
+{#if deviceStore.mode === 'ble' || (deviceStore.mode === 'local' && deviceStore.hardwareAttached)}
 	<section
 		data-testid="bao-sandbox-section"
 		in:fly={{ y: 10, duration: 220 }}
@@ -150,7 +150,7 @@
 				{/if}
 
 				<div class="rounded-xl border border-outline-variant/40 bg-surface-container-lowest px-4 py-3 text-[11px] font-mono text-on-surface-variant">
-					<strong class="text-on-surface">Security Boundary:</strong> Over ESP32 BLE (`firmware/esp32-ble-bridge`), only read-only hardware diagnostics (`OP_PING`, `OP_GET_PUBLIC_KEY`, `OP_GET_DABAO_TELEMETRY`) and `OP_SIGN` are exposed — destructive tamper/zeroization faults remain disabled over BLE radio.
+					<strong class="text-on-surface">Security Boundary:</strong> Over ESP32 BLE (<code class="text-on-surface">firmware/esp32-ble-bridge</code>), only read-only hardware diagnostics (<code class="text-on-surface">OP_PING</code>, <code class="text-on-surface">OP_GET_PUBLIC_KEY</code>, <code class="text-on-surface">OP_GET_DABAO_TELEMETRY</code>) and <code class="text-on-surface">OP_SIGN</code> are exposed — destructive tamper/zeroization faults remain disabled over BLE radio.
 				</div>
 			</div>
 		{:else}

@@ -117,7 +117,7 @@
 	{/if}
 
 	{#if tamperSuccessMessage}
-		<div class="p-3 rounded-xl bg-amber-500/10 border border-amber-500/30 text-amber-300 text-xs font-mono flex items-center gap-2">
+		<div class="p-3 rounded-xl bg-[var(--color-wasm-bg)] border border-[var(--color-wasm-border)] text-[var(--color-wasm)] text-xs font-mono flex items-center gap-2">
 			<Icon name="warning" class="w-4 h-4 shrink-0" />
 			<span>{tamperSuccessMessage}</span>
 		</div>
@@ -130,7 +130,7 @@
 			<div class="text-[10px] font-mono uppercase tracking-wider text-on-surface-variant">
 				Ring-Oscillator TRNG
 			</div>
-			<div class="font-mono text-xs font-bold {telemetry?.trng_health_status.includes('HEALTHY') ? 'text-primary' : 'text-amber-300'}">
+			<div class="font-mono text-xs font-bold {telemetry?.trng_health_status.includes('HEALTHY') ? 'text-primary' : 'text-[var(--color-wasm)]'}">
 				{telemetry?.trng_health_status ?? 'Offline / Standby'}
 			</div>
 			<div class="text-[10px] font-mono text-on-surface-variant tabular-nums">
@@ -143,8 +143,8 @@
 			<div class="text-[10px] font-mono uppercase tracking-wider text-on-surface-variant">
 				DPA Side-Channel Masking
 			</div>
-			<div class="font-mono text-xs font-bold text-primary">
-				Chaff Keys Shuffled
+			<div class="font-mono text-xs font-bold {telemetry ? 'text-primary' : 'text-on-surface-variant'}">
+				{telemetry ? (telemetry.dpa_chaff_passes > 0 ? 'Chaff Keys Shuffled' : 'DPA Masking Armed') : 'Offline / Standby'}
 			</div>
 			<div class="text-[10px] font-mono text-on-surface-variant tabular-nums">
 				{telemetry?.dpa_chaff_passes ?? 0} DPA mitigation passes
@@ -160,7 +160,7 @@
 				Step #{telemetry?.owc_monotonic_counter ?? 0}
 			</div>
 			<div class="text-[10px] font-mono text-on-surface-variant">
-				Hardware anti-rollback fuse active
+				{telemetry?.silicon_target?.includes('Physical Silicon') ? 'Hardware anti-rollback fuse active' : 'Software OWC monotonic model'}
 			</div>
 		</div>
 

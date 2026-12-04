@@ -274,7 +274,7 @@
 		<!-- Attack 1: Replay Attack -->
 		<div class="p-4 rounded-xl bg-surface-container-lowest border border-outline-variant/50 hover:border-outline-variant transition-colors flex flex-col justify-between space-y-3">
 			<div class="space-y-1">
-				<div class="flex items-center justify-between text-[10px] font-mono uppercase tracking-wider text-amber-300">
+				<div class="flex items-center justify-between text-[10px] font-mono uppercase tracking-wider text-[var(--color-wasm)]">
 					<span>Vector 01</span>
 					<span>Single-Use Guard</span>
 				</div>
@@ -287,7 +287,7 @@
 				type="button"
 				onclick={handleReplayAttack}
 				disabled={isExecuting}
-				class="w-full py-2 px-3 rounded-lg bg-amber-500/10 hover:bg-amber-500/20 border border-amber-500/30 text-amber-300 font-mono text-xs font-semibold transition-colors cursor-pointer text-center"
+				class="w-full py-2 px-3 rounded-lg bg-[var(--color-wasm-bg)] hover:opacity-90 border border-[var(--color-wasm-border)] text-[var(--color-wasm)] font-mono text-xs font-semibold transition-colors cursor-pointer text-center"
 			>
 				Launch Replay Test →
 			</button>
@@ -296,7 +296,7 @@
 		<!-- Attack 2: Rollback Attack -->
 		<div class="p-4 rounded-xl bg-surface-container-lowest border border-outline-variant/50 hover:border-outline-variant transition-colors flex flex-col justify-between space-y-3">
 			<div class="space-y-1">
-				<div class="flex items-center justify-between text-[10px] font-mono uppercase tracking-wider text-amber-300">
+				<div class="flex items-center justify-between text-[10px] font-mono uppercase tracking-wider text-[var(--color-wasm)]">
 					<span>Vector 02</span>
 					<span>OWC Monotonic Guard</span>
 				</div>
@@ -321,7 +321,7 @@
 					type="button"
 					onclick={handleRollbackAttack}
 					disabled={isExecuting}
-					class="w-full py-2 px-3 rounded-lg bg-amber-500/10 hover:bg-amber-500/20 border border-amber-500/30 text-amber-300 font-mono text-xs font-semibold transition-colors cursor-pointer text-center"
+					class="w-full py-2 px-3 rounded-lg bg-[var(--color-wasm-bg)] hover:opacity-90 border border-[var(--color-wasm-border)] text-[var(--color-wasm)] font-mono text-xs font-semibold transition-colors cursor-pointer text-center"
 				>
 					Simulate Rollback →
 				</button>

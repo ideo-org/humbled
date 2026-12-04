@@ -335,10 +335,10 @@
 					</div>
 				</div>
 			{:else if !codeParam && !sessionParam && deviceStore.mode === 'wasm'}
-				<div class="rounded-xl border border-violet-500/35 bg-violet-500/8 p-4 space-y-3 text-xs">
+				<div class="rounded-xl border border-[var(--color-wasm-border)] bg-[var(--color-wasm-bg)] p-4 space-y-3 text-xs">
 					<div class="flex items-start justify-between gap-3">
 						<div class="space-y-1">
-							<p class="font-mono font-semibold text-violet-300">
+							<p class="font-mono font-semibold text-[var(--color-wasm)]">
 								SIMULATED / SANDBOX ONLY · RUST WASM
 							</p>
 							<p class="text-on-surface-variant leading-relaxed">
@@ -347,24 +347,24 @@
 						</div>
 						<a
 							href="/onboarding"
-							class="px-2.5 py-1.5 rounded border border-violet-500/40 bg-surface-container text-violet-300 hover:border-violet-400 font-mono text-[11px] shrink-0 transition-colors"
+							class="px-2.5 py-1.5 rounded border border-[var(--color-wasm-border)] bg-surface-container text-[var(--color-wasm)] hover:opacity-90 font-mono text-[11px] shrink-0 transition-colors"
 						>
 							Customize 1P*
 						</a>
 					</div>
 
-					<div class="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-violet-500/20">
+					<div class="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-[var(--color-wasm-border)]/40">
 						<button
 							type="button"
 							onclick={generateWasmDemoCode}
 							disabled={wasmIssuing}
-							class="px-3 py-1.5 rounded bg-violet-500/15 hover:bg-violet-500/25 border border-violet-500/40 text-violet-300 font-mono text-[11px] font-semibold cursor-pointer transition-colors disabled:opacity-50"
+							class="px-3 py-1.5 rounded bg-surface-container hover:bg-surface-container-high border border-[var(--color-wasm-border)] text-[var(--color-wasm)] font-mono text-[11px] font-semibold cursor-pointer transition-colors disabled:opacity-50"
 						>
 							{wasmIssuing ? 'Generating...' : 'Issue Rust WASM Demo Code'}
 						</button>
 						{#if wasmPinCode}
 							<span class="font-mono text-[11px] text-on-surface-variant">
-								WASM PIN: <strong class="text-violet-300">{wasmPinCode.slice(0, 3)}-{wasmPinCode.slice(3)}</strong>
+								WASM PIN: <strong class="text-[var(--color-wasm)]">{wasmPinCode.slice(0, 3)}-{wasmPinCode.slice(3)}</strong>
 							</span>
 						{/if}
 					</div>
