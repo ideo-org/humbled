@@ -41,8 +41,10 @@ jobs:
       - name: Install PlatformIO & build ESP32 firmware
         run: |
           python -m pip install --quiet platformio
-          VERSION=$(git describe --tags --always --dirty 2>/dev/null || echo "v1.4.0-dev")
-          pio run -D HUMBLED_VERSION="\"$VERSION\""
+          VERSION=$(git -C "$GITHUB_WORKSPACE" describe --tags --always --dirty 2>/dev/null || echo "v1.4.0-dev")
+          # Inject version into platformio.ini
+          sed -i "s/^; Version is injected.*$/build_flags = -D HUMBLED_VERSION=\"${VERSION}\"/" platformio.ini
+          pio run
 
       - name: Upload ESP32 firmware binary
         uses: actions/upload-artifact@v4
