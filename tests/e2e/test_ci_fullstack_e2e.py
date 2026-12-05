@@ -314,13 +314,18 @@ def run_ssh_challenge_with_playwright(
 
                 # Check whether terminal state is reached or next 1P* round loaded
                 expected_banner = "AUTHENTICATION REFUSED" if wrong_direction else "AUTHENTICATION AUTHORIZED"
-                terminal_loc = page.get_by_text(expected_banner)
+                auth_ok = page.get_by_text("AUTHENTICATION AUTHORIZED")
+                auth_refused = page.get_by_text("AUTHENTICATION REFUSED")
+                reached_terminal = False
                 for _ in range(40):
-                    if terminal_loc.count() > 0 and terminal_loc.first.is_visible():
+                    if (auth_ok.count() > 0 and auth_ok.first.is_visible()) or (
+                        auth_refused.count() > 0 and auth_refused.first.is_visible()
+                    ):
+                        reached_terminal = True
                         break
                     # Wait briefly for next round or terminal banner
                     time.sleep(0.15)
-                if terminal_loc.count() > 0 and terminal_loc.first.is_visible():
+                if reached_terminal:
                     break
                 # Wait for next round's pinpoint input to reset / be ready
                 pinpoint_input.wait_for(state="visible", timeout=5000)
