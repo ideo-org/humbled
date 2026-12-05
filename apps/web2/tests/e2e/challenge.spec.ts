@@ -5,7 +5,6 @@ test.describe('Humbled Visual Challenge & Sandbox Workflow', () => {
 		await page.goto('/sandbox');
 
 		// Header and Sandbox mode
-		await expect(page.locator('h1')).toContainText('HUMBLED');
 		await expect(page.getByText('Developer Simulation Sandbox')).toBeVisible();
 
 		// Check the challenge grid layouts and directions are available

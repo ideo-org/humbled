@@ -275,15 +275,30 @@ def run_ssh_challenge_with_playwright(
                 pinpoint_input.fill("1")
                 time.sleep(0.25)
 
-                page.wait_for_selector('text="Located in"', timeout=5000)
-                located_banner = page.locator('text="Located in"').locator("xpath=..").inner_text()
-                banner_text = page.locator('div:has-text("Direction:")').last.inner_text()
-
-                correct_dir = "Skip"
-                for candidate in ("Up", "Down", "Right", "Left", "Skip"):
-                    if candidate in banner_text:
-                        correct_dir = candidate
+                # Wait for either Tile Color: (present) or Absent decoy tile (Skip)
+                tile_color_loc = page.locator('text="Tile Color:"')
+                absent_loc = page.locator('text="Absent decoy tile"')
+                for _ in range(50):
+                    if tile_color_loc.count() > 0 or absent_loc.count() > 0:
                         break
+                    time.sleep(0.1)
+
+                if absent_loc.count() > 0:
+                    located_banner = "Absent decoy tile"
+                    correct_dir = "Skip"
+                else:
+                    located_banner = tile_color_loc.locator("xpath=..").inner_text()
+                    label_upper = located_banner.upper()
+                    if "AMBER" in label_upper:
+                        correct_dir = "Up"
+                    elif "EMERALD" in label_upper:
+                        correct_dir = "Down"
+                    elif "COBALT" in label_upper:
+                        correct_dir = "Right"
+                    elif "CRIMSON" in label_upper:
+                        correct_dir = "Left"
+                    else:
+                        correct_dir = "Skip"
 
                 chosen_dir = ("Down" if correct_dir == "Up" else "Up") if wrong_direction else correct_dir
                 print(f"      [PLAYWRIGHT R{round_idx}] {located_banner.strip()} | Correct={correct_dir} | Clicking={chosen_dir}")

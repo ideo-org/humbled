@@ -176,8 +176,10 @@ fn maybe_start_on_demand_agent(auth_sock: &str) -> OnDemandAgentGuard {
     let ble_mode = env::var("HUMBLED_BLE_MODE")
         .map(|v| v == "1" || v.eq_ignore_ascii_case("true"))
         .unwrap_or(false);
-    let signer_addr = env::var("HUMBLED_SIGNER_ADDR").unwrap_or_else(|_| "127.0.0.1:44555".to_string());
-    let http_addr = env::var("HUMBLED_LOCAL_SERVER").unwrap_or_else(|_| "127.0.0.1:9999".to_string());
+    let signer_addr =
+        env::var("HUMBLED_SIGNER_ADDR").unwrap_or_else(|_| "127.0.0.1:44555".to_string());
+    let http_addr =
+        env::var("HUMBLED_LOCAL_SERVER").unwrap_or_else(|_| "127.0.0.1:9999".to_string());
 
     if !ble_mode && !is_tcp_open(&signer_addr) {
         let signer_bin = find_sibling_bin("humbled-signer");
@@ -530,11 +532,9 @@ fn start_stack(args: &[String], daemonize: bool, allow_simulator: bool) -> i32 {
                     i += 1;
                 }
             }
-            "--pubkey" => {
-                if i + 1 < args.len() {
-                    pubkey_override = Some(args[i + 1].clone());
-                    i += 1;
-                }
+            "--pubkey" if i + 1 < args.len() => {
+                pubkey_override = Some(args[i + 1].clone());
+                i += 1;
             }
             _ => {}
         }
@@ -568,7 +568,9 @@ fn start_stack(args: &[String], daemonize: bool, allow_simulator: bool) -> i32 {
         println!("[humbled] Starting DEV Baochip Simulator (DabaoEnclave software mode — not for production keys).");
     } else if let Some(ref pk) = pubkey_override {
         if !ble_mode {
-            eprintln!("[humbled] ERROR: `--pubkey` requires `--ble` in production `start`/`daemon` mode.");
+            eprintln!(
+                "[humbled] ERROR: `--pubkey` requires `--ble` in production `start`/`daemon` mode."
+            );
             eprintln!("[humbled] For local development without hardware, run `humbled simulator`.");
             return 1;
         }
@@ -699,8 +701,16 @@ fn start_stack(args: &[String], daemonize: bool, allow_simulator: bool) -> i32 {
         let _ = std::fs::write(daemon_pid_file(), pids);
 
         println!("[humbled] Daemon started in background.");
-        println!("  Signer PID : {} (log: {})", signer_child.id(), log_dir.join("signer.log").display());
-        println!("  Agent PID  : {} (log: {})", agent_child.id(), log_dir.join("agent.log").display());
+        println!(
+            "  Signer PID : {} (log: {})",
+            signer_child.id(),
+            log_dir.join("signer.log").display()
+        );
+        println!(
+            "  Agent PID  : {} (log: {})",
+            agent_child.id(),
+            log_dir.join("agent.log").display()
+        );
         println!("  SSH Socket : {}", sock_path);
         println!("  Web UI     : http://{}/", http_addr);
         println!();
@@ -819,11 +829,15 @@ fn main() {
             println!("  humbled askpass             SSH_ASKPASS hook to display pending device instructions");
             println!();
             println!("Start / Daemon / Simulator options:");
-            println!("  --daemon, -d                (simulator) Run Baochip simulator in background");
+            println!(
+                "  --daemon, -d                (simulator) Run Baochip simulator in background"
+            );
             println!("  --ble                       Enable v1.1.0 BLE browser signing flow");
             println!("  --http-listen, -H <ADDR>    Web UI / API listen address (default: 127.0.0.1:44556)");
             println!("  --socket, -S <PATH>         Unix SSH_AUTH_SOCK path (default: /tmp/humbled-ssh-agent.sock)");
-            println!("  --serial <PORT>             Baochip Dabao serial port (default: auto-detect)");
+            println!(
+                "  --serial <PORT>             Baochip Dabao serial port (default: auto-detect)"
+            );
             println!("  --pubkey <PATH>             Public-key-only .pub path (for unplugged BLE-only mode)");
             println!("  --skip-1p                   Skip 1P* challenge in BLE dev mode (or SKIP_1P_PROTOCOL=1)");
         }
