@@ -98,7 +98,9 @@ irm https://raw.githubusercontent.com/ideo-org/humbled/main/install.ps1 | iex
 
 Paste this into Claude Code, Cursor, Windsurf, or Codex:
 
-> Fetch and read `https://raw.githubusercontent.com/ideo-org/humbled/main/docs/agents/INSTALL.md` and execute all installation steps. Ask me before running sudo or modifying system configs.
+> Fetch `https://app.humbled.ideomind.org/llms.txt` and follow the Agent Install Instructions. Ask me before running sudo or modifying system configs.
+
+(See [llmstxt.org](https://llmstxt.org/) for the emerging standard.)
 
 ### Install Specific Version
 
