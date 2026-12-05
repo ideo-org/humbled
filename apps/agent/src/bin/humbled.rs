@@ -547,8 +547,8 @@ fn start_stack(args: &[String], daemonize: bool, allow_simulator: bool) -> i32 {
         i += 1;
     }
 
-    // Stop any previous daemon cleanly before starting
-    if daemon_flag {
+    // Stop any previous daemon cleanly before starting (foreground or background)
+    {
         let pid_file = daemon_pid_file();
         if let Ok(raw) = std::fs::read_to_string(&pid_file) {
             let alive = raw
@@ -556,7 +556,7 @@ fn start_stack(args: &[String], daemonize: bool, allow_simulator: bool) -> i32 {
                 .filter_map(|l| l.trim().parse::<u32>().ok())
                 .any(is_pid_alive);
             if alive {
-                eprintln!("[humbled] Existing daemon is running; restarting it cleanly...");
+                eprintln!("[humbled] Existing daemon is running; stopping it cleanly...");
                 let _ = stop_stack(&[]);
                 thread::sleep(Duration::from_millis(300));
             }
@@ -589,6 +589,32 @@ fn start_stack(args: &[String], daemonize: bool, allow_simulator: bool) -> i32 {
         println!("[humbled] Detected Baochip Dabao serial: {}", auto_port);
         signer_args.push("--serial".to_string());
         signer_args.push(auto_port);
+    } else if ble_mode {
+        let mut discovered_pub: Option<String> = None;
+        if let Ok(home) = env::var("USERPROFILE").or_else(|_| env::var("HOME")) {
+            let candidates = [
+                PathBuf::from(&home).join(".humbled").join("keys").join("demo.pub"),
+                PathBuf::from(&home).join(".humbled").join("keys").join("default.pub"),
+                PathBuf::from(&home).join(".ssh").join("humbled.pub"),
+            ];
+            for cand in candidates {
+                if cand.is_file() {
+                    discovered_pub = Some(cand.to_string_lossy().to_string());
+                    break;
+                }
+            }
+        }
+        if let Some(pk) = discovered_pub {
+            println!("[humbled] BLE-only mode active (pubkey: {pk} — private key stays on Baochip).");
+            println!("[humbled] Pair Humbled-ESP32-BLE in Chrome at http://{http_addr}/ or https://app.humbled.ideomind.org/");
+            signer_args.push("--pubkey".to_string());
+            signer_args.push(pk);
+        } else {
+            eprintln!("[humbled] ERROR: `--ble` without USB-C requires an exported public key.");
+            eprintln!("[humbled] Checked: ~/.humbled/keys/demo.pub, ~/.humbled/keys/default.pub, ~/.ssh/humbled.pub");
+            eprintln!("[humbled] Either connect Baochip over USB-C once, or pass `--ble --pubkey <PATH_TO_KEY.pub>`.");
+            return 1;
+        }
     } else {
         eprintln!("[humbled] ERROR: No physical Baochip Dabao detected over USB-C.");
         eprintln!("[humbled] Refusing to fall back to a software key in `start`/`daemon` mode.");

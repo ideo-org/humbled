@@ -265,9 +265,7 @@ fn main() -> io::Result<()> {
             signer.set_1p_star_credentials(&single, rounds, None, true);
             let policy = signer.get_auth_policy();
             println!(
-                "[INFO] 1P* Secret Character: '{}' (Unicode U+{:04X}, SSH={} rounds, Admin={} rounds)",
-                secret_char,
-                secret_char as u32,
+                "[INFO] 1P* Policy: SSH={} rounds, Admin={} rounds (secret redacted)",
                 policy.ssh_effective_rounds,
                 policy.admin_effective_rounds
             );
