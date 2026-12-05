@@ -8,6 +8,9 @@
 	import { deviceStore } from '#lib/stores/device.svelte.js';
 
 	let activePaper = $state<'1p-star' | '1p'>('1p-star');
+
+	// App version - sync with package.json
+	const APP_VERSION = '1.2.0';
 </script>
 
 <svelte:head>
@@ -60,10 +63,20 @@
 			</div>
 
 			<!-- System Spec Rows -->
-			<div class="mt-6 grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3 font-mono text-xs">
+			<div class="mt-6 grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-6 gap-3 font-mono text-xs">
+				<div class="p-3 rounded-xl bg-surface-container-lowest/90 border border-outline-variant/50 space-y-1">
+					<span class="text-[10px] uppercase text-on-surface-variant">Console App</span>
+					<div class="text-on-surface font-semibold">v{APP_VERSION}</div>
+				</div>
 				<div class="p-3 rounded-xl bg-surface-container-lowest/90 border border-outline-variant/50 space-y-1">
 					<span class="text-[10px] uppercase text-on-surface-variant">Enclave Target</span>
 					<div class="text-on-surface font-semibold">Baochip-1x Dabao</div>
+				</div>
+				<div class="p-3 rounded-xl bg-surface-container-lowest/90 border border-outline-variant/50 space-y-1">
+					<span class="text-[10px] uppercase text-on-surface-variant">Firmware / Signer</span>
+					<div class="text-on-surface font-semibold truncate" title={deviceStore.firmwareVersion || 'Offline'}>
+						{deviceStore.firmwareVersion || 'Offline'}
+					</div>
 				</div>
 				<div class="p-3 rounded-xl bg-surface-container-lowest/90 border border-outline-variant/50 space-y-1">
 					<span class="text-[10px] uppercase text-on-surface-variant">Active Transport</span>
@@ -146,7 +159,7 @@
 								The 1P Protocol: A Quantum-Resistant, Zero-Knowledge, Single-Letter Authentication System
 							</div>
 							<div class="text-xs font-mono text-on-surface-variant">
-								Hiro • September 24, 2025 • 5 Pages (PDF)
+								Hiro · September 24, 2025 · 5 Pages (PDF)
 							</div>
 						</div>
 						<a

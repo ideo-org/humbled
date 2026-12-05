@@ -10,7 +10,7 @@
 Public reporting says an engineer's work laptop was compromised after a fake part-time job approach.[1]
 
 **Binance, 29 October 2026: about $6.3B.**
-Binance said the incident may involve a compromised DevOps engineer's laptop, and later said attackers used a fake job interview and software hidden in an ad to compromise the machine.[2][3][4] Binance also stated it had not found evidence of a leaked wallet private key; Humbled does not claim it would have prevented that exact attack, only that it targets the same kind of entry point.[5]
+Binance said the incident may involve a compromised DevOps engineer's laptop, and later said attackers used a fake job interview and software hidden in an ad to compromise the machine.\[2\]\[3\]\[4\] Binance also stated it had not found evidence of a leaked wallet private key; Humbled does not claim it would have prevented that exact attack, only that it targets the same kind of entry point.\[5\]
 
 Different companies, different years, same entry point: **a developer's machine**.
 
