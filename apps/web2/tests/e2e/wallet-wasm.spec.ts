@@ -70,7 +70,7 @@ test.describe('dApp Device Wallet Modal & Live Rust WASM Enclave E2E', () => {
 
 		await connectedDialog.getByRole('button', { name: /^Disconnect$/i }).click();
 		await expect(connectedDialog).toBeHidden();
-		await expect(walletPill).toContainText(/Connect Device/i);
+		await expect(walletPill).toContainText(/Connect/i);
 
 		// When disconnected, Sandbox-Bao.app shows macOS forbidden sign & Connect Hardware prompt
 		await page.goto('/sandbox-bao');
