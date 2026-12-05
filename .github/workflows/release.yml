@@ -69,6 +69,8 @@ jobs:
           path: apps/web2/build
 
       - name: Build release binaries
+        env:
+          HUMBLED_APP_URL: https://app.humbled.ideomind.org
         run: cargo build --workspace --release --target ${{ matrix.target }}
 
       - name: Package Windows release bundle + SHA256
@@ -79,7 +81,7 @@ jobs:
           if (-not $ver) { $ver = "snapshot" }
           $stage = "release-stage"
           New-Item -ItemType Directory -Force -Path "$stage\apps\web", "$stage\apps\web2" | Out-Null
-          Copy-Item target/${{ matrix.target }}/release/humbled-agent.exe, target/${{ matrix.target }}/release/humbled-signer.exe, target/${{ matrix.target }}/release/humbled-xous-bridge.exe $stage
+          Copy-Item target/${{ matrix.target }}/release/humbled.exe, target/${{ matrix.target }}/release/humbled-agent.exe, target/${{ matrix.target }}/release/humbled-signer.exe, target/${{ matrix.target }}/release/humbled-xous-bridge.exe $stage
           Copy-Item apps/web/server.py "$stage\apps\web\"
           Copy-Item -Recurse apps/web2/build "$stage\apps\web2\build"
           Copy-Item README.md "$stage\"
@@ -97,7 +99,8 @@ jobs:
           [ -z "$ver" ] && ver="snapshot"
           stage="release-stage"
           mkdir -p "$stage/apps/web" "$stage/apps/web2"
-          cp "target/${{ matrix.target }}/release/humbled-agent" \
+          cp "target/${{ matrix.target }}/release/humbled" \
+             "target/${{ matrix.target }}/release/humbled-agent" \
              "target/${{ matrix.target }}/release/humbled-signer" \
              "target/${{ matrix.target }}/release/humbled-xous-bridge" "$stage/"
           cp apps/web/server.py "$stage/apps/web/"

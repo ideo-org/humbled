@@ -16,7 +16,10 @@ use rand::RngCore;
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 
-pub const DEFAULT_APP_ORIGIN: &str = "https://app.humbled.ideomind.org";
+pub const DEFAULT_APP_ORIGIN: &str = match option_env!("HUMBLED_APP_URL") {
+    Some(val) if !val.is_empty() => val,
+    _ => "https://app.humbled.ideomind.org",
+};
 pub const DEFAULT_REQUEST_TIMEOUT_SECS: u64 = 60;
 pub const MAX_V11_BODY_BYTES: usize = 16 * 1024;
 pub const MAX_PASTE_STRING_BYTES: usize = 4096;

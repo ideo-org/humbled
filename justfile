@@ -67,12 +67,18 @@ deploy-esp32 port="":
 monitor-esp32 port="":
     pio device monitor -d firmware/esp32-ble-bridge -b 115200 {{if port != "" { "--port " + port } else { "" }}}
 
-# Build & install humbled, humbled-agent, and humbled-signer into ~/.cargo/bin (PATH)
-install-ssh-agent:
-    cargo install --offline --path apps/agent --force --locked
-    cargo install --offline --path services/signer --force --locked
-    @echo "[OK] Installed into ~/.cargo/bin: humbled, humbled-agent, humbled-signer"
-    @echo "[TIP] Run 'humbled ssh humbled' for on-demand SSH (starts/stops agent automatically), or 'just stack-up' to keep it running."
+# Build & install PRODUCTION binaries (loads .env.prod -> https://app.humbled.ideomind.org) into ~/.cargo/bin
+install:
+    bash -c 'set -a && [ -f .env.prod ] && . ./.env.prod && set +a && cargo install --offline --path apps/agent --force --locked && cargo install --offline --path services/signer --force --locked'
+    @echo "[OK] Installed PRODUCTION binaries into ~/.cargo/bin (HUMBLED_APP_URL=https://app.humbled.ideomind.org): humbled, humbled-agent, humbled-signer"
+
+# Build & install DEV binaries (loads .env -> local dev URL) into ~/.cargo/bin
+install-dev:
+    bash -c 'set -a && [ -f .env ] && . ./.env && set +a && cargo install --offline --path apps/agent --force --locked && cargo install --offline --path services/signer --force --locked'
+    @echo "[OK] Installed DEV binaries into ~/.cargo/bin (loaded from .env): humbled, humbled-agent, humbled-signer"
+
+# Alias for install
+install-ssh-agent: install
 
 # Start Baochip USB-C signer + SSH-agent (/tmp/humbled-ssh-agent.sock) + web2 UI on macOS/Linux
 [unix]
