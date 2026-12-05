@@ -16,7 +16,6 @@ import {
 	isStandaloneEvalCodeBurned,
 	submitDirectionResponse
 } from './api.js';
-import { paletteStore } from './palette.svelte.js';
 
 export class ChallengeStore {
 	apiBase = $state<string | undefined>(undefined);
@@ -44,11 +43,13 @@ export class ChallengeStore {
 	deviceCodeErrorReason = $state<DeviceCodeErrorReason>(null);
 	adminToken = $state<string | null>(null);
 
-	// Sandbox / Preview simulation parameters
+	// Sandbox / Preview simulation parameters (1P* multi-round passphrase)
 	isMock = $state<boolean>(false);
 	mockLatencyMs = $state<number>(200);
 	expectedDirection = $state<Direction | null>(null);
-	secretChar = $state<string | null>(null);
+	mockPassphrase = $state<string>('ha');
+	private mockLegend: Record<string, Direction> | null = null;
+	private mockFailedDuringRun = false;
 
 	private timerInterval: ReturnType<typeof setInterval> | null = null;
 	private pollInterval: ReturnType<typeof setInterval> | null = null;
@@ -144,10 +145,8 @@ export class ChallengeStore {
 		this.colorBuckets = data.color_buckets ? { ...data.color_buckets } : null;
 		this.grid = data.grid || '';
 		this.colors = data.colors ? { ...data.colors } : null;
-		this.legend = data.legend ? { ...data.legend } : null;
-		if (!this.isMock && data.colors) {
-			paletteStore.applyServerHexMap(data.colors);
-		}
+		// Never retain or expose sealed 1P* legend mappings from live enclave challenges
+		this.legend = this.isMock && data.legend ? { ...data.legend } : null;
 
 		this.remainingSeconds = data.timeout_remaining_secs ?? data.expires_in_secs ?? 60;
 		this.status = 'Challenging';
@@ -162,7 +161,8 @@ export class ChallengeStore {
 		this.clearTimers();
 		this.isMock = false;
 		this.expectedDirection = null;
-		this.secretChar = null;
+		this.mockLegend = null;
+		this.mockFailedDuringRun = false;
 		this.selectedDirection = null;
 		this.errorMessage = null;
 		this.deviceCodeErrorReason = null;
@@ -185,8 +185,10 @@ export class ChallengeStore {
 			if (evalRes.ok) {
 				this.isMock = true;
 				this.mockLatencyMs = 150;
+				this.mockPassphrase = evalRes.passphrase;
+				this.mockLegend = evalRes.legend;
+				this.mockFailedDuringRun = false;
 				this.expectedDirection = evalRes.correctDirection;
-				this.secretChar = evalRes.secretChar;
 				this.applyChallengeData(evalRes.challenge);
 				return;
 			}
@@ -233,7 +235,8 @@ export class ChallengeStore {
 		this.deviceCode = '';
 		this.deviceCodeErrorReason = null;
 		this.expectedDirection = null;
-		this.secretChar = null;
+		this.mockLegend = null;
+		this.mockFailedDuringRun = false;
 		this.sessionId = sessionId.trim();
 		this.selectedDirection = null;
 		this.errorMessage = null;
@@ -269,8 +272,9 @@ export class ChallengeStore {
 	initMock(options?: {
 		sessionId?: string;
 		timeoutSecs?: number;
+		passphrase?: string;
+		rounds?: number;
 		secretDirection?: Direction;
-		secretChar?: string;
 		latencyMs?: number;
 	}) {
 		this.clearTimers();
@@ -280,16 +284,24 @@ export class ChallengeStore {
 		this.mockLatencyMs = options?.latencyMs ?? 200;
 		this.selectedDirection = null;
 		this.errorMessage = null;
+		this.mockFailedDuringRun = false;
+
+		const cleanPhrase = (options?.passphrase ?? 'ha').trim() || 'ha';
+		this.mockPassphrase = cleanPhrase;
+		const chars = Array.from(cleanPhrase);
+		const totalRounds = Math.max(2, options?.rounds ?? chars.length);
 
 		const mock = generateMockChallenge({
 			sessionId: options?.sessionId,
+			round: 1,
+			totalRounds,
 			timeoutSecs: options?.timeoutSecs ?? 60,
 			secretDirection: options?.secretDirection,
-			secretChar: options?.secretChar
+			secretChar: chars[0]
 		});
 
+		this.mockLegend = mock.legend;
 		this.expectedDirection = mock.correctDirection;
-		this.secretChar = mock.secretChar;
 		this.applyChallengeData(mock.challenge);
 	}
 
@@ -303,10 +315,33 @@ export class ChallengeStore {
 			if (this.mockLatencyMs > 0) {
 				await new Promise((r) => setTimeout(r, this.mockLatencyMs));
 			}
+			const roundOk = this.selectedDirection === this.expectedDirection;
+			const nextFailed = this.mockFailedDuringRun || !roundOk;
+
+			if (this.round < this.totalRounds) {
+				this.mockFailedDuringRun = nextFailed;
+				const nextRound = this.round + 1;
+				const chars = Array.from(this.mockPassphrase || 'ha');
+				const target = chars[(nextRound - 1) % chars.length];
+				const nextMock = generateMockChallenge({
+					sessionId: this.sessionId,
+					round: nextRound,
+					totalRounds: this.totalRounds,
+					timeoutSecs: this.remainingSeconds > 0 ? this.remainingSeconds : 60,
+					secretChar: target,
+					customLegend: this.mockLegend ?? undefined
+				});
+				this.isSubmitting = false;
+				this.selectedDirection = null;
+				this.expectedDirection = nextMock.correctDirection;
+				this.applyChallengeData(nextMock.challenge);
+				return;
+			}
+
 			this.clearTimers();
 			this.isSubmitting = false;
 
-			if (this.selectedDirection === this.expectedDirection) {
+			if (!nextFailed) {
 				this.status = 'Authorized';
 			} else {
 				this.status = 'Failed';

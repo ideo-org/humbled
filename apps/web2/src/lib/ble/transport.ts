@@ -1,5 +1,5 @@
 // Humbled v1.1.0: Hardened Web Bluetooth (BLE GATT) Transport & Paste Fallback Codec
-// Matches docs/v1.1.0-ble-spec.md, apps/agent/src/v11_ble.rs, and sim/esp32/runner.py
+// Matches docs/protocols/v1.1.0-ble-spec.md, apps/agent/src/v11_ble.rs, and sim/esp32/runner.py
 
 export const BLE_SERVICE_UUID = '7a540001-686d-626c-6564-313130000001';
 export const BLE_RX_CHAR_UUID = '7a540001-686d-626c-6564-313130000002';

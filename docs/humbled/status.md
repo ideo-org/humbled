@@ -10,14 +10,14 @@
 
 | Phase | Milestone / Gate | Status | Evidence / Verification |
 |---|---|---|---|
-| **Phase 0** | Host Environment Discovery | **PASS** | Documented in [environment.md](environment.md); toolchain, MinGW GCC, Docker, OpenSSH recorded |
-| **Phase 0** | Upstream Pinned Commits | **PASS** | Recorded in [tools/upstreams.lock](../tools/upstreams.lock) (`bio-sim` @ `7e9c961`, `xous-core` @ `31fbe23`) |
+| **Phase 0** | Host Environment Discovery | **PASS** | Documented in [environment.md](../dabao/environment.md); toolchain, MinGW GCC, Docker, OpenSSH recorded |
+| **Phase 0** | Upstream Pinned Commits | **PASS** | Recorded in [tools/upstreams.lock](../../tools/upstreams.lock) (`bio-sim` @ `7e9c961`, `xous-core` @ `31fbe23`) |
 | **Phase 1** | Unmodified BIO Smoke Test | **PASS** | APB self-test verified; trace captured in `tools/simulator/smoke-trace.fst` (45 KB) |
 | **Phase 1** | Upstream Blink Simulation | **PASS** | `blink.bin` compiled and run; GPIO 21 toggling verified; `tools/simulator/blink-trace.fst` (114 KB) |
 | **Phase 2** | Xous Hosted Bring-up | **PASS** | Xous hosted kernel built and tested; process key handshake & loopback IPC verified |
 | **Phase 2** | Minimal Request/Reply Service | **PASS** | `Opcode::Ping` verified with sequence payload echo |
 | **Phase 2** | Host-to-Xous Bridge | **PASS** | `humbled-xous-bridge` implemented; loopback TCP relay tested via `test-xous.ps1` |
-| **Phase 3** | Signing Algorithm Selected | **PASS** | ADR recorded in [0001-signing-algorithm.md](decisions/0001-signing-algorithm.md) (`ssh-ed25519`) |
+| **Phase 3** | Signing Algorithm Selected | **PASS** | ADR recorded in [0001-signing-algorithm.md](../decisions/0001-signing-algorithm.md) (`ssh-ed25519`) |
 | **Phase 3** | Ephemeral & Primary Identity | **PASS** | `Opcode::GenerateEphemeralIdentity` & `.env` `SignerService::primary()` key lifecycle verified |
 | **Phase 3** | Public Key Export & Security | **PASS** | OpenSSH wire format, authorized_keys, SHA256 fingerprint verified; `SignerError::NotPermitted` blocks export |
 | **Phase 4** | Native SSH-Agent Adapter | **PASS** | `humbled-agent` serves Windows Named Pipe (`\\.\pipe\humbled-ssh-agent`) & Unix socket (`/tmp/humbled-ssh-agent.sock`) |

@@ -55,6 +55,8 @@ test.describe('Humbled Enterprise MPA Overview & Streamlined Onboarding Navigati
 	test('navigates apps via minimal macOS Dock and Launchpad and remembers last page on /', async ({
 		page
 	}) => {
+		// Isolate from any live local humbled-agent/Baochip running on localhost so Onboarding.app is unlocked
+		await page.route('http://127.0.0.1:*/**', (route) => route.abort());
 		await page.goto('/');
 
 		// Traditional top navbar is replaced by minimal macOS Dock & Launchpad
@@ -79,12 +81,16 @@ test.describe('Humbled Enterprise MPA Overview & Streamlined Onboarding Navigati
 		await expect(page.getByRole('heading', { name: 'Developer Simulation Sandbox' })).toBeVisible();
 		await expect(
 			page.getByRole('heading', { name: 'Dabao Glitch Sensors & Hardware Telemetry' })
-		).toBeVisible();
+		).toHaveCount(0);
 
-		// Launchpad shows Sandbox-Bao.app state & opens /sandbox-bao
+		// Launchpad shows Sandbox-Bao.app disabled without USB-C hardware
 		await dock.getByRole('button', { name: 'Launchpad' }).click();
-		await launchpad.getByRole('link', { name: /Sandbox-Bao\.app/i }).click();
+		await expect(
+			launchpad.getByRole('button', { name: /Sandbox-Bao\.app.*Connect USB-C/i })
+		).toBeDisabled();
+		await launchpad.getByRole('button', { name: 'Esc' }).click();
 		await expect(launchpad).toBeHidden();
+		await page.goto('/sandbox-bao');
 		await expect(page).toHaveURL(/\/sandbox-bao/);
 
 		// Minimizing returns directly to / Desktop with Resume Last Page memory
@@ -97,19 +103,28 @@ test.describe('Humbled Enterprise MPA Overview & Streamlined Onboarding Navigati
 		await expect(page.getByRole('heading', { name: 'Developer Simulation Sandbox' })).toBeVisible();
 	});
 
-	test('completes interactive one-time /onboarding with parallel random palettes, legend refresh, and seal lock', async ({
+	test('completes interactive one-time /onboarding with 12-hue selection, zero-leak challenge, and zero localStorage persistence', async ({
 		page
 	}) => {
+		// Isolate from any live local humbled-agent/Baochip running on localhost so tests exercise WASM safely
+		await page.route('http://127.0.0.1:*/**', (route) => route.abort());
 		await page.goto('/onboarding');
 
-		// Step 1: Accessible Colors, Parallel Random Shuffles & Colorblind Audit
-		await expect(page.getByText(/CVD Audit:/i)).toBeVisible();
-		await page.getByRole('button', { name: /Shuffle 4 Random Options/i }).click();
+		// Step 1: 12-hue selection on light canvas + disabled colorblind coming-soon checkbox
+		await expect(page.getByText(/1\. Pick Any 4 Colors From the 12-Hue Grid/i)).toBeVisible();
+		const cbCheckbox = page.getByLabel('I am color blind');
+		await expect(cbCheckbox).toBeDisabled();
+		await expect(page.getByText(/Coming soon/i)).toBeVisible();
 		await page.getByRole('button', { name: /Next Step/i }).click();
 
-		// Step 2: Dynamic Per-Round TRNG Legend + Random Refresh
-		await expect(page.getByText(/2\. Dynamic Per-Round TRNG Legend/i)).toBeVisible();
-		await page.getByRole('button', { name: /Random Refresh Legend/i }).click();
+		// Step 2: Assign & Memorize 4-Color Direction Legend (default: Amber=U, Emerald=D, Cobalt=R, Crimson=L)
+		await expect(page.getByText(/2\. Assign & Memorize Your 4-Color Direction Legend/i)).toBeVisible();
+		const defaultColorToDir: Record<string, string> = {
+			AMBER: 'Up',
+			EMERALD: 'Down',
+			COBALT: 'Right',
+			CRIMSON: 'Left'
+		};
 		await page.getByRole('button', { name: /Next Step/i }).click();
 
 		// Step 3: Cyclic 1P* Secret, Rounds (1-30), Timeout Warning & Single SSH Key
@@ -127,25 +142,64 @@ test.describe('Humbled Enterprise MPA Overview & Streamlined Onboarding Navigati
 		await page.getByLabel('Challenge Time Period Per Round (10s – 60s)').fill('30');
 		await page.getByRole('button', { name: /Next Step/i }).click();
 
-		// Step 4: Crack 2 Rounds with Whole Passphrase ('h', 'a') + Mint & Seal Single Key
+		// Step 4: Solve 2 Rounds from memory WITHOUT any legend or direction leak on screen
 		await page.getByRole('button', { name: /Start 2-Round Challenge/i }).click();
+		await expect(page.getByText(/1P\* Round Legend/i)).toHaveCount(0);
+
 		for (const ch of ['h', 'a']) {
 			const pinpoint = page.locator('input[placeholder="Pinpoint character..."]');
 			await pinpoint.fill(ch);
-			const dirText = await page.locator('div:has-text("Direction:")').last().innerText();
-			const dirName = ['Up', 'Down', 'Left', 'Right', 'Skip'].find((d) => dirText.includes(d)) || 'Up';
+			// ChallengeGrid must NEVER display Direction: or Route:
+			await expect(page.getByText(/^Direction:/i)).toHaveCount(0);
+
+			const tileColorBanner = page.getByText(/Tile Color:/i);
+			let dirName = 'Skip';
+			if (await tileColorBanner.isVisible().catch(() => false)) {
+				const colorLine = await tileColorBanner.locator('xpath=..').innerText();
+				const matchedColor = Object.keys(defaultColorToDir).find((name) =>
+					colorLine.toUpperCase().includes(name)
+				);
+				if (matchedColor) {
+					dirName = defaultColorToDir[matchedColor];
+				}
+			}
 			await page.locator(`button[aria-label*="Direction ${dirName}"]`).click();
 			await page.getByRole('button', { name: /Authorize Cryptographic Signature/i }).click();
 		}
-		await expect(page.getByText(/Cracked all 2\/2 rounds across your full passphrase/i)).toBeVisible();
+		await expect(page.getByText(/Cracked all 2\/2 rounds from memory/i)).toBeVisible();
 
 		await page.getByRole('button', { name: /Mint SSH Key & Seal Device/i }).click();
-		await expect(page.getByRole('heading', { name: 'Hardware Enclave Ready for SSH' })).toBeVisible();
-		await expect(page.getByText('One-Time Provisioning Sealed')).toBeVisible();
+		await expect(page.getByRole('heading', { name: 'Onboarding Already Completed' })).toBeVisible();
+		await expect(page.getByText('DISABLED · ALREADY COMPLETED')).toBeVisible();
+		await expect(page.getByRole('button', { name: /Reset Standalone Preview/i })).toHaveCount(0);
+		await expect(page.getByText(/Onboarding Disabled • Secrets Non-Exportable/i)).toBeVisible();
+		await expect(page.getByText(/Active Accessible 1P\* Palette/i)).toHaveCount(0);
 
-		// Revisiting /onboarding stays sealed
+		// Confirm ZERO palette or onboarding secrets persisted in localStorage, only non-secret WASM completion flag
+		const storageState = await page.evaluate(() => ({
+			palette: window.localStorage.getItem('humbled_palette_colors_v1'),
+			seal: window.localStorage.getItem('humbled_onboarding_seal_v1'),
+			wasmOnboarded: window.localStorage.getItem('humbled_wasm_onboarded_v1')
+		}));
+		expect(storageState.palette).toBeNull();
+		expect(storageState.seal).toBeNull();
+		expect(storageState.wasmOnboarded).not.toBeNull();
+		const parsedWasmFlag = JSON.parse(storageState.wasmOnboarded ?? '{}');
+		expect(parsedWasmFlag.sealed).toBe(true);
+		expect(parsedWasmFlag.palette).toBeUndefined();
+		expect(parsedWasmFlag.legend).toBeUndefined();
+
+		// Reloading /onboarding remains permanently disabled without any user reset path
 		await page.reload();
-		await expect(page.getByRole('heading', { name: 'Hardware Enclave Ready for SSH' })).toBeVisible();
+		await expect(page.getByRole('heading', { name: 'Onboarding Already Completed' })).toBeVisible();
+		await expect(page.getByRole('button', { name: /Reset Standalone Preview/i })).toHaveCount(0);
+
+		// Desktop renders Onboarding.app as disabled ("Already completed")
+		await page.goto('/');
+		const disabledDesktopOnboarding = page.getByRole('button', {
+			name: /Onboarding\.app\s+Already completed/i
+		});
+		await expect(disabledDesktopOnboarding).toBeDisabled();
 	});
 
 	test('soft-disables SSHKeyManager on unmounted /settings route with rationale', async ({ page }) => {

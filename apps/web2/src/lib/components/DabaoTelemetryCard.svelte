@@ -190,15 +190,19 @@
 				onclick={handleSimulateTamper}
 				disabled={isSimulatingTamper || (telemetry?.tamper_event_count ?? 0) > 0}
 				class="px-3.5 py-2 rounded-lg border border-error/40 bg-error-container/30 hover:bg-error-container/50 text-error text-xs font-mono font-medium transition-colors cursor-pointer disabled:opacity-45 disabled:cursor-not-allowed flex items-center gap-1.5"
-				title="Trigger simulated glitch/tamper attack to demonstrate silicon zeroization"
+				title={source === 'relay'
+					? 'Trigger hardware tamper latch & key zeroization on attached Baochip'
+					: 'Trigger tamper/glitch check'}
 			>
 				<Icon name="bolt" class="w-3.5 h-3.5" />
 				<span>
 					{isSimulatingTamper
-						? 'Injecting Fault...'
+						? 'Triggering Tamper...'
 						: (telemetry?.tamper_event_count ?? 0) > 0
 							? 'Enclave Zeroized (Locked)'
-							: 'Simulate Glitch Attack'}
+							: source === 'relay'
+								? 'Trigger Tamper / Zeroize'
+								: 'Simulate Glitch Attack'}
 				</span>
 			</button>
 		</div>

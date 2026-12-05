@@ -285,11 +285,17 @@
 					statusMessage = '1P* Challenge verified. Ready to approve BLE signature.';
 				} else if (st.includes('challeng')) {
 					await loadChallengeForSession(v11Challenge.session_id, agentOrigin);
+				} else if (st.includes('fail') || st.includes('refus') || st.includes('reject')) {
+					challengeError = 'Authentication failed. Check your memorized passphrase and 4-color legend.';
+				} else if (st.includes('expir')) {
+					challengeError = '1P* challenge expired. Start a new terminal SSH request.';
+				} else if (st.includes('cancel')) {
+					challengeError = '1P* challenge cancelled.';
 				} else {
 					challengeError = 'Unexpected direction response state';
 				}
 			} else {
-				challengeError = res.error || 'Wrong secret character direction. Try again.';
+				challengeError = res.error || 'Authentication failed. Check your memorized passphrase and 4-color legend.';
 			}
 		} catch (err) {
 			challengeError = err instanceof Error ? err.message : 'Challenge submission error';
@@ -579,7 +585,7 @@
 					</div>
 
 					<p class="text-xs text-on-surface-variant">
-						Find your secret character inside the color clusters and submit its direction before authorizing the chip signature.
+						Find your current passphrase character on the 12-hue grid and submit its direction from your memorized legend before authorizing the chip signature.
 					</p>
 
 					<ChallengeGrid
@@ -587,7 +593,6 @@
 						colorBuckets={v11Challenge.color_buckets || null}
 						grid={v11Challenge.grid || null}
 						colors={v11Challenge.colors || null}
-						legend={v11Challenge.legend || null}
 					/>
 
 					<DirectionPad

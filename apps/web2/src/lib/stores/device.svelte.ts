@@ -8,7 +8,7 @@ import type { DabaoSiliconTelemetry, SignerInfo } from '../types/protocol.js';
 import { relayStore } from './relay.svelte.js';
 import { WASM_OP, wasmEnclave } from './wasm.svelte.js';
 
-export type DeviceConnectionMode = 'disconnected' | 'ble' | 'local' | 'wasm';
+export type DeviceConnectionMode = 'disconnected' | 'ble' | 'local' | 'simulator' | 'wasm';
 
 export interface RememberedHardwareDevice {
 	deviceName: string;
@@ -55,9 +55,11 @@ function loadRememberedHardware(): RememberedHardwareDevice | null {
 class DeviceStore {
 	mode = $state<DeviceConnectionMode>('disconnected');
 	connecting = $state(false);
-	connectingTarget = $state<'ble' | 'local' | 'wasm' | null>(null);
+	connectingTarget = $state<'ble' | 'local' | 'simulator' | 'wasm' | null>(null);
 	modalOpen = $state(false);
 	assistantOpen = $state(false);
+	simulatorAssistantOpen = $state(false);
+	daemonAssistantOpen = $state(false);
 	assistantDismissed = $state<boolean>(loadAssistantDismissed());
 	bluetoothAvailable = $state<boolean | null>(null);
 	checkingBluetooth = $state(false);
@@ -72,6 +74,7 @@ class DeviceStore {
 	owcCounter = $state<number | null>(null);
 	hardwareAttached = $state(false);
 	totpAugmented = $state(false);
+	backendOnboarded = $state(false);
 	rememberedHardware = $state<RememberedHardwareDevice | null>(loadRememberedHardware());
 
 	bleSession = $state<BleDeviceSession | null>(null);
@@ -83,7 +86,15 @@ class DeviceStore {
 	}
 
 	get isSimulated(): boolean {
-		return this.mode === 'wasm';
+		return this.mode === 'wasm' || this.mode === 'simulator';
+	}
+
+	get isLocalRelay(): boolean {
+		return this.mode === 'local' || this.mode === 'simulator';
+	}
+
+	get isHardwareOrSimulator(): boolean {
+		return this.mode === 'ble' || this.mode === 'local' || this.mode === 'simulator';
 	}
 
 	get shortFingerprint(): string {
@@ -98,7 +109,9 @@ class DeviceStore {
 			case 'ble':
 				return 'BLE GATT';
 			case 'local':
-				return this.hardwareAttached ? 'USB-C' : 'LOCAL';
+				return 'USB-C';
+			case 'simulator':
+				return 'BAO SIM';
 			case 'wasm':
 				return 'WASM SIM';
 			default:
@@ -113,11 +126,35 @@ class DeviceStore {
 	openConnectModal() {
 		this.error = null;
 		this.assistantOpen = false;
+		this.simulatorAssistantOpen = false;
+		this.daemonAssistantOpen = false;
 		this.modalOpen = true;
 	}
 
 	closeConnectModal() {
 		this.modalOpen = false;
+	}
+
+	openSimulatorAssistant() {
+		this.modalOpen = false;
+		this.assistantOpen = false;
+		this.daemonAssistantOpen = false;
+		this.simulatorAssistantOpen = true;
+	}
+
+	closeSimulatorAssistant() {
+		this.simulatorAssistantOpen = false;
+	}
+
+	openDaemonAssistant() {
+		this.modalOpen = false;
+		this.assistantOpen = false;
+		this.simulatorAssistantOpen = false;
+		this.daemonAssistantOpen = true;
+	}
+
+	closeDaemonAssistant() {
+		this.daemonAssistantOpen = false;
 	}
 
 	async checkBluetoothAvailability(): Promise<boolean> {
@@ -242,14 +279,127 @@ class DeviceStore {
 						new Set([
 							relayStore.apiBase,
 							'',
-							'http://127.0.0.1:9999',
-							'http://127.0.0.1:44556'
+							'http://127.0.0.1:44556',
+							...(typeof window !== 'undefined' && window.location.port === '44556'
+								? []
+								: ['http://127.0.0.1:9999'])
+						])
+					);
+
+			let sawSimulatorOnly = false;
+			for (const base of candidates) {
+				if (base === '' && typeof window !== 'undefined' && window.location.hostname.endsWith('ideomind.org')) {
+					// On static Cloudflare production hosting, same-origin has no local agent API
+					continue;
+				}
+				try {
+					const infoRes = await fetch(`${base}/api/info`, {
+						headers: { Accept: 'application/json' },
+						signal: AbortSignal.timeout(1500)
+					});
+					const contentType = infoRes.headers.get('content-type') || '';
+					if (!infoRes.ok || !contentType.includes('application/json')) continue;
+					const infoJson = (await infoRes.json()) as {
+						ok?: boolean;
+						data?: SignerInfo;
+						version?: SignerInfo['version'];
+						public_key?: SignerInfo['public_key'];
+						auth?: SignerInfo['auth'];
+						transport?: SignerInfo['transport'];
+					};
+					if (!infoJson.ok) continue;
+					const info: SignerInfo = infoJson.data ?? {
+						version: infoJson.version,
+						public_key: infoJson.public_key,
+						auth: infoJson.auth,
+						transport: infoJson.transport
+					};
+					if (!info.version && !info.public_key) continue;
+
+					// Never auto-fallback to software simulator when connecting USB-C hardware
+					if (!info.transport?.hardware_serial_attached) {
+						sawSimulatorOnly = true;
+						continue;
+					}
+					if (silent && (this.mode !== 'disconnected' || this.modalOpen)) return false;
+
+					this.cleanupBleOnly();
+					if (base && base !== relayStore.apiBase) {
+						relayStore.setRelayUrl(base);
+					}
+					this.mode = 'local';
+					this.hardwareAttached = true;
+					this.deviceName = 'Baochip Dabao (USB-C)';
+					this.firmwareVersion = info.version
+						? `${info.version.implementation || info.version.name || 'humbled-signer'} v${info.version.version || '1.1'}`
+						: 'humbled-signer';
+					this.fingerprint = info.public_key?.fingerprint || '';
+					this.authorizedKeysLine = info.public_key?.authorized_keys_line || '';
+					this.totpAugmented = Boolean(info.auth?.totp_augmented);
+					this.dabaoOnline = true;
+					this.statusText = 'READY';
+					this.daemonAssistantOpen = false;
+
+					await this.syncRelayTelemetryAndPolicy(base);
+
+					this.savePreferredMode('local');
+					if (this.fingerprint && this.authorizedKeysLine) {
+						this.saveRememberedHardware({
+							deviceName: this.deviceName,
+							fingerprint: this.fingerprint,
+							authorizedKeysLine: this.authorizedKeysLine,
+							transport: 'local',
+							lastSeenAt: new Date().toISOString()
+						});
+					}
+					return true;
+				} catch {
+					// Try next candidate
+				}
+			}
+
+			if (!silent) {
+				this.error = sawSimulatorOnly
+					? 'Local daemon is running in Baochip Simulator mode (no USB-C silicon attached). Choose "Baochip Simulator" or plug in Baochip USB-C and run `humbled start`.'
+					: 'No USB-C Baochip hardware daemon detected on localhost:44556 / :9999. Run `humbled daemon` or `humbled start`.';
+				if (!sawSimulatorOnly) {
+					this.openDaemonAssistant();
+				}
+			}
+			return false;
+		} finally {
+			if (!silent) {
+				this.connecting = false;
+				this.connectingTarget = null;
+			}
+		}
+	}
+
+	async connectSimulator(customUrl?: string, silent = false): Promise<boolean> {
+		if (!silent) {
+			this.error = null;
+			this.connecting = true;
+			this.connectingTarget = 'simulator';
+		}
+		try {
+			if (customUrl !== undefined) {
+				relayStore.setRelayUrl(customUrl);
+			}
+			const candidates = customUrl !== undefined
+				? [relayStore.apiBase]
+				: Array.from(
+						new Set([
+							relayStore.apiBase,
+							'',
+							'http://127.0.0.1:44556',
+							...(typeof window !== 'undefined' && window.location.port === '44556'
+								? []
+								: ['http://127.0.0.1:9999'])
 						])
 					);
 
 			for (const base of candidates) {
 				if (base === '' && typeof window !== 'undefined' && window.location.hostname.endsWith('ideomind.org')) {
-					// On static Cloudflare production hosting, same-origin has no local agent API
 					continue;
 				}
 				try {
@@ -281,51 +431,23 @@ class DeviceStore {
 					if (base && base !== relayStore.apiBase) {
 						relayStore.setRelayUrl(base);
 					}
-					this.mode = 'local';
+					this.mode = 'simulator';
 					this.hardwareAttached = Boolean(info.transport?.hardware_serial_attached);
 					this.deviceName = this.hardwareAttached
-						? 'Baochip Dabao (USB-C)'
-						: base
-							? `Humbled Agent (${base.replace(/^https?:\/\//, '')})`
-							: 'Humbled Local Relay';
+						? 'Baochip Dabao (USB-C via Simulator Slot)'
+						: 'Baochip Simulator (DabaoEnclave)';
 					this.firmwareVersion = info.version
 						? `${info.version.implementation || info.version.name || 'humbled-signer'} v${info.version.version || '1.1'}`
-						: 'humbled-signer';
+						: 'humbled-signer (simulator)';
 					this.fingerprint = info.public_key?.fingerprint || '';
 					this.authorizedKeysLine = info.public_key?.authorized_keys_line || '';
 					this.totpAugmented = Boolean(info.auth?.totp_augmented);
 					this.dabaoOnline = true;
-					this.statusText = 'READY';
+					this.statusText = 'SIMULATOR';
+					this.simulatorAssistantOpen = false;
 
-					// Best-effort telemetry fetch for OWC counter
-					try {
-						const tRes = await fetch(`${base}/api/telemetry`, {
-							headers: { Accept: 'application/json' },
-							signal: AbortSignal.timeout(1200)
-						});
-						if (tRes.ok) {
-							const tJson = (await tRes.json()) as { ok?: boolean; data?: DabaoSiliconTelemetry };
-							if (tJson.ok && tJson.data) {
-								this.owcCounter = tJson.data.owc_monotonic_counter;
-								if (tJson.data.tamper_mesh_status?.includes('BREACHED')) {
-									this.statusText = 'TAMPERED';
-								}
-							}
-						}
-					} catch {
-						// Ignore telemetry failure
-					}
-
-					this.savePreferredMode('local');
-					if (this.fingerprint && this.authorizedKeysLine) {
-						this.saveRememberedHardware({
-							deviceName: this.deviceName,
-							fingerprint: this.fingerprint,
-							authorizedKeysLine: this.authorizedKeysLine,
-							transport: 'local',
-							lastSeenAt: new Date().toISOString()
-						});
-					}
+					await this.syncRelayTelemetryAndPolicy(base);
+					this.savePreferredMode('simulator');
 					return true;
 				} catch {
 					// Try next candidate
@@ -333,8 +455,8 @@ class DeviceStore {
 			}
 
 			if (!silent) {
-				this.error =
-					'No local humbled-agent or ESP32 HTTP bridge detected on localhost:9999 / :44556.';
+				this.error = 'humbled simulator is not running on 127.0.0.1:44556.';
+				this.openSimulatorAssistant();
 			}
 			return false;
 		} finally {
@@ -342,6 +464,38 @@ class DeviceStore {
 				this.connecting = false;
 				this.connectingTarget = null;
 			}
+		}
+	}
+
+	private async syncRelayTelemetryAndPolicy(base: string): Promise<void> {
+		try {
+			const [tRes, pRes] = await Promise.all([
+				fetch(`${base}/api/telemetry`, {
+					headers: { Accept: 'application/json' },
+					signal: AbortSignal.timeout(1200)
+				}).catch(() => null),
+				fetch(`${base}/api/admin/policy`, {
+					headers: { Accept: 'application/json' },
+					signal: AbortSignal.timeout(1200)
+				}).catch(() => null)
+			]);
+			if (tRes && tRes.ok) {
+				const tJson = (await tRes.json()) as { ok?: boolean; data?: DabaoSiliconTelemetry };
+				if (tJson.ok && tJson.data) {
+					this.owcCounter = tJson.data.owc_monotonic_counter;
+					if (tJson.data.tamper_mesh_status?.includes('BREACHED')) {
+						this.statusText = 'TAMPERED';
+					}
+				}
+			}
+			if (pRes && pRes.ok) {
+				const pJson = (await pRes.json()) as { ok?: boolean; data?: { onboarded?: boolean } };
+				if (pJson.ok && pJson.data) {
+					this.backendOnboarded = Boolean(pJson.data.onboarded);
+				}
+			}
+		} catch {
+			// Ignore telemetry/policy failure
 		}
 	}
 
@@ -401,6 +555,8 @@ class DeviceStore {
 			}
 		} else if (this.mode === 'local') {
 			await this.connectLocal(relayStore.apiBase || undefined, false);
+		} else if (this.mode === 'simulator') {
+			await this.connectSimulator(relayStore.apiBase || undefined, false);
 		} else if (this.mode === 'wasm') {
 			await this.refreshWasmSnapshot();
 		}
@@ -465,16 +621,28 @@ class DeviceStore {
 				}
 			}
 
-			// 1. Honor explicit WASM sandbox or explicit Disconnect across page navigations
+			// 1. Honor explicit WASM sandbox, Simulator, or explicit Disconnect across page navigations
 			if (savedMode === 'wasm') {
 				await this.connectWasm();
+				return;
+			}
+			if (savedMode === 'simulator') {
+				const simFound = await this.connectSimulator(undefined, true);
+				if (
+					!simFound &&
+					this.mode === 'disconnected' &&
+					typeof navigator !== 'undefined' &&
+					!navigator.webdriver
+				) {
+					this.openSimulatorAssistant();
+				}
 				return;
 			}
 			if (savedMode === 'disconnected') {
 				return;
 			}
 
-			// 2. Otherwise probe live local HTTP agent / Dabao if reachable
+			// 2. Otherwise probe physical USB-C hardware only (never auto-fallback to simulator)
 			const localFound = await this.connectLocal(undefined, true);
 			if (
 				!localFound &&
@@ -522,6 +690,7 @@ class DeviceStore {
 		this.owcCounter = null;
 		this.hardwareAttached = false;
 		this.totpAugmented = false;
+		this.backendOnboarded = false;
 	}
 
 	forgetRememberedHardware() {

@@ -32,8 +32,8 @@ impl WasmHumbledEnclave {
     #[wasm_bindgen(constructor)]
     pub fn new() -> Self {
         let signer = SignerService::with_ephemeral_identity("wasm-sim@humbled-enclave");
-        // Default 1P* demo password 'K' (can be customized via CompleteOnboarding or UpdateAuthPolicy)
-        signer.set_1p_star_credentials("K", Some(1), None, true);
+        // Default 1P* variadic demo passphrase "ha" (2+ rounds, can be customized via CompleteOnboarding)
+        signer.set_1p_star_credentials("ha", Some(2), None, true);
         Self { signer }
     }
 
@@ -106,7 +106,7 @@ impl WasmHumbledEnclave {
     /// Configures the simulated 1P* passphrase, rounds, and decoy policy in memory.
     pub fn configure_demo_policy(&self, password: &str, ssh_rounds: u32, decoys: bool) {
         let clean = if password.trim().is_empty() {
-            "K"
+            "ha"
         } else {
             password.trim()
         };

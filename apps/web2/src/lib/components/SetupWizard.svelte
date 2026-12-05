@@ -60,6 +60,13 @@
 		}
 	});
 
+	const isWindowsBrowser = $derived(
+		typeof navigator !== 'undefined' && /Windows/i.test(navigator.userAgent)
+	);
+	const defaultAgentPath = $derived(
+		setupConfig?.identity_agent ||
+			(isWindowsBrowser ? '\\\\.\\pipe\\humbled-ssh-agent' : '/tmp/humbled-ssh-agent.sock')
+	);
 	const steps = [
 		{ num: 1, title: 'Architecture' },
 		{ num: 2, title: 'Agent Socket' },
@@ -152,7 +159,7 @@
 						</button>
 					</div>
 					<div class="font-mono text-xs text-primary break-all select-all">
-						{setupConfig?.identity_agent || '\\\\.\\pipe\\humbled-ssh-agent'}
+						{defaultAgentPath}
 					</div>
 				</div>
 			</div>

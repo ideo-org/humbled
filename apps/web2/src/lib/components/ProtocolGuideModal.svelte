@@ -3,8 +3,15 @@
 	import { fade, fly } from 'svelte/transition';
 	import { desktopStore } from '#lib/stores/desktop.svelte.js';
 	import { deviceStore } from '#lib/stores/device.svelte.js';
+	import { paletteStore } from '#lib/stores/palette.svelte.js';
 	import AppIcon from './AppIcon.svelte';
 	import Icon from './Icon.svelte';
+
+	const onboardingLocked = $derived(
+		deviceStore.mode === 'ble' || deviceStore.mode === 'local'
+			? deviceStore.backendOnboarded
+			: paletteStore.wasmOnboarded || Boolean(paletteStore.onboardingSeal?.sealed)
+	);
 
 	function handleKeydown(e: KeyboardEvent) {
 		if (e.key === 'Escape' && desktopStore.guideOpen) {
@@ -78,12 +85,12 @@
 				<div class="grid grid-cols-1 sm:grid-cols-3 gap-3">
 					<div class="p-4 rounded-xl bg-surface-container border border-outline-variant/60 space-y-2">
 						<div class="flex items-center justify-between">
-							<span class="text-[10px] font-mono uppercase tracking-wider text-primary">01 · TRNG Legend</span>
-							<span class="text-xs font-mono text-on-surface-variant">◆ ▲ ● ■</span>
+							<span class="text-[10px] font-mono uppercase tracking-wider text-primary">01 · Sealed Legend</span>
+							<span class="text-xs font-mono text-on-surface-variant">12 Hues</span>
 						</div>
-						<h3 class="text-xs font-bold text-on-surface">Buckets Scramble Every Round</h3>
+						<h3 class="text-xs font-bold text-on-surface">Grids Shuffle Every Round</h3>
 						<p class="text-[11px] text-on-surface-variant leading-relaxed">
-							Each round maps 4 colorblind-safe shapes &amp; character buckets to <span class="font-mono text-on-surface">U / D / L / R</span> using hardware TRNG.
+							Your 4 chosen hues &amp; <span class="font-mono text-on-surface">U / D / L / R</span> legend stay sealed inside Baochip. Every round shuffles character placement across all 12 hues via hardware TRNG.
 						</p>
 					</div>
 
@@ -105,7 +112,7 @@
 						</div>
 						<h3 class="text-xs font-bold text-on-surface">Cyclic + Decoy Rounds</h3>
 						<p class="text-[11px] text-on-surface-variant leading-relaxed">
-							1P* upgrades classic 1P with UTF-8/Emoji secrets, decoy <span class="font-mono text-on-surface">Skip</span> rounds to hide length, and 60s single-use nonces.
+							1P* checks multi-round cyclic UTF-8 passphrases with 8 unmapped decoy <span class="font-mono text-on-surface">Skip</span> hues and 60s single-use nonces.
 						</p>
 					</div>
 				</div>
@@ -126,13 +133,24 @@
 						>
 							Launch WASM Lab →
 						</button>
-						<button
-							type="button"
-							onclick={startOnboarding}
-							class="px-3 py-2 rounded-lg border border-outline-variant bg-surface-container hover:bg-surface-container-high text-on-surface font-mono text-xs cursor-pointer transition-colors"
-						>
-							Try Onboarding
-						</button>
+						{#if onboardingLocked || deviceStore.mode === 'ble'}
+							<button
+								type="button"
+								disabled
+								aria-disabled="true"
+								class="px-3 py-2 rounded-lg border border-outline-variant/50 bg-surface-container text-outline font-mono text-xs cursor-not-allowed opacity-70"
+							>
+								{onboardingLocked ? 'Onboarding Completed' : 'USB-C Req. for Onboarding'}
+							</button>
+						{:else}
+							<button
+								type="button"
+								onclick={startOnboarding}
+								class="px-3 py-2 rounded-lg border border-outline-variant bg-surface-container hover:bg-surface-container-high text-on-surface font-mono text-xs cursor-pointer transition-colors"
+							>
+								Try Onboarding
+							</button>
+						{/if}
 					</div>
 				</div>
 			</div>

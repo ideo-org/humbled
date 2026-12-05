@@ -9,7 +9,7 @@
  *
  * UART2 Baud: 1,000,000 baud 8N1 (matching bao1x_api::UART_BAUD)
  *
- * BLE GATT Spec (docs/v1.1.0-ble-spec.md):
+ * BLE GATT Spec (docs/protocols/v1.1.0-ble-spec.md):
  *   Service UUID: 7a540001-686d-626c-6564-313130000001
  *   RX Char UUID: 7a540001-686d-626c-6564-313130000002 (Write / Write NR)
  *   TX Char UUID: 7a540001-686d-626c-6564-313130000003 (Notify / Read)

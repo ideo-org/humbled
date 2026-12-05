@@ -13,10 +13,16 @@
 	} from '#lib/stores/api.js';
 	import { ChallengeStore } from '#lib/stores/challenge.svelte.js';
 	import { deviceStore } from '#lib/stores/device.svelte.js';
+	import { paletteStore } from '#lib/stores/palette.svelte.js';
 	import { relayStore } from '#lib/stores/relay.svelte.js';
 	import { wasmEnclave } from '#lib/stores/wasm.svelte.js';
 
 	const store = new ChallengeStore();
+	const onboardingLocked = $derived(
+		deviceStore.mode === 'ble' || deviceStore.mode === 'local'
+			? deviceStore.backendOnboarded
+			: paletteStore.wasmOnboarded || Boolean(paletteStore.onboardingSeal?.sealed)
+	);
 
 	let digits = $state<string[]>(['', '', '', '', '', '']);
 	let inputRefs = $state<(HTMLInputElement | null)[]>([]);
@@ -311,12 +317,18 @@
 								No local or ESP32 hardware relay is reachable at <code class="font-mono text-on-surface">{relayStore.displayEndpoint}</code>.
 							</p>
 						</div>
-						<a
-							href="/onboarding"
-							class="px-2.5 py-1.5 rounded border border-outline-variant/60 bg-surface-container text-on-surface hover:border-primary/40 hover:text-primary font-mono text-[11px] shrink-0 transition-colors"
-						>
-							Setup &amp; Onboarding
-						</a>
+						{#if onboardingLocked}
+							<span class="px-2.5 py-1.5 rounded border border-outline-variant/50 bg-surface-container text-outline font-mono text-[11px] shrink-0">
+								Onboarding Completed
+							</span>
+						{:else}
+							<a
+								href="/onboarding"
+								class="px-2.5 py-1.5 rounded border border-outline-variant/60 bg-surface-container text-on-surface hover:border-primary/40 hover:text-primary font-mono text-[11px] shrink-0 transition-colors"
+							>
+								Setup &amp; Onboarding
+							</a>
+						{/if}
 					</div>
 
 					<div class="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-outline-variant/30">
@@ -342,15 +354,25 @@
 								SIMULATED / SANDBOX ONLY · RUST WASM
 							</p>
 							<p class="text-on-surface-variant leading-relaxed">
-								Issue an authentic 6-digit single-use OAuth code inside the browser Rust enclave (default 1P* demo secret: <strong class="text-on-surface">K</strong>).
+								{#if onboardingLocked}
+									Issue an authentic 6-digit single-use OAuth code verified against your active WASM 1P* enclave configuration.
+								{:else}
+									Issue an authentic 6-digit single-use OAuth code inside the browser Rust enclave (default 1P* demo passphrase: <strong class="text-on-surface">ha</strong>).
+								{/if}
 							</p>
 						</div>
-						<a
-							href="/onboarding"
-							class="px-2.5 py-1.5 rounded border border-[var(--color-wasm-border)] bg-surface-container text-[var(--color-wasm)] hover:opacity-90 font-mono text-[11px] shrink-0 transition-colors"
-						>
-							Customize 1P*
-						</a>
+						{#if onboardingLocked}
+							<span class="px-2.5 py-1.5 rounded border border-[var(--color-wasm-border)]/60 bg-surface-container text-outline font-mono text-[11px] shrink-0">
+								1P* Sealed
+							</span>
+						{:else}
+							<a
+								href="/onboarding"
+								class="px-2.5 py-1.5 rounded border border-[var(--color-wasm-border)] bg-surface-container text-[var(--color-wasm)] hover:opacity-90 font-mono text-[11px] shrink-0 transition-colors"
+							>
+								Customize 1P*
+							</a>
+						{/if}
 					</div>
 
 					<div class="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-[var(--color-wasm-border)]/40">
@@ -413,10 +435,10 @@
 				</span>
 			</div>
 
-			{#if store.isMock && store.secretChar}
+			{#if store.isMock}
 				<div class="rounded-lg border border-primary/30 bg-primary/10 px-4 py-2.5 text-xs font-mono text-primary flex items-center justify-between">
-					<span>Preview Secret Character: <strong>'{store.secretChar}'</strong></span>
-					<span class="text-on-surface-variant">Select matching bucket direction below</span>
+					<span>Standalone Preview • Multi-Round 1P* Passphrase</span>
+					<span class="text-on-surface-variant">Round {store.round} of {store.totalRounds}</span>
 				</div>
 			{/if}
 
@@ -437,7 +459,6 @@
 				colorBuckets={store.colorBuckets}
 				grid={store.grid}
 				colors={store.colors}
-				legend={store.legend}
 			/>
 
 			{#if store.errorMessage}

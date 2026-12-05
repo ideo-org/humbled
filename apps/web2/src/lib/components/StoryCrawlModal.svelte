@@ -98,7 +98,7 @@
 						</p>
 
 						<p class="text-[#d4dfd7]">
-							CoinDCX, July 2025 (~$44M). Binance, October 2026 (~$6.3B). Different companies, different years, the exact same entry point: a developer's workstation compromised by poisoned code and fake interviews.
+							From CoinDCX (July 2025, ~$44M) to supply-chain workstation breaches, the entry point stays the same: a developer's laptop compromised by poisoned dependencies and credential stealers.
 						</p>
 
 						<p>
@@ -110,7 +110,7 @@
 						</p>
 
 						<p class="text-[#d4dfd7]">
-							Born from Hiro's 2025 1P Protocol whitepaper and hardened into 1P*, every challenge scrambles its legend via hardware TRNG, stays blind to CCTV cameras behind a color-neutral keypad, and rejects replays with monotonic silicon counters.
+							Born from Hiro's 2025 1P whitepaper and hardened into 1P*, every challenge shuffles characters across 12 hues against your sealed legend, stays blind to CCTV behind a color-neutral pad, and rejects replays with monotonic silicon counters.
 						</p>
 
 						<p class="font-mono text-sm sm:text-base uppercase tracking-[0.2em] text-[#fcd34d] pt-2">

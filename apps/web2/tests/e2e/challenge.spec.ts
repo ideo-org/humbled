@@ -19,6 +19,12 @@ test.describe('Humbled Visual Challenge & Sandbox Workflow', () => {
 		await expect(page.getByRole('button', { name: /Direction Right/i })).toBeVisible();
 		await expect(page.getByRole('button', { name: /Direction Skip/i })).toBeVisible();
 
+		// Legacy 1P single-char/emoji selector and direction spoilers must NOT exist in Sandbox
+		await expect(page.getByText('Secret Character Script')).toHaveCount(0);
+		await expect(page.getByText('Target Secret Char:')).toHaveCount(0);
+		await expect(page.getByText('Expected Bucket Direction:')).toHaveCount(0);
+		await expect(page.getByText('1P* Passphrase (Multi-Round Cyclic)')).toBeVisible();
+
 		// Authorize button should initially be disabled until direction is selected
 		const authorizeBtn = page.getByRole('button', { name: /Authorize Cryptographic Signature/i });
 		await expect(authorizeBtn).toBeDisabled();

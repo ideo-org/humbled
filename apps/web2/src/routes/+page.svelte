@@ -108,8 +108,10 @@
 		}, 1800);
 	}
 
-	const isPhysicalConnected = $derived(
-		deviceStore.mode === 'ble' || deviceStore.mode === 'local'
+	const isPhysicalConnected = $derived(deviceStore.isHardwareOrSimulator);
+	const hasPhysicalPeripheral = $derived(
+		(deviceStore.mode === 'ble' && deviceStore.dabaoOnline) ||
+			(deviceStore.mode === 'local' && deviceStore.hardwareAttached)
 	);
 	const rememberedHw = $derived(deviceStore.rememberedHardware);
 	const hasHardwareIdentity = $derived(
@@ -140,13 +142,33 @@
 					: ''
 	);
 
-	const baoForbidden = $derived(!isPhysicalConnected);
+	const baoForbidden = $derived(!deviceStore.isLocalRelay);
+	const activityForbidden = $derived(deviceStore.mode === 'wasm' || deviceStore.mode === 'disconnected');
+	const activityReasonShort = $derived(
+		deviceStore.mode === 'wasm' ? 'Disabled in Sim' : 'Connect Hardware'
+	);
+	const onboardingLocked = $derived(
+		isPhysicalConnected
+			? isOnboarded || deviceStore.backendOnboarded
+			: paletteStore.wasmOnboarded || Boolean(paletteStore.onboardingSeal?.sealed)
+	);
+	const onboardingDisabledReason = $derived(
+		onboardingLocked
+			? 'Already completed'
+			: deviceStore.mode === 'ble'
+				? '⊘ USB-C required'
+				: null
+	);
 	const baoReasonShort = $derived(
-		deviceStore.mode === 'wasm'
-			? 'Unsupported device'
-			: baoForbidden
-				? 'Connect device'
-				: 'Hardware Ready'
+		deviceStore.mode === 'ble'
+			? 'USB-C / Sim req.'
+			: deviceStore.mode === 'wasm'
+				? 'WASM only (use CLI sim)'
+				: baoForbidden
+					? 'Connect Bao / Sim'
+					: deviceStore.mode === 'local'
+						? 'USB-C Ready'
+						: 'Dev Bao Sim'
 	);
 
 	const desktopFolders: {
@@ -155,14 +177,17 @@
 		sub: string;
 		icon: AppIconKind;
 		isBao?: boolean;
+		isActivity?: boolean;
+		isOnboarding?: boolean;
 		action?: () => void;
 	}[] = [
 		{ href: '/home', label: 'Humbled Home', sub: 'ideomind.org', icon: 'folder' },
 		{ href: '/github', label: 'GitHub Repo', sub: 'ideo-org/humbled', icon: 'github' },
 		{ href: '/mission', label: 'Mission & Docs', sub: 'Episode I*', icon: 'folder' },
-		{ href: '/onboarding', label: 'Onboarding.app', sub: 'Setup Key', icon: 'onboarding' },
+		{ href: '/onboarding', label: 'Onboarding.app', sub: 'Setup Key', icon: 'onboarding', isOnboarding: true },
 		{ href: '/sandbox', label: 'Sandbox.app', sub: 'WASM Demo', icon: 'sandbox' },
-		{ href: '/sandbox-bao', label: 'Sandbox-Bao.app', sub: 'Baochip Lab', icon: 'sandbox-bao', isBao: true }
+		{ href: '/sandbox-bao', label: 'Sandbox-Bao.app', sub: 'Baochip Lab', icon: 'sandbox-bao', isBao: true },
+		{ href: '/activity', label: 'Activity Monitor.app', sub: 'Year Stats', icon: 'activity', isActivity: true }
 	];
 </script>
 
@@ -198,6 +223,41 @@
 					>
 						Inspect Telemetry →
 					</a>
+				</div>
+			{/if}
+
+			{#if !hasPhysicalPeripheral}
+				<div
+					role="alert"
+					data-testid="no-peripheral-alert"
+					class="rounded-2xl border border-error/50 bg-error-container/25 px-4 py-3.5 flex flex-wrap items-center justify-between gap-3 shadow-lg"
+				>
+					<div class="flex items-start gap-2.5 text-xs font-mono">
+						<Icon name="warning" class="w-4 h-4 text-error shrink-0 mt-0.5" />
+						<div class="space-y-0.5">
+							<p class="font-bold text-error uppercase tracking-wider">
+								No Device Connected via Bluetooth or USB Peripheral
+							</p>
+							<p class="text-on-surface-variant">
+								{#if deviceStore.mode === 'ble' && !deviceStore.dabaoOnline}
+									Bluetooth BLE bridge is paired, but the Baochip UART peripheral is not responding (<code class="text-on-surface">DEVICE_ABSENT</code>).
+								{:else if deviceStore.mode === 'simulator'}
+									Connected to local dev Baochip simulator (<code class="text-on-surface">humbled simulator</code>) — no physical USB-C or Bluetooth hardware peripheral is attached.
+								{:else if deviceStore.mode === 'wasm'}
+									Running in browser WASM Simulation — no physical hardware device is connected via Bluetooth (BLE) or USB-C.
+								{:else}
+									No hardware device detected via Bluetooth (BLE) or USB-C peripheral. Connect Baochip over USB-C or pair via Bluetooth to authorize with real silicon.
+								{/if}
+							</p>
+						</div>
+					</div>
+					<button
+						type="button"
+						onclick={() => deviceStore.openConnectModal()}
+						class="px-3.5 py-1.5 rounded-lg border border-error/45 bg-error-container/40 hover:bg-error-container/65 text-error font-mono text-[11px] font-semibold cursor-pointer transition-colors whitespace-nowrap"
+					>
+						Connect Bluetooth / USB →
+					</button>
 				</div>
 			{/if}
 
@@ -391,21 +451,68 @@
 			<div class="grid grid-cols-3 sm:grid-cols-6 lg:grid-cols-2 gap-3 sm:gap-4">
 				{#each desktopFolders as item (item.label)}
 					{@const isBaoForbidden = Boolean(item.isBao) && baoForbidden}
-					<a
-						href={item.href}
-						title={isBaoForbidden ? `Sandbox-Bao.app — ${baoReasonShort}` : item.label}
-						class="p-2.5 rounded-xl hover:bg-white/6 border border-transparent hover:border-white/15 transition-all flex flex-col items-center text-center gap-1.5 group w-full lg:w-32"
-					>
-						<AppIcon kind={item.icon} size="lg" forbidden={isBaoForbidden} class="shadow-md" />
-						<span class="text-[11px] font-medium leading-tight drop-shadow-sm {isBaoForbidden ? 'text-on-surface-variant' : 'text-on-surface group-hover:text-primary'}">
-							{item.label}
-						</span>
-						{#if isBaoForbidden}
+					{@const isActivityForbidden = Boolean(item.isActivity) && activityForbidden}
+					{@const isOnboardingDisabled = Boolean(item.isOnboarding) && Boolean(onboardingDisabledReason)}
+					{#if isOnboardingDisabled}
+						<button
+							type="button"
+							disabled
+							aria-disabled="true"
+							title={`Onboarding.app — ${onboardingDisabledReason} (disabled)`}
+							class="p-2.5 rounded-xl border border-transparent opacity-60 cursor-not-allowed flex flex-col items-center text-center gap-1.5 w-full lg:w-32"
+						>
+							<AppIcon kind={item.icon} size="lg" forbidden={true} class="shadow-md" />
+							<span class="text-[11px] font-medium leading-tight drop-shadow-sm text-on-surface-variant">
+								{item.label}
+							</span>
+							<span class="text-[9px] font-mono text-outline leading-tight whitespace-nowrap">
+								{onboardingDisabledReason}
+							</span>
+						</button>
+					{:else if isBaoForbidden}
+						<button
+							type="button"
+							disabled
+							aria-disabled="true"
+							title="Sandbox-Bao.app — Disabled ({baoReasonShort}: glitch/tamper labs require USB-C)"
+							class="p-2.5 rounded-xl border border-transparent opacity-60 cursor-not-allowed flex flex-col items-center text-center gap-1.5 w-full lg:w-32"
+						>
+							<AppIcon kind={item.icon} size="lg" forbidden={true} class="shadow-md" />
+							<span class="text-[11px] font-medium leading-tight drop-shadow-sm text-on-surface-variant">
+								{item.label}
+							</span>
 							<span class="text-[9px] font-mono text-outline leading-tight whitespace-nowrap">
 								⊘ {baoReasonShort}
 							</span>
-						{/if}
-					</a>
+						</button>
+					{:else if isActivityForbidden}
+						<button
+							type="button"
+							disabled
+							aria-disabled="true"
+							title="Activity Monitor.app — Disabled ({activityReasonShort}: hardware telemetry is unavailable in WASM Simulation)"
+							class="p-2.5 rounded-xl border border-transparent opacity-60 cursor-not-allowed flex flex-col items-center text-center gap-1.5 w-full lg:w-32"
+						>
+							<AppIcon kind={item.icon} size="lg" forbidden={true} class="shadow-md" />
+							<span class="text-[11px] font-medium leading-tight drop-shadow-sm text-on-surface-variant">
+								{item.label}
+							</span>
+							<span class="text-[9px] font-mono text-outline leading-tight whitespace-nowrap">
+								⊘ {activityReasonShort}
+							</span>
+						</button>
+					{:else}
+						<a
+							href={item.href}
+							title={item.label}
+							class="p-2.5 rounded-xl hover:bg-white/6 border border-transparent hover:border-white/15 transition-all flex flex-col items-center text-center gap-1.5 group w-full lg:w-32"
+						>
+							<AppIcon kind={item.icon} size="lg" class="shadow-md" />
+							<span class="text-[11px] font-medium leading-tight drop-shadow-sm text-on-surface group-hover:text-primary">
+								{item.label}
+							</span>
+						</a>
+					{/if}
 				{/each}
 
 				<button
