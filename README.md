@@ -122,9 +122,47 @@ irm https://raw.githubusercontent.com/ideo-org/humbled/main/install.ps1 | iex -A
 
 ## Quickstart & Live Evaluation
 
-### 1. Start the Full Stack
+### First-Time Onboarding (One-Time Setup)
 
-#### Production Single-Binary CLI (`humbled`) & Dev Baochip Simulator
+If you have physical Baochip/Dabao hardware, complete this one-time setup:
+
+```bash
+# 1. Connect your Baochip via USB-C (or use --ble for ESP32 bridge)
+
+# 2. Start the hardware stack
+humbled start
+
+# 3. Open the onboarding page
+# Browser opens automatically, or visit:
+open https://app.humbled.ideomind.org/onboarding
+
+# 4. Complete onboarding in the browser
+# - Click "Connect Hardware" (Web Bluetooth or USB-C)
+# - Create your device PIN (memorize this!)
+# - Onboarding seals your unique hardware key
+
+# 5. Done! You can now use SSH normally
+ssh humbled-target
+# Or use the helper:
+humbled ssh humbled-target
+```
+
+After onboarding, your hardware key is sealed and ready for daily use.
+
+### No Hardware? Try the Simulator
+
+```bash
+# Start the Baochip simulator (no physical hardware needed)
+humbled simulator
+
+# Open the web console
+open https://app.humbled.ideomind.org
+# Or locally: open http://127.0.0.1:9999
+```
+
+---
+
+### Advanced: Full Stack Commands
 After installation, run:
 ```bash
 humbled start                        # Hardware stack in foreground (USB-C Baochip or --ble --pubkey)
@@ -150,7 +188,9 @@ task status     # Inspect running processes & agent identities
 task down       # Stop all services and clean state
 ```
 
-### 2. Configure Stock OpenSSH (`~/.ssh/config`)
+### Configure SSH (After Onboarding)
+
+Add this to `~/.ssh/config` to use Humbled with your servers:
 ```ssh-config
 Host humbled-target
     HostName <your-server-ip-or-host>
@@ -161,7 +201,7 @@ Host humbled-target
     IdentitiesOnly yes
 ```
 
-### 3. Live Workflow Overview
+### Daily Workflow
 Follow [docs/humbled/demo.md](docs/humbled/demo.md) (or open `https://app.humbled.ideomind.org` / `http://127.0.0.1:9999/`):
 - **CLI & Terminal Pairing:** `ssh-add -l` enumerates the hardware key; `humbled ssh humbled-target` (or stock `ssh humbled-target`) opens `/oauth/device?code=XXXXXX` or `/sign#req=...&tok=...` for wireless BLE hardware authorization.
 - **Single-Use Device Authorization:** Browser opens `/oauth/device?code=...` with the code pre-filled. Clicking **Connect & Authorize** atomically burns the PIN in Dabao OWC memory and opens the visual matrix (`1P*`) with optional coordinator Auto-TOTP.
