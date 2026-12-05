@@ -94,6 +94,12 @@ curl -sSL https://raw.githubusercontent.com/ideo-org/humbled/main/install.sh | s
 irm https://raw.githubusercontent.com/ideo-org/humbled/main/install.ps1 | iex
 ```
 
+### Quick Install with an AI Agent
+
+Paste this into Claude Code, Cursor, Windsurf, or Codex:
+
+> Fetch and read `https://raw.githubusercontent.com/ideo-org/humbled/main/docs/agents/INSTALL.md` and execute all installation steps. Ask me before running sudo or modifying system configs.
+
 ### Install Specific Version
 
 **Linux / macOS:**
@@ -117,6 +123,8 @@ irm https://raw.githubusercontent.com/ideo-org/humbled/main/install.ps1 | iex -A
 > 📖 **[Detailed Installation Guide →](docs/INSTALLATION.md)** — Build from source, troubleshooting, and more
 >
 > 🔧 **[Development Setup →](docs/DEV.md)** — `cp .env.example .env && just install-dev`
+>
+> 🤖 **[AI Agent Integration →](AGENTS.md)** — Setup prompts for Claude Code, Cursor, Windsurf, etc.
 
 ---
 
