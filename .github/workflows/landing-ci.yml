@@ -3,14 +3,10 @@ name: CI - Landing Page (apps/landing)
 on:
   push:
     branches: [main]
-    paths:
-      - 'apps/landing/**'
-      - '.github/workflows/landing-ci.yml'
+    tags:
+      - 'v*'
   pull_request:
     branches: [main]
-    paths:
-      - 'apps/landing/**'
-      - '.github/workflows/landing-ci.yml'
   workflow_dispatch:
 
 concurrency:

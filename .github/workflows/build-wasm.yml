@@ -1,0 +1,53 @@
+name: build:wasm
+
+on:
+  push:
+    branches: [main]
+    tags:
+      - 'v*'
+  pull_request:
+    branches: [main]
+    types: [opened, synchronize, reopened]
+  workflow_dispatch:
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  CARGO_TERM_COLOR: always
+
+jobs:
+  build-wasm:
+    name: Build Rust WASM Enclave (crates/wasm-enclave)
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Install Rust toolchain (wasm32)
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: wasm32-unknown-unknown
+
+      - name: Rust Cache
+        uses: Swatinem/rust-cache@v2
+
+      - name: Install wasm-pack
+        uses: jetli/wasm-pack-action@v0.4.0
+
+      - name: Run wasm-enclave unit tests
+        run: cargo test -p humbled-wasm-enclave
+
+      - name: Build release wasm32 package
+        run: |
+          wasm-pack build crates/wasm-enclave --target web --release --out-dir ../../apps/web2/src/lib/wasm
+          rm -f apps/web2/src/lib/wasm/.gitignore
+
+      - name: Upload WASM enclave artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: wasm-enclave-pkg
+          path: apps/web2/src/lib/wasm
+          if-no-files-found: error
+          retention-days: 14
