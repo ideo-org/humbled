@@ -64,7 +64,48 @@ The simulator provides full functionality for development and testing.
 
 ---
 
-## Step 4: Configure SSH (Optional)
+## Step 4: First-Time Onboarding
+
+> **Agent:** Guide the user through onboarding. You can do everything except enter their password/PIN.
+
+1. **Start Humbled** (already running from Step 3)
+
+2. **Open the onboarding page:**
+   ```bash
+   # Browser should open automatically, or visit:
+   open https://app.humbled.ideomind.org/onboarding
+   ```
+
+3. **Guide the user to:**
+   - Click "Connect Hardware" (Web Bluetooth or USB-C)
+   - Wait for device connection (watch for success message)
+   - **CREATE THEIR PIN** — ⚠️ **You cannot enter this for them. Ask them to type it.**
+   - Confirm their PIN by typing it again
+
+4. **User must memorize their PIN.** Suggest:
+   - "Choose a 4-6 digit PIN you'll remember"
+   - "This PIN protects your hardware key"
+   - "Write it down somewhere secure if needed"
+
+5. **After user completes onboarding:**
+   - Verify with: `ssh-add -l`
+   - Should show: `Ed25519` key from Humbled
+
+**What the agent CANNOT do:**
+- Enter the user's PIN/password (user must type this themselves)
+- Click "Authorize" buttons that require human presence
+- Complete biometric or hardware confirmation steps
+
+**What the agent CAN do:**
+- Open browsers and URLs
+- Start/stop Humbled services
+- Verify SSH configuration
+- Troubleshoot connection issues
+- Explain each step clearly
+
+---
+
+## Step 5: Configure SSH (Optional)
 
 If the user wants to use Humbled with SSH, add to `~/.ssh/config`:
 
