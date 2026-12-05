@@ -34,7 +34,7 @@ pub mod dabao_serial;
 pub use dabao_serial::*;
 
 pub const SIGNER_NAME: &str = "humbled-signer";
-pub const SIGNER_VERSION: &str = "0.5.0";
+pub const SIGNER_VERSION: &str = "1.2.0";
 
 #[derive(Error, Debug, PartialEq, Eq)]
 pub enum SignerError {

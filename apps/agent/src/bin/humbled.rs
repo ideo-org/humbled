@@ -593,8 +593,14 @@ fn start_stack(args: &[String], daemonize: bool, allow_simulator: bool) -> i32 {
         let mut discovered_pub: Option<String> = None;
         if let Ok(home) = env::var("USERPROFILE").or_else(|_| env::var("HOME")) {
             let candidates = [
-                PathBuf::from(&home).join(".humbled").join("keys").join("demo.pub"),
-                PathBuf::from(&home).join(".humbled").join("keys").join("default.pub"),
+                PathBuf::from(&home)
+                    .join(".humbled")
+                    .join("keys")
+                    .join("demo.pub"),
+                PathBuf::from(&home)
+                    .join(".humbled")
+                    .join("keys")
+                    .join("default.pub"),
                 PathBuf::from(&home).join(".ssh").join("humbled.pub"),
             ];
             for cand in candidates {
@@ -605,7 +611,9 @@ fn start_stack(args: &[String], daemonize: bool, allow_simulator: bool) -> i32 {
             }
         }
         if let Some(pk) = discovered_pub {
-            println!("[humbled] BLE-only mode active (pubkey: {pk} — private key stays on Baochip).");
+            println!(
+                "[humbled] BLE-only mode active (pubkey: {pk} — private key stays on Baochip)."
+            );
             println!("[humbled] Pair Humbled-ESP32-BLE in Chrome at http://{http_addr}/ or https://app.humbled.ideomind.org/");
             signer_args.push("--pubkey".to_string());
             signer_args.push(pk);

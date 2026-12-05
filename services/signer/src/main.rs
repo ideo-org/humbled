@@ -266,8 +266,7 @@ fn main() -> io::Result<()> {
             let policy = signer.get_auth_policy();
             println!(
                 "[INFO] 1P* Policy: SSH={} rounds, Admin={} rounds (secret redacted)",
-                policy.ssh_effective_rounds,
-                policy.admin_effective_rounds
+                policy.ssh_effective_rounds, policy.admin_effective_rounds
             );
         }
     }
