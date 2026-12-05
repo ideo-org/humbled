@@ -21,6 +21,7 @@ test-results/
 **/*.agent.md
 **/GEMINI.md
 **/AGENTS.md
+!AGENTS.md
 apps/web2/.github/
 .cursor/
 .claude/
