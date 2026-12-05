@@ -1,42 +1,59 @@
-# Dabao Hackathon — Humbled
+# Dabao Hackathon Reference
 
-Reference materials and submission alignment for the **Dabao Hackathon** (Nov 3 – Dec 15, 2026).
+Reference links, timeline, judging criteria, and Office Hours notes for the **Dabao Hackathon** (Nov 3 – Dec 15, 2026).
 
 ---
 
-## Reference Materials
+## Primary Source
 
-- **[Dabao Hackathon Office Hours No. 1 (PDF)](Dabao%20Hackathon%20Office%20Hours%20No.%201.pdf)** — Call #1 slides, timeline, links, and Q&A with Mark Davis (CEO, CrossBar), Jo Sung (CTO, CrossBar), bunnie Huang (Baochip co-creator), Nicolas Bacca (ZKNOX), and Sylvain Bellemare (SureShot Labs).
+- **[Dabao Hackathon Office Hours No. 1 (PDF)](Dabao%20Hackathon%20Office%20Hours%20No.%201.pdf)** — Call #1 slides and Q&A with Mark Davis (CEO, CrossBar), Jo Sung (CTO, CrossBar), bunnie Huang (Baochip co-creator), Nicolas Bacca (ZKNOX), and Sylvain Bellemare (SureShot Labs).
 
-### Key Dates & Links (from Office Hours No. 1)
-- **Hackathon Window:** Nov 3 – Dec 15, 2026 (submission deadline: Dec 15, 9:00 PM ET)
-- **Pre-selection & Live Demos:** Dec 15–18, 2026 (5–10 live demos; winners announced Dec 18, 9:00 PM ET)
+---
+
+## Official Links
+
+### Hackathon & Community
+- **Hackathon Page:** [crossbar-inc.com/pages/dabao-hackathon](https://crossbar-inc.com/pages/dabao-hackathon)
+- **Submission Form:** [crossbar-inc.com/pages/dabao-submit](https://crossbar-inc.com/pages/dabao-submit)
+- **CrossBar Discord (Dabao Hackathon channel):** [discord.gg/59YGJ8bkG](https://discord.gg/59YGJ8bkG)
+- **Baochip Discord (CrossBar channel):** [discord.gg/rrrhQsAXFB](https://discord.gg/rrrhQsAXFB)
+- **Luma Event:** [luma.com/qivci0a6](https://luma.com/qivci0a6)
+- **Ostros (same die, boot & firmware as Dabao):** [crossbar-inc.com/pages/ostros](https://crossbar-inc.com/pages/ostros)
+
+### Build & Learn
+- **Baochip (RISC-V RV32):** [baochip.com](https://baochip.com) · [Interactive Pinout](https://baochip.github.io/dabao/pinout/)
+- **Devcon 8 Dabao Workshop Slides:** [github.com/btchip/devcon8](https://github.com/btchip/devcon8)
+- **RailBao (Example Dabao Ethereum Signer):** [ethglobal.com/showcase/railbao-1gz22](https://ethglobal.com/showcase/railbao-1gz22)
+- **CrossBar GitHub (ARM M7 version, same chip):** [github.com/crossbar-inc](https://github.com/crossbar-inc)
+- **CrossBar SPU Side-Channel Hooks:** [medium.com/crossbar-insights](https://medium.com/crossbar-insights)
+
+---
+
+## Timeline & Prizes
+
+- **Nov 25:** Office Hours 1 of 2
+- **Early Dec:** Office Hours 2 of 2
+- **Dec 15, 9:00 PM ET:** Submission deadline (one link to a repo, video, or write-up)
+- **Dec 15–18:** Pre-selection, followed by 5–10 live demos
+- **Dec 18, 9:00 PM ET:** Winners announced
 - **Prizes:** 1st: \$5K · 2nd: \$3K · 3rd: \$2K
-- **Official Links:**
-  - Hackathon page: `crossbar-inc.com/pages/dabao-hackathon`
-  - Submission form: `crossbar-inc.com/pages/dabao-submit`
-  - Baochip docs & interactive pinout: `baochip.com`
-  - Devcon 8 Dabao workshop slides: `github.com/btchip/devcon8`
 
 ---
 
-## Judging Criteria Alignment
+## Judging Criteria
 
-Office Hours No. 1 defines four judging pillars (**Works**, **New**, **Uses the silicon**, **Open**):
+No tracks or required categories. Projects are evaluated on four criteria:
+1. **Works:** A working live demo.
+2. **New:** Original concept or capability.
+3. **Uses the Silicon:** Exercises Baochip-1x / Dabao hardware features (BIO, MMU, crypto, IRIS, TRNG, RRAM, OWC).
+4. **Open:** Source published and reproducible.
 
-1. **Works (Live Demo):**
-   - Stock OpenSSH (`ssh`, `ssh-add`, `git`) connects natively to `humbled-agent` over OS IPC and authenticates against live SSH targets after explicit `1P*` visual + TOTP authorization.
-   - Interactive console at [`https://app.humbled.ideomind.org`](https://app.humbled.ideomind.org) (and local `http://127.0.0.1:9999/`) supports USB-C, Web Bluetooth (`firmware/esp32-ble-bridge`), and an in-browser Rust WASM enclave (`crates/wasm-enclave`).
-   - See **[Demo & Reproduction Runbook](../humbled/demo.md)**.
+---
 
-2. **New:**
-   - **`1P*` Multi-Hue Visual Presence Protocol:** Per-round TRNG-rotated `12`-hue / `4`-active legend (`P(12,4) = 11,880`), color-neutral `U/D/L/R/S` keypad, decoy `Skip` rounds with hardware-enforced quota, and persistent zero-time-reset brute-force escalation (`2 -> 30` rounds, exponential step-down on valid login).
-   - See **[1P\* Protocol Specification](../protocols/1p-star-protocol.md)** and **[Humbled Technical Lite Paper](../humbled/humbled-litepaper.md)**.
+## Office Hours #1 Q&A Highlights
 
-3. **Uses the Silicon (Baochip-1x / Dabao):**
-   - Hardware TRNG entropy (`DabaoTrng` with NIST SP 800-90B RCT/APT), RRAM DPA chaff/nuisance masking (`DabaoRram`), monotonic OWC anti-rollback counters (`DabaoOwc`), and active tamper zeroization (`DabaoTamper`).
-   - Built for Xous OS on RISC-V (`RV32`) Dabao silicon, with `bio-sim` and `xous-core` integration.
-   - See **[macOS Dabao Hardware Setup](../dabao/macos-dabao-setup.md)** and **[System Architecture](../humbled/architecture.md)**.
-
-4. **Open (Source Published & Reproducible):**
-   - Open-source repository (`GPLv3` / see `LICENSE`), reproducible cross-platform CI (`Linux`, `Windows`, `macOS`), public security audit registry (`001`–`009`), and an **[Enterprise Firmware Customization Guide](../humbled/enterprise-firmware-customization.md)**.
+- **Scope:** Any domain works (not limited to crypto) — bare-metal, Xous, or app level, production-quality and documented so others can build on it.
+- **Pins & I/O:** ~20+ usable edge pins (SPI, UART, I²C, BIO); **3.3V signalling only** (camera not fully pinned out).
+- **ADC & SD Card:** 1 of 4 ADC channels is pinned out on Dabao; SD card C driver exists in CrossBar's Daric SDK.
+- **FIDO2 / WebAuthn:** Runs on the DEF CON 34 badge (OpenSK-based); porting to Dabao requires a storage-layer shim (e.g. key slots).
+- **Developer Mode:** Once in developer mode, anyone can load apps and read secrets — use test keys/funds only.

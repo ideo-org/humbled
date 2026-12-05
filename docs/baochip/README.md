@@ -6,7 +6,6 @@ For **Humbled-specific** wiring, circuit diagrams, host setup, and firmware cust
 - **Humbled Wiring & Circuit Diagrams:** [`../humbled/hardware/README.md`](../humbled/hardware/README.md)
 - **Dabao Host & Simulator Guides:** [`../dabao/macos-dabao-setup.md`](../dabao/macos-dabao-setup.md), [`../dabao/simulator-bringup.md`](../dabao/simulator-bringup.md), [`../dabao/hosted-development.md`](../dabao/hosted-development.md)
 - **Enterprise Firmware Customization:** [`../humbled/enterprise-firmware-customization.md`](../humbled/enterprise-firmware-customization.md)
-- **Dabao Hackathon Hub:** [`../hackathon/README.md`](../hackathon/README.md)
 
 ---
 

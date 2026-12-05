@@ -1,6 +1,6 @@
 # Humbled Documentation
 
-Master index for product architecture, protocol specifications, Baochip-1x / Dabao hardware setup, security audits, and Dabao Hackathon materials.
+Master index for product architecture, protocol specifications, Baochip-1x / Dabao hardware setup, and security audits.
 
 Brand and hardware marks live in [`assets/`](../assets/).
 
@@ -15,8 +15,8 @@ Brand and hardware marks live in [`assets/`](../assets/).
 | **[`baochip/`](baochip/)** | Upstream Baochip-1x / Dabao reference hub (`baochip.com`, interactive pinout, RTL, Xous OS) |
 | **[`humbled/hardware/`](humbled/hardware/)** | Humbled physical setup diagrams, ESP32 <-> Dabao circuit & pinout (`PB13`/`PB14`), and flashing |
 | **[`dabao/`](dabao/)** | Baochip-1x / Dabao macOS hardware setup, BIO simulator, Xous hosted dev, seeds, and SSH test setup |
-| **[`hackathon/`](hackathon/)** | Dabao Hackathon reference materials, Office Hours notes, and submission alignment |
 | **[`audit/`](audit/)** | Public security audit registry (`001`–`009`) and remediation verifications |
+| **[`hackathon/`](hackathon/)** | Dabao Hackathon reference links, timeline, judging criteria, and Office Hours No. 1 notes |
 | **[`decisions/`](decisions/)** | Architecture Decision Records (ADRs) |
 
 ---
@@ -52,7 +52,7 @@ Brand and hardware marks live in [`assets/`](../assets/).
 - **[Development Seed Setup](dabao/development-seed-setup.md)** — Local TOTP seed provisioning and rotation
 - **[SSH Test Setup](dabao/ssh-test-setup.md)** — Stock OpenSSH integration via `humbled-agent`
 
-### Governance, Audits & Hackathon
+### Governance, Audits & Reference
 - **[Security Audit Registry](audit/README.md)** — Public security audits `001`–`009`
 - **[ADR 0001: Signing Algorithm](decisions/0001-signing-algorithm.md)** — Ed25519 key selection
-- **[Dabao Hackathon](hackathon/README.md)** — Hackathon overview, judging criteria, and Office Hours No. 1
+- **[Dabao Hackathon Reference](hackathon/README.md)** — Official links, timeline, judging criteria, and Office Hours No. 1 notes
