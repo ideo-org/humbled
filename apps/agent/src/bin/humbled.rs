@@ -17,6 +17,12 @@ use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 use serde::Deserialize;
 
+/// Git-describe version (e.g., "v1.4.0-9-g4f083b3") embedded at compile time.
+const VERSION: &str = git_version::git_version!(
+    args = ["--tags", "--always", "--dirty"],
+    fallback = "unknown"
+);
+
 #[derive(Deserialize, Debug, Clone)]
 struct ActiveSessionFile {
     #[serde(default)]
@@ -763,6 +769,9 @@ fn main() {
     }
 
     match args.first().map(|s| s.as_str()) {
+        Some("--version") | Some("-V") => {
+            println!("humbled {VERSION}");
+        }
         Some("start") => {
             let code = start_stack(&args[1..], false, false);
             std::process::exit(code);
@@ -815,7 +824,7 @@ fn main() {
             std::process::exit(code);
         }
         Some("--help") | Some("-h") | None => {
-            println!("Humbled CLI");
+            println!("Humbled CLI {VERSION}");
             println!();
             println!("Usage:");
             println!("  humbled start [opts]        Run hardware signer + SSH agent in foreground (USB-C or --ble --pubkey)");

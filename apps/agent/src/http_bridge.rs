@@ -176,6 +176,7 @@ fn handle_http_connection(
                 &mut stream,
                 400,
                 &json!({ "ok": false, "error": "Malformed HTTP request" }),
+                None,
             );
         }
     };
@@ -184,16 +185,47 @@ fn handle_http_connection(
         return handle_v11_request(&mut stream, &req, cfg, v11_limiter);
     }
 
+    let cors_result = resolve_bridge_cors_origin(&req, cfg);
+
     if req.method.eq_ignore_ascii_case("OPTIONS") {
-        return write_cors_preflight(&mut stream);
+        return match cors_result {
+            Ok(allowed_origin) => write_cors_preflight(&mut stream, allowed_origin.as_deref()),
+            Err(_) => write_json(
+                &mut stream,
+                403,
+                &json!({ "ok": false, "error": "Forbidden origin" }),
+                None,
+            ),
+        };
     }
 
     if req.path.starts_with("/api/") {
-        return handle_api_request(&mut stream, &req, cfg, totp_lock, transport_state);
+        return match cors_result {
+            Ok(allowed_origin) => handle_api_request(
+                &mut stream,
+                &req,
+                cfg,
+                totp_lock,
+                transport_state,
+                allowed_origin.as_deref(),
+            ),
+            Err(_) => write_json(
+                &mut stream,
+                403,
+                &json!({ "ok": false, "error": "Forbidden origin" }),
+                None,
+            ),
+        };
     }
 
     if req.method.eq_ignore_ascii_case("GET") || req.method.eq_ignore_ascii_case("HEAD") {
-        return serve_static_asset(&mut stream, &req.path, &cfg.web_dir);
+        let allowed_origin = cors_result.ok().flatten();
+        return serve_static_asset(
+            &mut stream,
+            &req.path,
+            &cfg.web_dir,
+            allowed_origin.as_deref(),
+        );
     }
 
     write_error_text(&mut stream, 404, "Endpoint not found")
@@ -334,10 +366,21 @@ fn send_rpc_result(
     stream: &mut TcpStream,
     res: Result<Value, String>,
     err_status: u16,
+    allowed_origin: Option<&str>,
 ) -> io::Result<()> {
     match res {
-        Ok(data) => write_json(stream, 200, &json!({ "ok": true, "data": data })),
-        Err(err) => write_json(stream, err_status, &json!({ "ok": false, "error": err })),
+        Ok(data) => write_json(
+            stream,
+            200,
+            &json!({ "ok": true, "data": data }),
+            allowed_origin,
+        ),
+        Err(err) => write_json(
+            stream,
+            err_status,
+            &json!({ "ok": false, "error": err }),
+            allowed_origin,
+        ),
     }
 }
 
@@ -371,6 +414,7 @@ fn handle_api_request(
     cfg: &HttpBridgeConfig,
     totp_lock: &Mutex<()>,
     transport_state: &Mutex<TransportMode>,
+    allowed_origin: Option<&str>,
 ) -> io::Result<()> {
     let active_mode = *transport_state.lock().unwrap_or_else(|e| e.into_inner());
     if req.path.starts_with("/api/esp32/") && !active_mode.esp32_enabled() {
@@ -381,6 +425,7 @@ fn handle_api_request(
                 "ok": false,
                 "error": "ESP32 bridge communication is disabled under USB-only security policy"
             }),
+            allowed_origin,
         );
     }
 
@@ -393,6 +438,7 @@ fn handle_api_request(
                     "ok": true,
                     "data": build_transport_json(cfg, active_mode),
                 }),
+                allowed_origin,
             ),
             "/api/info" => {
                 let ver = call_signer_empty(&cfg.signer_addr, Opcode::GetVersion);
@@ -412,6 +458,7 @@ fn handle_api_request(
                         },
                         "transport": build_transport_json(cfg, active_mode),
                     }),
+                    allowed_origin,
                 )
             }
             "/api/admin/info" => {
@@ -430,11 +477,12 @@ fn handle_api_request(
                         },
                         "policy": policy,
                     }),
+                    allowed_origin,
                 )
             }
             "/api/admin/policy" | "/api/onboarding" => {
                 let res = call_signer_empty(&cfg.signer_addr, Opcode::GetAuthPolicy);
-                send_rpc_result(stream, res, 400)
+                send_rpc_result(stream, res, 400, allowed_origin)
             }
             "/api/challenge" | "/api/admin/challenge" => {
                 let session_id = req.query.get("session").cloned().unwrap_or_default();
@@ -443,7 +491,7 @@ fn handle_api_request(
                     Opcode::GetChallenge,
                     &GetChallengePayload { session_id },
                 );
-                send_rpc_result(stream, res, 400)
+                send_rpc_result(stream, res, 400, allowed_origin)
             }
             "/api/status" => {
                 let session_id = req.query.get("session").cloned().unwrap_or_default();
@@ -452,7 +500,7 @@ fn handle_api_request(
                     Opcode::GetSessionStatus,
                     &SessionStatusPayload { session_id },
                 );
-                send_rpc_result(stream, res, 400)
+                send_rpc_result(stream, res, 400, allowed_origin)
             }
             "/api/admin/status" => {
                 let token = extract_token(req, None);
@@ -461,7 +509,7 @@ fn handle_api_request(
                     Opcode::ValidateAdminSession,
                     &ValidateAdminSessionPayload { token },
                 );
-                send_rpc_result(stream, res, 400)
+                send_rpc_result(stream, res, 400, allowed_origin)
             }
             "/api/admin/keys" => {
                 let token = extract_token(req, None);
@@ -469,15 +517,15 @@ fn handle_api_request(
                     token: if token.is_empty() { None } else { Some(token) },
                 };
                 let res = call_signer_json(&cfg.signer_addr, Opcode::ListKeys, &payload);
-                send_rpc_result(stream, res, 400)
+                send_rpc_result(stream, res, 400, allowed_origin)
             }
             "/api/telemetry" | "/api/admin/telemetry" => {
                 let res = call_signer_empty(&cfg.signer_addr, Opcode::GetDabaoTelemetry);
-                send_rpc_result(stream, res, 500)
+                send_rpc_result(stream, res, 500, allowed_origin)
             }
             "/api/activity" => {
                 let res = call_signer_empty(&cfg.signer_addr, Opcode::GetActivityStats);
-                send_rpc_result(stream, res, 500)
+                send_rpc_result(stream, res, 500, allowed_origin)
             }
             "/api/events" | "/api/admin/events" => {
                 let correlation_id = req
@@ -498,7 +546,7 @@ fn handle_api_request(
                         limit,
                     },
                 );
-                send_rpc_result(stream, res, 400)
+                send_rpc_result(stream, res, 400, allowed_origin)
             }
             "/api/setup/config" => {
                 let pk = call_signer_empty(&cfg.signer_addr, Opcode::GetPublicKey).ok();
@@ -523,6 +571,7 @@ fn handle_api_request(
                         "authorized_keys_line": auth_line,
                         "public_key": pk,
                     }),
+                    allowed_origin,
                 )
             }
             "/api/diagnostics" => {
@@ -595,12 +644,14 @@ fn handle_api_request(
                         "diagnostics": diagnostics,
                         "telemetry": telem_val,
                     }),
+                    allowed_origin,
                 )
             }
             _ => write_json(
                 stream,
                 404,
                 &json!({ "ok": false, "error": "API endpoint not found" }),
+                allowed_origin,
             ),
         };
     }
@@ -616,6 +667,7 @@ fn handle_api_request(
                         stream,
                         400,
                         &json!({ "ok": false, "error": "Invalid JSON body" }),
+                        allowed_origin,
                     );
                 }
             }
@@ -631,6 +683,7 @@ fn handle_api_request(
                             "ok": false,
                             "error": "Transport policy is locked by daemon CLI flags"
                         }),
+                        allowed_origin,
                     );
                 }
                 let requested = body.get("mode").and_then(|v| v.as_str()).unwrap_or("");
@@ -642,6 +695,7 @@ fn handle_api_request(
                             "ok": false,
                             "error": "Invalid transport mode; expected 'both', 'usb', or 'esp32'"
                         }),
+                        allowed_origin,
                     );
                 };
                 if let Ok(mut guard) = transport_state.lock() {
@@ -654,6 +708,7 @@ fn handle_api_request(
                         "ok": true,
                         "data": build_transport_json(cfg, next_mode),
                     }),
+                    allowed_origin,
                 )
             }
             "/api/device/claim" | "/api/oauth/device/claim" => {
@@ -668,6 +723,7 @@ fn handle_api_request(
                         stream,
                         400,
                         &json!({ "ok": false, "error": "6-digit device code is required" }),
+                        allowed_origin,
                     );
                 }
                 let res = call_signer_json(
@@ -675,7 +731,7 @@ fn handle_api_request(
                     Opcode::ClaimDeviceCode,
                     &ClaimDeviceCodePayload { code },
                 );
-                send_rpc_result(stream, res, 400)
+                send_rpc_result(stream, res, 400, allowed_origin)
             }
             "/api/response" | "/api/admin/response" => {
                 let session_id = body
@@ -695,6 +751,7 @@ fn handle_api_request(
                         stream,
                         400,
                         &json!({ "ok": false, "error": "session_id and response required" }),
+                        allowed_origin,
                     );
                 }
 
@@ -728,7 +785,7 @@ fn handle_api_request(
                     totp,
                 };
                 let res = call_signer_json(&cfg.signer_addr, Opcode::SubmitResponse, &payload);
-                send_rpc_result(stream, res, 400)
+                send_rpc_result(stream, res, 400, allowed_origin)
             }
             "/api/cancel" => {
                 let session_id = body
@@ -741,6 +798,7 @@ fn handle_api_request(
                         stream,
                         400,
                         &json!({ "ok": false, "error": "session_id required" }),
+                        allowed_origin,
                     );
                 }
                 let res = call_signer_json(
@@ -748,7 +806,7 @@ fn handle_api_request(
                     Opcode::CancelRequest,
                     &CancelRequestPayload { session_id },
                 );
-                send_rpc_result(stream, res, 400)
+                send_rpc_result(stream, res, 400, allowed_origin)
             }
             "/api/admin/login" => {
                 let timeout_secs = body
@@ -760,7 +818,7 @@ fn handle_api_request(
                     Opcode::BeginAdminSession,
                     &BeginAdminSessionPayload { timeout_secs },
                 );
-                send_rpc_result(stream, res, 400)
+                send_rpc_result(stream, res, 400, allowed_origin)
             }
             "/api/admin/logout" => {
                 let token = extract_token(req, Some(&body));
@@ -769,7 +827,7 @@ fn handle_api_request(
                     Opcode::AdminLogout,
                     &AdminLogoutPayload { token },
                 );
-                send_rpc_result(stream, res, 400)
+                send_rpc_result(stream, res, 400, allowed_origin)
             }
             "/api/admin/keys/generate" => {
                 let token = extract_token(req, Some(&body));
@@ -778,6 +836,7 @@ fn handle_api_request(
                         stream,
                         401,
                         &json!({ "ok": false, "error": "Administrative token required for key generation" }),
+                        allowed_origin,
                     );
                 }
                 let comment = body
@@ -795,7 +854,7 @@ fn handle_api_request(
                         token: if token.is_empty() { None } else { Some(token) },
                     },
                 );
-                send_rpc_result(stream, res, 400)
+                send_rpc_result(stream, res, 400, allowed_origin)
             }
             "/api/admin/keys/active" => {
                 let token = extract_token(req, Some(&body));
@@ -804,6 +863,7 @@ fn handle_api_request(
                         stream,
                         401,
                         &json!({ "ok": false, "error": "Administrative token required to switch active key" }),
+                        allowed_origin,
                     );
                 }
                 let fingerprint = body
@@ -817,6 +877,7 @@ fn handle_api_request(
                         stream,
                         400,
                         &json!({ "ok": false, "error": "fingerprint is required" }),
+                        allowed_origin,
                     );
                 }
                 let res = call_signer_json(
@@ -827,7 +888,7 @@ fn handle_api_request(
                         token: if token.is_empty() { None } else { Some(token) },
                     },
                 );
-                send_rpc_result(stream, res, 400)
+                send_rpc_result(stream, res, 400, allowed_origin)
             }
             "/api/admin/keys/delete" => {
                 let token = extract_token(req, Some(&body));
@@ -836,6 +897,7 @@ fn handle_api_request(
                         stream,
                         401,
                         &json!({ "ok": false, "error": "Administrative token required to delete key" }),
+                        allowed_origin,
                     );
                 }
                 let fingerprint = body
@@ -849,6 +911,7 @@ fn handle_api_request(
                         stream,
                         400,
                         &json!({ "ok": false, "error": "fingerprint is required" }),
+                        allowed_origin,
                     );
                 }
                 let res = call_signer_json(
@@ -859,7 +922,7 @@ fn handle_api_request(
                         token: if token.is_empty() { None } else { Some(token) },
                     },
                 );
-                send_rpc_result(stream, res, 400)
+                send_rpc_result(stream, res, 400, allowed_origin)
             }
             "/api/admin/tamper" => {
                 let token = extract_token(req, Some(&body));
@@ -876,7 +939,7 @@ fn handle_api_request(
                         token: if token.is_empty() { None } else { Some(token) },
                     },
                 );
-                send_rpc_result(stream, res, 400)
+                send_rpc_result(stream, res, 400, allowed_origin)
             }
             "/api/admin/reset" => {
                 // SOFT-DISABLED (HMB-2026-006): Unauthenticated HTTP enclave wipe/reset is
@@ -894,6 +957,7 @@ fn handle_api_request(
                             "ok": false,
                             "error": "/api/admin/reset is soft-disabled in production (set HUMBLED_ENABLE_SANDBOX_RESET=1 for lab simulation)"
                         }),
+                        allowed_origin,
                     );
                 }
                 let token = extract_token(req, Some(&body));
@@ -904,7 +968,7 @@ fn handle_api_request(
                         token: if token.is_empty() { None } else { Some(token) },
                     },
                 );
-                send_rpc_result(stream, res, 400)
+                send_rpc_result(stream, res, 400, allowed_origin)
             }
             "/api/admin/rollback" => {
                 let token = extract_token(req, Some(&body));
@@ -920,7 +984,7 @@ fn handle_api_request(
                         token: if token.is_empty() { None } else { Some(token) },
                     },
                 );
-                send_rpc_result(stream, res, 400)
+                send_rpc_result(stream, res, 400, allowed_origin)
             }
             "/api/admin/policy" => {
                 let token = extract_token(req, Some(&body));
@@ -929,6 +993,7 @@ fn handle_api_request(
                         stream,
                         401,
                         &json!({ "ok": false, "error": "Administrative token required to update 1P* policy" }),
+                        allowed_origin,
                     );
                 }
                 let ssh_min_rounds = body
@@ -963,7 +1028,7 @@ fn handle_api_request(
                         round_timeout_secs,
                     },
                 );
-                send_rpc_result(stream, res, 403)
+                send_rpc_result(stream, res, 403, allowed_origin)
             }
             "/api/onboarding" => {
                 let password = body
@@ -1001,12 +1066,13 @@ fn handle_api_request(
                         round_timeout_secs,
                     },
                 );
-                send_rpc_result(stream, res, 400)
+                send_rpc_result(stream, res, 400, allowed_origin)
             }
             _ => write_json(
                 stream,
                 404,
                 &json!({ "ok": false, "error": "API endpoint not found" }),
+                allowed_origin,
             ),
         };
     }
@@ -1018,6 +1084,7 @@ fn handle_api_request(
                 stream,
                 401,
                 &json!({ "ok": false, "error": "Administrative token required to delete key" }),
+                allowed_origin,
             );
         }
         let fingerprint = req
@@ -1030,6 +1097,7 @@ fn handle_api_request(
                 stream,
                 400,
                 &json!({ "ok": false, "error": "fingerprint query param required" }),
+                allowed_origin,
             );
         }
         let res = call_signer_json(
@@ -1040,17 +1108,23 @@ fn handle_api_request(
                 token: if token.is_empty() { None } else { Some(token) },
             },
         );
-        return send_rpc_result(stream, res, 400);
+        return send_rpc_result(stream, res, 400, allowed_origin);
     }
 
     write_json(
         stream,
         404,
         &json!({ "ok": false, "error": "API endpoint not found" }),
+        allowed_origin,
     )
 }
 
-fn serve_static_asset(stream: &mut TcpStream, req_path: &str, web_dir: &Path) -> io::Result<()> {
+fn serve_static_asset(
+    stream: &mut TcpStream,
+    req_path: &str,
+    web_dir: &Path,
+    allowed_origin: Option<&str>,
+) -> io::Result<()> {
     let trimmed = req_path.trim_start_matches('/');
     let mut target = web_dir.to_path_buf();
     if trimmed.is_empty() || trimmed == "index.html" {
@@ -1070,7 +1144,7 @@ fn serve_static_asset(stream: &mut TcpStream, req_path: &str, web_dir: &Path) ->
         } else {
             "no-cache"
         };
-        return write_file_response(stream, &target, cache);
+        return write_file_response(stream, &target, cache, allowed_origin);
     }
 
     // Strict FR-08: missing JS/CSS/font/asset requests must return 404, never fallback to HTML
@@ -1087,7 +1161,7 @@ fn serve_static_asset(stream: &mut TcpStream, req_path: &str, web_dir: &Path) ->
 
     let index = web_dir.join("index.html");
     if index.is_file() {
-        return write_file_response(stream, &index, "no-cache");
+        return write_file_response(stream, &index, "no-cache", allowed_origin);
     }
 
     write_error_text(stream, 404, "Static web2 build not found")
@@ -1108,7 +1182,21 @@ fn content_type_for(path: &Path) -> &'static str {
     }
 }
 
-fn write_file_response(stream: &mut TcpStream, path: &Path, cache_control: &str) -> io::Result<()> {
+fn format_cors_headers(allowed_origin: Option<&str>, methods: &str) -> String {
+    match allowed_origin {
+        Some(origin) => format!(
+            "Access-Control-Allow-Origin: {origin}\r\nVary: Origin\r\nAccess-Control-Allow-Methods: {methods}\r\nAccess-Control-Allow-Headers: Content-Type, Authorization\r\nAccess-Control-Allow-Private-Network: true\r\n"
+        ),
+        None => "Vary: Origin\r\n".to_string(),
+    }
+}
+
+fn write_file_response(
+    stream: &mut TcpStream,
+    path: &Path,
+    cache_control: &str,
+    allowed_origin: Option<&str>,
+) -> io::Result<()> {
     let bytes = fs::read(path)?;
     let ctype = content_type_for(path);
     let security_hdrs = if ctype.starts_with("text/html") {
@@ -1116,10 +1204,9 @@ fn write_file_response(stream: &mut TcpStream, path: &Path, cache_control: &str)
     } else {
         "X-Content-Type-Options: nosniff\r\n"
     };
-    // TODO(security/HMB-2026-007): Scope Access-Control-Allow-Origin to explicit ephemeral host /
-    // ESP32 origins instead of wildcard `*` once static web hosting moves off fixed loopback ports.
+    let cors_hdrs = format_cors_headers(allowed_origin, "GET, POST, DELETE, OPTIONS");
     let header = format!(
-        "HTTP/1.1 200 OK\r\nContent-Type: {ctype}\r\nContent-Length: {}\r\nCache-Control: {cache_control}\r\n{security_hdrs}X-Humbled-Client: web2\r\nAccess-Control-Allow-Origin: *\r\nAccess-Control-Allow-Methods: GET, POST, DELETE, OPTIONS\r\nAccess-Control-Allow-Headers: Content-Type, Authorization\r\nAccess-Control-Allow-Private-Network: true\r\nConnection: close\r\n\r\n",
+        "HTTP/1.1 200 OK\r\nContent-Type: {ctype}\r\nContent-Length: {}\r\nCache-Control: {cache_control}\r\n{security_hdrs}X-Humbled-Client: web2\r\n{cors_hdrs}Connection: close\r\n\r\n",
         bytes.len()
     );
     stream.write_all(header.as_bytes())?;
@@ -1127,17 +1214,25 @@ fn write_file_response(stream: &mut TcpStream, path: &Path, cache_control: &str)
     stream.flush()
 }
 
-fn write_json(stream: &mut TcpStream, status: u16, value: &Value) -> io::Result<()> {
+fn write_json(
+    stream: &mut TcpStream,
+    status: u16,
+    value: &Value,
+    allowed_origin: Option<&str>,
+) -> io::Result<()> {
     let body = serde_json::to_vec(value).unwrap_or_else(|_| b"{}".to_vec());
     let reason = match status {
         200 => "OK",
         400 => "Bad Request",
+        401 => "Unauthorized",
+        403 => "Forbidden",
         404 => "Not Found",
         500 => "Internal Server Error",
         _ => "Error",
     };
+    let cors_hdrs = format_cors_headers(allowed_origin, "GET, POST, DELETE, OPTIONS");
     let header = format!(
-        "HTTP/1.1 {status} {reason}\r\nContent-Type: application/json; charset=utf-8\r\nContent-Length: {}\r\nCache-Control: no-cache, no-store, must-revalidate\r\nX-Humbled-Client: web2\r\nAccess-Control-Allow-Origin: *\r\nAccess-Control-Allow-Methods: GET, POST, DELETE, OPTIONS\r\nAccess-Control-Allow-Headers: Content-Type, Authorization\r\nAccess-Control-Allow-Private-Network: true\r\nConnection: close\r\n\r\n",
+        "HTTP/1.1 {status} {reason}\r\nContent-Type: application/json; charset=utf-8\r\nContent-Length: {}\r\nCache-Control: no-cache, no-store, must-revalidate\r\nX-Humbled-Client: web2\r\n{cors_hdrs}Connection: close\r\n\r\n",
         body.len()
     );
     stream.write_all(header.as_bytes())?;
@@ -1145,10 +1240,53 @@ fn write_json(stream: &mut TcpStream, status: u16, value: &Value) -> io::Result<
     stream.flush()
 }
 
-fn write_cors_preflight(stream: &mut TcpStream) -> io::Result<()> {
-    let header = "HTTP/1.1 204 No Content\r\nAccess-Control-Allow-Origin: *\r\nAccess-Control-Allow-Methods: GET, POST, DELETE, OPTIONS\r\nAccess-Control-Allow-Headers: Content-Type, Authorization\r\nAccess-Control-Allow-Private-Network: true\r\nContent-Length: 0\r\nConnection: close\r\n\r\n";
+fn write_cors_preflight(stream: &mut TcpStream, allowed_origin: Option<&str>) -> io::Result<()> {
+    let cors_hdrs = format_cors_headers(allowed_origin, "GET, POST, DELETE, OPTIONS");
+    let header = format!(
+        "HTTP/1.1 204 No Content\r\n{cors_hdrs}Content-Length: 0\r\nConnection: close\r\n\r\n"
+    );
     stream.write_all(header.as_bytes())?;
     stream.flush()
+}
+
+fn is_loopback_origin(origin: &str) -> bool {
+    let lower = origin.to_ascii_lowercase();
+    let rest = if let Some(r) = lower.strip_prefix("http://") {
+        r
+    } else if let Some(r) = lower.strip_prefix("https://") {
+        r
+    } else {
+        return false;
+    };
+
+    for host in ["localhost", "127.0.0.1", "[::1]"] {
+        if rest == host {
+            return true;
+        }
+        if let Some(port) = rest.strip_prefix(host).and_then(|s| s.strip_prefix(':')) {
+            if !port.is_empty() && port.bytes().all(|b| b.is_ascii_digit()) {
+                return true;
+            }
+        }
+    }
+    false
+}
+
+fn resolve_bridge_cors_origin(
+    req: &ParsedRequest,
+    cfg: &HttpBridgeConfig,
+) -> Result<Option<String>, String> {
+    let Some(raw) = req.headers.get("origin") else {
+        return Ok(None);
+    };
+    let normalized = normalize_origin(raw);
+    if normalized.is_empty() {
+        return Ok(None);
+    }
+    if is_loopback_origin(&normalized) || normalized == allowed_v11_origin(cfg) {
+        return Ok(Some(normalized));
+    }
+    Err(format!("Origin not permitted: {normalized}"))
 }
 
 fn allowed_v11_origin(cfg: &HttpBridgeConfig) -> String {
@@ -1520,4 +1658,98 @@ fn write_error_text(stream: &mut TcpStream, status: u16, msg: &str) -> io::Resul
     stream.write_all(header.as_bytes())?;
     stream.write_all(msg.as_bytes())?;
     stream.flush()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::time::Duration;
+
+    fn send_raw_http(addr: &str, raw_req: &str) -> String {
+        let mut stream = TcpStream::connect(addr).expect("connect to http bridge");
+        stream.write_all(raw_req.as_bytes()).expect("write request");
+        let mut resp = String::new();
+        stream.read_to_string(&mut resp).expect("read response");
+        resp
+    }
+
+    #[test]
+    fn test_is_loopback_origin() {
+        assert!(is_loopback_origin("http://localhost"));
+        assert!(is_loopback_origin("http://localhost:5173"));
+        assert!(is_loopback_origin("https://127.0.0.1:44556"));
+        assert!(is_loopback_origin("http://[::1]:8080"));
+        assert!(!is_loopback_origin("http://localhost.evil.com"));
+        assert!(!is_loopback_origin("http://127.0.0.1:abc"));
+        assert!(!is_loopback_origin("https://evil.example"));
+    }
+
+    #[test]
+    fn test_bridge_cors_allows_loopback_and_app_origin_and_blocks_external() {
+        let probe = TcpListener::bind("127.0.0.1:0").unwrap();
+        let port = probe.local_addr().unwrap().port();
+        drop(probe);
+        let addr = format!("127.0.0.1:{port}");
+
+        start_http_bridge(HttpBridgeConfig {
+            listen_addr: addr.clone(),
+            signer_addr: "127.0.0.1:44555".into(),
+            pipe_or_socket: "test".into(),
+            web_dir: PathBuf::from("apps/web2/build"),
+            totp_config: None,
+            transport_mode: TransportMode::Both,
+            transport_locked: false,
+            app_origin: DEFAULT_APP_ORIGIN.into(),
+            pending_registry: PendingSignRegistry::new(),
+        })
+        .expect("start http bridge");
+
+        thread::sleep(Duration::from_millis(50));
+
+        // 1. Loopback origin (e.g. local Vite dev server or local web2) is echoed and allowed
+        let resp_local = send_raw_http(
+            &addr,
+            &format!("OPTIONS /api/transport HTTP/1.1\r\nHost: {addr}\r\nOrigin: http://localhost:5173\r\nConnection: close\r\n\r\n"),
+        );
+        assert!(resp_local.starts_with("HTTP/1.1 204"), "{resp_local}");
+        assert!(resp_local.contains("Access-Control-Allow-Origin: http://localhost:5173\r\n"));
+        assert!(resp_local.contains("Vary: Origin\r\n"));
+
+        // 2. Configured app origin is echoed and allowed
+        let resp_app = send_raw_http(
+            &addr,
+            &format!("GET /api/transport HTTP/1.1\r\nHost: {addr}\r\nOrigin: {DEFAULT_APP_ORIGIN}\r\nConnection: close\r\n\r\n"),
+        );
+        assert!(resp_app.starts_with("HTTP/1.1 200"), "{resp_app}");
+        assert!(resp_app.contains(&format!(
+            "Access-Control-Allow-Origin: {DEFAULT_APP_ORIGIN}\r\n"
+        )));
+
+        // 3. External origin is rejected with 403 on OPTIONS and GET /api/*
+        let resp_evil_opt = send_raw_http(
+            &addr,
+            &format!("OPTIONS /api/transport HTTP/1.1\r\nHost: {addr}\r\nOrigin: https://evil.example\r\nConnection: close\r\n\r\n"),
+        );
+        assert!(resp_evil_opt.starts_with("HTTP/1.1 403"), "{resp_evil_opt}");
+        assert!(!resp_evil_opt.contains("Access-Control-Allow-Origin"));
+
+        let resp_evil_get = send_raw_http(
+            &addr,
+            &format!("GET /api/transport HTTP/1.1\r\nHost: {addr}\r\nOrigin: http://localhost.evil.com\r\nConnection: close\r\n\r\n"),
+        );
+        assert!(resp_evil_get.starts_with("HTTP/1.1 403"), "{resp_evil_get}");
+        assert!(!resp_evil_get.contains("Access-Control-Allow-Origin"));
+
+        // 4. Non-browser request without Origin header succeeds without wildcard *
+        let resp_no_origin = send_raw_http(
+            &addr,
+            &format!("GET /api/transport HTTP/1.1\r\nHost: {addr}\r\nConnection: close\r\n\r\n"),
+        );
+        assert!(
+            resp_no_origin.starts_with("HTTP/1.1 200"),
+            "{resp_no_origin}"
+        );
+        assert!(!resp_no_origin.contains("Access-Control-Allow-Origin"));
+        assert!(resp_no_origin.contains("Vary: Origin\r\n"));
+    }
 }
