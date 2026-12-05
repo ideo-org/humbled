@@ -86,8 +86,19 @@ def wait_for_ipc(endpoint: str, timeout: float = 15.0) -> bool:
     deadline = time.time() + timeout
     while time.time() < deadline:
         if sys.platform == "win32":
-            if os.path.exists(endpoint):
-                return True
+            # Windows named pipes are NOT regular files; os.path.exists() is unreliable.
+            # Use Win32 WaitNamedPipe to check if the pipe is ready for connections.
+            try:
+                import ctypes
+                kernel32 = ctypes.windll.kernel32
+                # WaitNamedPipe returns nonzero if pipe is available within the timeout
+                # Use a very short timeout (10ms) to probe availability
+                # endpoint must not have the \\.\pipe\ prefix stripped
+                result = kernel32.WaitNamedPipeW(endpoint, 10)
+                if result != 0:
+                    return True
+            except Exception:
+                pass
         else:
             if os.path.exists(endpoint):
                 return True
