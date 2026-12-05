@@ -9,7 +9,20 @@
 
 	let activePaper = $state<'1p-star' | '1p'>('1p-star');
 
-	// Git-describe version injected by Vite (e.g., "v1.4.0-9-g4f083b3")
+	/**
+	 * Version hierarchy in About.app:
+	 *
+	 * 1. "Console App" — Web frontend version (Vite build-time git-describe)
+	 * 2. "Signer Backend" — Signer service version:
+	 *    - USB-C: Host-side signer (git-describe via SIGNER_VERSION)
+	 *    - BLE: ESP32 bridge firmware (git-describe via PlatformIO)
+	 *    - Simulator: Host-side signer (git-describe)
+	 * 3. "Enclave Target" — Hardware target identifier (WASM Sim / Baochip-1x)
+	 *
+	 * Note: The Xous firmware version on Baochip is NOT reported (requires xous-core changes
+	 * to add `signer_version=` to HUMBLED_INFO: response). The host signer version is shown
+	 * instead since that's the service handling requests.
+	 */
 	const APP_VERSION = __APP_VERSION__;
 </script>
 
