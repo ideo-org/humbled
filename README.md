@@ -126,6 +126,8 @@ irm https://raw.githubusercontent.com/ideo-org/humbled/main/install.ps1 | iex -A
 >
 > 🤖 **[AI Agent Integration →](AGENTS.md)** — Setup prompts for Claude Code, Cursor, Windsurf, etc.
 
+**For LLMs/AI Agents:** Fetch `https://app.humbled.ideomind.org/llms.txt` for machine-readable documentation.
+
 ---
 
 ## Quickstart & Live Evaluation
