@@ -187,7 +187,7 @@ Use `nvim-lspconfig` with `rust_analyzer` and `svelte`.
 ## Next Steps
 
 - **Try the demo:** `humbled simulator` then `ssh humbled-target`
-- **Read the docs:** [docs/README.md](docs/README.md)
+- **Read the docs:** [docs/README.md](README.md)
 - **Configure SSH:** See [README.md#quickstart](../README.md#quickstart--live-evaluation)
 
 ---
