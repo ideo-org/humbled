@@ -79,6 +79,21 @@
 	let sealError = $state<string | null>(null);
 	let copiedField = $state<string | null>(null);
 
+	type ClientOs = 'macos' | 'linux' | 'windows';
+	function detectClientOs(): ClientOs {
+		if (typeof navigator === 'undefined') return 'macos';
+		const ua = `${navigator.userAgent} ${(navigator as Navigator & { userAgentData?: { platform?: string } }).userAgentData?.platform || navigator.platform || ''}`.toLowerCase();
+		if (ua.includes('win')) return 'windows';
+		if (ua.includes('linux')) return 'linux';
+		return 'macos';
+	}
+	let selectedOs = $state<ClientOs>(detectClientOs());
+	const sshConfigSnippet = $derived(
+		selectedOs === 'windows'
+			? 'Host *\n    IdentityAgent \\\\.\\pipe\\humbled-ssh-agent\n    IdentityFile ~/.ssh/humbled.pub\n    IdentitiesOnly yes'
+			: 'Host *\n    IdentityAgent /tmp/humbled-ssh-agent.sock\n    IdentityFile ~/.ssh/humbled.pub\n    IdentitiesOnly yes'
+	);
+
 	const isPhysicalMode = $derived(deviceStore.isHardwareOrSimulator);
 	const isBleBlocked = $derived(deviceStore.mode === 'ble');
 	const isAlreadySealed = $derived(
@@ -368,6 +383,23 @@
 		}, 1800);
 	}
 
+	function downloadPublicKey(value: string) {
+		if (!value || typeof document === 'undefined') return;
+		const blob = new Blob([`${value.trim()}\n`], { type: 'text/plain;charset=utf-8' });
+		const url = URL.createObjectURL(blob);
+		const a = document.createElement('a');
+		a.href = url;
+		a.download = 'humbled.pub';
+		document.body.appendChild(a);
+		a.click();
+		a.remove();
+		URL.revokeObjectURL(url);
+		copiedField = 'download-pub';
+		setTimeout(() => {
+			if (copiedField === 'download-pub') copiedField = null;
+		}, 1800);
+	}
+
 	const sealedPubKey = $derived(
 		signerInfo?.public_key?.authorized_keys_line ||
 			(deviceStore.mode === 'wasm' ? deviceStore.authorizedKeysLine : '') ||
@@ -430,15 +462,25 @@
 
 			<div class="grid grid-cols-1 md:grid-cols-2 gap-4">
 				<div class="p-4 rounded-xl bg-surface-container-lowest border border-outline-variant/50 space-y-2.5">
-					<div class="flex items-center justify-between text-[11px] font-mono text-on-surface-variant">
+					<div class="flex items-center justify-between text-[11px] font-mono text-on-surface-variant gap-2">
 						<span class="uppercase tracking-wider">Single SSH Public Key</span>
-						<button
-							type="button"
-							onclick={() => copyText(sealedPubKey, 'pub')}
-							class="text-primary hover:underline cursor-pointer"
-						>
-							{copiedField === 'pub' ? 'Copied!' : 'Copy authorized_keys'}
-						</button>
+						<div class="flex items-center gap-3">
+							<button
+								type="button"
+								onclick={() => downloadPublicKey(sealedPubKey)}
+								disabled={!sealedPubKey}
+								class="text-primary hover:underline cursor-pointer disabled:opacity-45"
+							>
+								{copiedField === 'download-pub' ? 'Downloaded!' : 'Download humbled.pub'}
+							</button>
+							<button
+								type="button"
+								onclick={() => copyText(sealedPubKey, 'pub')}
+								class="text-primary hover:underline cursor-pointer"
+							>
+								{copiedField === 'pub' ? 'Copied!' : 'Copy authorized_keys'}
+							</button>
+						</div>
 					</div>
 					<p class="font-mono text-xs text-primary break-all">{sealedFingerprint}</p>
 					<pre class="p-2.5 rounded-lg bg-surface-container text-[11px] font-mono text-on-surface overflow-x-auto">{sealedPubKey || 'Configured inside hardware enclave'}</pre>
@@ -514,7 +556,7 @@
 						<div class="space-y-2">
 							<div class="flex items-center justify-between gap-2">
 								<span class="text-xs font-mono font-bold text-primary uppercase tracking-wider">
-									Way 1 · `humbled ssh` (Zero Config)
+									Way 1 · humbled ssh (Zero Config)
 								</span>
 								<button
 									type="button"
@@ -538,30 +580,44 @@ humbled ssh user@your-server</pre>
 					<!-- Way 2: Direct ssh via IdentityAgent -->
 					<div class="p-4 rounded-xl border border-outline-variant/60 bg-surface-container-low space-y-3 flex flex-col justify-between">
 						<div class="space-y-2">
-							<div class="flex items-center justify-between gap-2">
+							<div class="flex flex-wrap items-center justify-between gap-2">
 								<span class="text-xs font-mono font-bold text-on-surface uppercase tracking-wider">
-									Way 2 · Direct `ssh` (`IdentityAgent`)
+									Way 2 · Direct ssh (IdentityAgent)
 								</span>
-								<button
-									type="button"
-									onclick={() =>
-										copyText(
-											'Host *\n    IdentityAgent /tmp/humbled-ssh-agent.sock',
-											'way2'
-										)}
-									class="text-[11px] font-mono text-primary hover:underline cursor-pointer"
-								>
-									{copiedField === 'way2' ? 'Copied config!' : 'Copy ~/.ssh/config'}
-								</button>
+								<div class="flex items-center gap-2.5">
+									<label class="inline-flex items-center gap-1.5 text-[11px] font-mono text-on-surface-variant">
+										<span>Your OS</span>
+										<select
+											aria-label="Your OS"
+											bind:value={selectedOs}
+											class="rounded-md border border-outline-variant/70 bg-surface-container px-2 py-0.5 text-[11px] font-mono text-on-surface cursor-pointer focus:outline-none focus:border-primary"
+										>
+											<option value="macos">macOS</option>
+											<option value="linux">Linux</option>
+											<option value="windows">Windows</option>
+										</select>
+									</label>
+									<button
+										type="button"
+										onclick={() => copyText(sshConfigSnippet, 'way2')}
+										class="text-[11px] font-mono text-primary hover:underline cursor-pointer"
+									>
+										{copiedField === 'way2' ? 'Copied config!' : 'Copy SSH config'}
+									</button>
+								</div>
 							</div>
 							<p class="text-xs text-on-surface-variant leading-relaxed">
-								To use stock <code class="font-mono text-on-surface">ssh</code>, <code class="font-mono text-on-surface">git</code>, or <code class="font-mono text-on-surface">scp</code> directly, add <code class="font-mono text-on-surface">IdentityAgent</code> to <code class="font-mono text-on-surface">~/.ssh/config</code> while <code class="font-mono text-on-surface">humbled daemon</code> is running:
+								Download <button type="button" onclick={() => downloadPublicKey(sealedPubKey)} class="text-primary font-mono hover:underline cursor-pointer">humbled.pub</button>, move it to
+								{#if selectedOs === 'windows'}
+									<code class="font-mono text-on-surface">%USERPROFILE%\.ssh\humbled.pub</code> (<code class="font-mono text-on-surface">move %USERPROFILE%\Downloads\humbled.pub %USERPROFILE%\.ssh\humbled.pub</code>), and add this to <code class="font-mono text-on-surface">%USERPROFILE%\.ssh\config</code>:
+								{:else}
+									<code class="font-mono text-on-surface">~/.ssh/humbled.pub</code> (<code class="font-mono text-on-surface">mv ~/Downloads/humbled.pub ~/.ssh/humbled.pub</code>), and add this to <code class="font-mono text-on-surface">~/.ssh/config</code>:
+								{/if}
 							</p>
-							<pre class="p-3 rounded-lg bg-surface-container border border-outline-variant/50 text-[11px] font-mono text-on-surface overflow-x-auto">Host *
-    IdentityAgent /tmp/humbled-ssh-agent.sock</pre>
+							<pre class="p-3 rounded-lg bg-surface-container border border-outline-variant/50 text-[11px] font-mono text-on-surface overflow-x-auto">{sshConfigSnippet}</pre>
 						</div>
 						<p class="text-[11px] font-mono text-on-surface-variant">
-							Windows pipe: <code class="text-on-surface">\\.\pipe\humbled-ssh-agent</code> · Add <code class="text-on-surface">IdentitiesOnly yes</code> per host if needed.
+							<code class="text-on-surface">humbled.pub</code> only selects your Baochip key; the private key never leaves the chip.
 						</p>
 					</div>
 				</div>
