@@ -80,7 +80,7 @@ Humbled protects developer SSH credentials so compromised host processes, backgr
 
 ---
 
-## Quickstart & 4-Act Hackathon Demo
+## Quickstart & Live Evaluation
 
 ### 1. Start the Full Stack
 
@@ -123,10 +123,10 @@ Host humbled-target
 
 ### 3. Live Workflow Overview
 Follow [docs/humbled/demo.md](docs/humbled/demo.md) (or open `https://app.humbled.ideomind.org` / `http://127.0.0.1:9999/`):
-- **Act 1 (Familiar CLI & Terminal PIN / BLE Sign):** `ssh-add -l` enumerates the hardware key; `humbled ssh humbled-target` (or stock `ssh humbled-target`) opens `/oauth/device?code=XXXXXX` or `/sign#req=...&tok=...` for wireless BLE hardware authorization.
-- **Act 2 (Explicit Click-to-Burn Authorization):** Browser opens `/oauth/device?code=...` with the code pre-filled. Clicking **Connect & Authorize** atomically burns the PIN in Dabao OWC memory and opens the visual matrix (`1P*`) with optional coordinator Auto-TOTP.
-- **Act 3 (Wireless BLE, USB Direct, or In-Browser WASM Sandbox):** Pair Chrome wirelessly to `firmware/esp32-ble-bridge` via Web Bluetooth, connect via local USB-C `humbled-agent`, or evaluate the real Rust enclave in-browser via `crates/wasm-enclave`.
-- **Act 4 (Replay, Rollback & Tamper Defense):** Reusing a claimed device code fails closed (`ONE-TIME CODE ALREADY USED`); glitch sensors, tamper zeroization, and OWC rollback tests live under `/sandbox`.
+- **CLI & Terminal Pairing:** `ssh-add -l` enumerates the hardware key; `humbled ssh humbled-target` (or stock `ssh humbled-target`) opens `/oauth/device?code=XXXXXX` or `/sign#req=...&tok=...` for wireless BLE hardware authorization.
+- **Single-Use Device Authorization:** Browser opens `/oauth/device?code=...` with the code pre-filled. Clicking **Connect & Authorize** atomically burns the PIN in Dabao OWC memory and opens the visual matrix (`1P*`) with optional coordinator Auto-TOTP.
+- **Transport Options (BLE, USB-C, or WASM Enclave):** Pair Chrome wirelessly to `firmware/esp32-ble-bridge` via Web Bluetooth, connect via local USB-C `humbled-agent`, or evaluate the real Rust enclave in-browser via `crates/wasm-enclave`.
+- **Replay, Rollback & Tamper Defense:** Reusing a claimed device code fails closed (`ONE-TIME CODE ALREADY USED`); glitch sensors, tamper zeroization, and OWC rollback tests live under `/sandbox`.
 
 ---
 
@@ -157,8 +157,7 @@ task e2e:fullstack     # Self-contained OpenSSH + TOTP + Headless Playwright + D
 |---|---|
 | **[MOTIVATION.md](MOTIVATION.md)** | Why Humbled exists: developer workstation breaches, AI-era risk, and honest scope |
 | **[CHANGELOG.md](CHANGELOG.md)** | Version progression |
-| **[docs/README.md](docs/README.md)** | Full documentation index (`humbled/`, `protocols/`, `dabao/`, `hackathon/`, `audit/`) |
-| **[docs/hackathon/README.md](docs/hackathon/README.md)** | Dabao Hackathon overview, judging alignment & Office Hours No. 1 notes |
+| **[docs/README.md](docs/README.md)** | Full documentation index (`humbled/`, `protocols/`, `dabao/`, `baochip/`, `audit/`) |
 | **[docs/humbled/status.md](docs/humbled/status.md)** | Acceptance checklist & verified test evidence |
 | **[docs/humbled/architecture.md](docs/humbled/architecture.md)** | System topology, state machine, Key Option A/Fallback & `HMBL` opcode table |
 | **[docs/protocols/v1.1.0-ble-spec.md](docs/protocols/v1.1.0-ble-spec.md)** | **v1.1.0** Wireless Web Bluetooth (BLE GATT) bridge specification & paste fallback |
