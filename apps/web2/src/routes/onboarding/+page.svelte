@@ -465,6 +465,108 @@
 				</div>
 			</div>
 
+			<!-- Post-Seal Ready-to-Use SSH & Public Key Guide -->
+			<div
+				data-testid="onboarding-usage-guide"
+				class="rounded-2xl border border-primary/35 bg-surface-container-lowest p-5 sm:p-6 space-y-5"
+			>
+				<div class="flex flex-wrap items-center justify-between gap-2 border-b border-outline-variant/40 pb-3">
+					<div class="space-y-0.5">
+						<span class="text-[11px] font-mono uppercase tracking-wider text-primary font-semibold">
+							Next Steps • Ready to Connect
+						</span>
+						<h3 class="text-base sm:text-lg font-bold text-on-surface">
+							How to Use Your New Hardware SSH Key
+						</h3>
+					</div>
+					<span class="text-[11px] font-mono text-on-surface-variant">
+						2 ways to authenticate with OpenSSH
+					</span>
+				</div>
+
+				<!-- Step A: Server authorized_keys -->
+				<div class="p-4 rounded-xl border border-outline-variant/60 bg-surface-container-low space-y-2.5">
+					<div class="flex flex-wrap items-center justify-between gap-2">
+						<span class="text-xs font-mono font-bold text-on-surface">
+							1. Add Your Public Key to Any Server You SSH Into
+						</span>
+						<button
+							type="button"
+							onclick={() =>
+								copyText(
+									`mkdir -p ~/.ssh && chmod 700 ~/.ssh && echo '${sealedPubKey || '<YOUR_PUBLIC_KEY>'}' >> ~/.ssh/authorized_keys && chmod 600 ~/.ssh/authorized_keys`,
+									'auth-cmd'
+								)}
+							class="text-[11px] font-mono text-primary hover:underline cursor-pointer"
+						>
+							{copiedField === 'auth-cmd' ? 'Copied server command!' : 'Copy server setup command'}
+						</button>
+					</div>
+					<p class="text-xs text-on-surface-variant leading-relaxed">
+						Most servers will reject SSH until they trust your newly minted hardware public key. Paste your public key above into <code class="font-mono text-on-surface">~/.ssh/authorized_keys</code> on your remote host (or GitHub/GitLab SSH Keys).
+					</p>
+				</div>
+
+				<!-- Step B: Two Ways to Use SSH -->
+				<div class="grid grid-cols-1 lg:grid-cols-2 gap-4">
+					<!-- Way 1: humbled ssh -->
+					<div class="p-4 rounded-xl border border-primary/40 bg-primary/[0.04] space-y-3 flex flex-col justify-between">
+						<div class="space-y-2">
+							<div class="flex items-center justify-between gap-2">
+								<span class="text-xs font-mono font-bold text-primary uppercase tracking-wider">
+									Way 1 · `humbled ssh` (Zero Config)
+								</span>
+								<button
+									type="button"
+									onclick={() => copyText('humbled daemon\nhumbled ssh user@your-server', 'way1')}
+									class="text-[11px] font-mono text-primary hover:underline cursor-pointer"
+								>
+									{copiedField === 'way1' ? 'Copied!' : 'Copy commands'}
+								</button>
+							</div>
+							<p class="text-xs text-on-surface-variant leading-relaxed">
+								No <code class="font-mono text-on-surface">~/.ssh/config</code> edits required. Start the hardware daemon once, then run <code class="font-mono text-on-surface">humbled ssh</code> — the 6-digit approval code prints right in your terminal:
+							</p>
+							<pre class="p-3 rounded-lg bg-surface-container border border-outline-variant/50 text-[11px] font-mono text-on-surface overflow-x-auto">humbled daemon
+humbled ssh user@your-server</pre>
+						</div>
+						<p class="text-[11px] font-mono text-on-surface-variant">
+							Use <code class="text-on-surface">humbled start</code> instead if you prefer foreground logs, and <code class="text-on-surface">humbled stop</code> to stop.
+						</p>
+					</div>
+
+					<!-- Way 2: Direct ssh via IdentityAgent -->
+					<div class="p-4 rounded-xl border border-outline-variant/60 bg-surface-container-low space-y-3 flex flex-col justify-between">
+						<div class="space-y-2">
+							<div class="flex items-center justify-between gap-2">
+								<span class="text-xs font-mono font-bold text-on-surface uppercase tracking-wider">
+									Way 2 · Direct `ssh` (`IdentityAgent`)
+								</span>
+								<button
+									type="button"
+									onclick={() =>
+										copyText(
+											'Host *\n    IdentityAgent /tmp/humbled-ssh-agent.sock',
+											'way2'
+										)}
+									class="text-[11px] font-mono text-primary hover:underline cursor-pointer"
+								>
+									{copiedField === 'way2' ? 'Copied config!' : 'Copy ~/.ssh/config'}
+								</button>
+							</div>
+							<p class="text-xs text-on-surface-variant leading-relaxed">
+								To use stock <code class="font-mono text-on-surface">ssh</code>, <code class="font-mono text-on-surface">git</code>, or <code class="font-mono text-on-surface">scp</code> directly, add <code class="font-mono text-on-surface">IdentityAgent</code> to <code class="font-mono text-on-surface">~/.ssh/config</code> while <code class="font-mono text-on-surface">humbled daemon</code> is running:
+							</p>
+							<pre class="p-3 rounded-lg bg-surface-container border border-outline-variant/50 text-[11px] font-mono text-on-surface overflow-x-auto">Host *
+    IdentityAgent /tmp/humbled-ssh-agent.sock</pre>
+						</div>
+						<p class="text-[11px] font-mono text-on-surface-variant">
+							Windows pipe: <code class="text-on-surface">\\.\pipe\humbled-ssh-agent</code> · Add <code class="text-on-surface">IdentitiesOnly yes</code> per host if needed.
+						</p>
+					</div>
+				</div>
+			</div>
+
 			<div class="flex flex-wrap items-center justify-between gap-3 pt-3 border-t border-outline-variant/40 text-xs text-on-surface-variant">
 				<span>
 					Onboarding flow is locked (already completed) and cannot be reset by users.
