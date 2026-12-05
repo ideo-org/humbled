@@ -80,12 +80,52 @@ Humbled protects developer SSH credentials so compromised host processes, backgr
 
 ---
 
+## Installation
+
+### Quick Install (Recommended)
+
+**Linux / macOS:**
+```bash
+curl -sSL https://raw.githubusercontent.com/ideo-org/humbled/main/install.sh | sudo bash
+```
+
+**Windows (PowerShell):**
+```powershell
+irm https://raw.githubusercontent.com/ideo-org/humbled/main/install.ps1 | iex
+```
+
+### Install Specific Version
+
+**Linux / macOS:**
+```bash
+curl -sSL https://raw.githubusercontent.com/ideo-org/humbled/main/install.sh | sudo bash -s -- v1.0.0
+```
+
+**Windows (PowerShell):**
+```powershell
+irm https://raw.githubusercontent.com/ideo-org/humbled/main/install.ps1 | iex -Args "v1.0.0"
+```
+
+### Manual Installation
+
+1. Download the latest release for your platform from [GitHub Releases](https://github.com/ideo-org/humbled/releases/latest)
+2. Extract the archive
+3. Move binaries to your PATH:
+   - **Linux/macOS:** `sudo mv humbled* /usr/local/bin/`
+   - **Windows:** Add to `%LOCALAPPDATA%\Humbled` and update PATH
+
+> 📖 **[Detailed Installation Guide →](docs/INSTALLATION.md)** — Build from source, troubleshooting, and more
+>
+> 🔧 **[Development Setup →](docs/DEV.md)** — `cp .env.example .env && just install-dev`
+
+---
+
 ## Quickstart & Live Evaluation
 
 ### 1. Start the Full Stack
 
 #### Production Single-Binary CLI (`humbled`) & Dev Baochip Simulator
-Install `humbled`, `humbled-signer`, and `humbled-agent` onto your `PATH` (or run from `target/debug/`):
+After installation, run:
 ```bash
 humbled start                        # Hardware stack in foreground (USB-C Baochip or --ble --pubkey)
 humbled daemon                       # Hardware stack in background (~/.humbled/logs/)

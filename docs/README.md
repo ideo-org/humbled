@@ -10,6 +10,8 @@ Brand and hardware marks live in [`assets/`](../assets/).
 
 | Directory | Scope |
 |---|---|
+| **[INSTALLATION.md](INSTALLATION.md)** | Quick install, manual install, build from source, and troubleshooting |
+| **[DEV.md](DEV.md)** | Development setup: `cp .env.example .env && just install-dev` |
 | **[`humbled/`](humbled/)** | Product overview, architecture, threat model, client contract, deployment, demo runbook, and status |
 | **[`protocols/`](protocols/)** | `1P*` visual auth, `1P` whitepaper, `HMBL` wire framing, BLE GATT bridge, and TOTP auth specs |
 | **[`baochip/`](baochip/)** | Upstream Baochip-1x / Dabao reference hub (`baochip.com`, interactive pinout, RTL, Xous OS) |
