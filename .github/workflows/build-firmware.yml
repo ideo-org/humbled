@@ -42,8 +42,9 @@ jobs:
         run: |
           python -m pip install --quiet platformio
           VERSION=$(git -C "$GITHUB_WORKSPACE" describe --tags --always --dirty 2>/dev/null || echo "v1.4.0-dev")
-          # Inject version into platformio.ini
-          sed -i "s/^; Version is injected.*$/build_flags = -D HUMBLED_VERSION=\"${VERSION}\"/" platformio.ini
+          # Inject version into platformio.ini as a C string literal
+          # This produces: build_flags = -D HUMBLED_VERSION='"v1.4.0"'
+          sed -i "s|^; Version is injected.*|build_flags = -D HUMBLED_VERSION='\"${VERSION}\"'|" platformio.ini
           pio run
 
       - name: Upload ESP32 firmware binary
