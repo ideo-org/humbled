@@ -2,6 +2,13 @@
 //!
 //! Communicates with the real Baochip-1x (Dabao) hardware running Xous OS
 //! over `/dev/cu.usbmodem*` (macOS) or `/dev/ttyACM*` (Linux) at 1,000,000 baud 8N1.
+//!
+//! # Version Reporting
+//!
+//! The `HUMBLED_INFO:` response from Xous firmware includes `chip`, `os`, `owc`, `tampered`,
+//! `trng_hex`, and `pub` fields, but NOT a `signer_version` field. To expose the Xous
+//! firmware version, xous-core would need to be modified to include it in the response.
+//! The host-side signer version (SIGNER_VERSION) is used instead for "Signer Backend".
 
 use std::fs::{File, OpenOptions};
 use std::io::{Read, Write};
