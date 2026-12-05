@@ -1,5 +1,6 @@
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { execSync } from 'node:child_process';
 import { svelteDevtools } from '@sveltejs/vite-devtools-svelte';
 import { link_check } from '@mdsvex/plugin-link-check';
 import { page_data } from '@mdsvex/plugin-page-data';
@@ -39,6 +40,16 @@ export default defineConfig(({ mode }) => {
 	const rootDir = path.resolve(fileURLToPath(new URL('.', import.meta.url)), '../..');
 	const rootDocsDir = path.join(rootDir, 'docs');
 
+	// Get git-describe version at build time
+	function getGitVersion(): string {
+		try {
+			return execSync('git describe --tags --always --dirty', { cwd: rootDir, encoding: 'utf-8' }).trim();
+		} catch {
+			return 'unknown';
+		}
+	}
+	const appVersion = getGitVersion();
+
 	function escapeSvelteBracesInMath(source: string): string {
 		// Prevent Svelte's template parser from treating LaTeX `{...}` inside $...$ / $$...$$ as JS expressions
 		return source
@@ -54,6 +65,9 @@ export default defineConfig(({ mode }) => {
 	}
 
 	return {
+		define: {
+			__APP_VERSION__: JSON.stringify(appVersion)
+		},
 		resolve: {
 			alias: {
 				$root: rootDir
