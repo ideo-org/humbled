@@ -34,7 +34,12 @@ pub mod dabao_serial;
 pub use dabao_serial::*;
 
 pub const SIGNER_NAME: &str = "humbled-signer";
-pub const SIGNER_VERSION: &str = "1.2.0";
+
+/// Git-describe version (e.g., "v1.4.0-9-g4f083b3") embedded at compile time.
+pub const SIGNER_VERSION: &str = git_version::git_version!(
+    args = ["--tags", "--always", "--dirty"],
+    fallback = "unknown"
+);
 
 #[derive(Error, Debug, PartialEq, Eq)]
 pub enum SignerError {

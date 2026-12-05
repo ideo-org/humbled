@@ -9,8 +9,8 @@
 
 	let activePaper = $state<'1p-star' | '1p'>('1p-star');
 
-	// App version - sync with package.json
-	const APP_VERSION = '1.2.0';
+	// Git-describe version injected by Vite (e.g., "v1.4.0-9-g4f083b3")
+	const APP_VERSION = __APP_VERSION__;
 </script>
 
 <svelte:head>
