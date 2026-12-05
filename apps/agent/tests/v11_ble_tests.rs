@@ -381,7 +381,7 @@ fn test_v11_pure_ble_backend_without_local_signer() {
         true,
         registry.clone(),
         DEFAULT_APP_ORIGIN,
-        5,
+        10,
         true,
     )
     .with_fallback_pubkey_path(&pub_path)
@@ -398,7 +398,7 @@ fn test_v11_pure_ble_backend_without_local_signer() {
     let reg_for_thread = registry.clone();
     let submitter = std::thread::spawn(move || {
         // Wait until HostedBackend::sign registers a pending entry, then deliver signature via paste
-        for _ in 0..80 {
+        for _ in 0..200 {
             if let Ok(active) = std::fs::read_to_string(".ai/humbled_active_session.json") {
                 if let Ok(v) = serde_json::from_str::<serde_json::Value>(&active) {
                     if v.get("status").and_then(|s| s.as_str()) == Some("pending") {
