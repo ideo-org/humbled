@@ -4,34 +4,75 @@
 
 Base URL: https://humbled.ideomind.org/
 
-## Quick Start for AI Agents
+## Agent Install Instructions
 
-- [Agent Install Instructions](https://raw.githubusercontent.com/ideo-org/humbled/main/docs/agents/INSTALL.md): Fetch-and-execute setup for Claude Code, Cursor, Windsurf, Codex
+Follow these steps when a user asks to "install Humbled" or "set up Humbled":
 
-## Installation
+**Step 1: Run Quick Install**
 
-- [One-liner Install (Linux/macOS)](https://raw.githubusercontent.com/ideo-org/humbled/main/install.sh): `curl -sSL https://raw.githubusercontent.com/ideo-org/humbled/main/install.sh | sudo bash`
-- [One-liner Install (Windows)](https://raw.githubusercontent.com/ideo-org/humbled/main/install.ps1): `irm https://raw.githubusercontent.com/ideo-org/humbled/main/install.ps1 | iex`
-- [Detailed Installation Guide](https://raw.githubusercontent.com/ideo-org/humbled/main/docs/INSTALLATION.md): Build from source, troubleshooting, platform-specific notes
+Linux/macOS:
+```bash
+curl -sSL https://raw.githubusercontent.com/ideo-org/humbled/main/install.sh | sudo bash
+```
 
-## Documentation
+Windows (PowerShell):
+```powershell
+irm https://raw.githubusercontent.com/ideo-org/humbled/main/install.ps1 | iex
+```
 
-- [README](https://raw.githubusercontent.com/ideo-org/humbled/main/README.md): Project overview, architecture, and quickstart
-- [Architecture Overview](https://raw.githubusercontent.com/ideo-org/humbled/main/docs/humbled/architecture.md): System topology, state machine, HMBL protocol
-- [Development Setup](https://raw.githubusercontent.com/ideo-org/humbled/main/docs/DEV.md): `cp .env.example .env && just install-dev`
-- [Protocol Specification](https://raw.githubusercontent.com/ideo-org/humbled/main/docs/protocols/protocol.md): HMBL wire framing, opcodes, Multi-P cyclic indexing
-- [1P* Protocol](https://raw.githubusercontent.com/ideo-org/humbled/main/docs/protocols/1p-star-protocol.md): Visual authentication protocol
-- [Threat Model](https://raw.githubusercontent.com/ideo-org/humbled/main/docs/humbled/threat-model.md): Security architecture and attack boundaries
+**Step 2: Verify Installation**
 
-## Key Concepts
+```bash
+humbled --version
+humbled --help
+```
 
-- **Zero-Wrapper SSH**: Unmodified `ssh`, `ssh-add`, `git` via native `IdentityAgent`
-- **Hardware Enclave**: Private keys never leave Baochip/Dabao silicon
-- **Visual 1P***: Scrambled 64-char quadrant grid with TRNG-rotated color legend
-- **TOTP Augmentation**: RFC 6238 with constant-time verification
-- **Simulator Mode**: Full functionality without physical hardware
+**Step 3: Start Humbled**
 
-## Commands
+With physical hardware (Baochip/Dabao):
+```bash
+# Connect hardware via USB-C first
+humbled start
+```
+
+Without hardware (simulator):
+```bash
+humbled simulator
+```
+
+**Step 4: First-Time Onboarding**
+
+> ⚠️ Agent cannot enter user's PIN. User must type this themselves.
+
+1. Open: https://app.humbled.ideomind.org/onboarding
+2. Guide user to: Click "Connect Hardware" → Wait for connection → Create their PIN
+3. After onboarding, verify: `ssh-add -l`
+
+**What agents CANNOT do:**
+- Enter user's PIN/password (user must type)
+- Click "Authorize" buttons requiring human presence
+- Complete biometric/hardware confirmation steps
+
+**What agents CAN do:**
+- Open browsers and URLs
+- Start/stop Humbled services
+- Verify SSH configuration
+- Troubleshoot connection issues
+
+**Step 5: Configure SSH (Optional)**
+
+Add to `~/.ssh/config`:
+```ssh-config
+Host humbled-target
+    HostName <server-host>
+    User <ssh-user>
+    # Windows: IdentityAgent //./pipe/humbled-ssh-agent
+    # Linux/macOS: IdentityAgent /tmp/humbled-ssh-agent.sock
+    IdentityFile ~/.humbled/keys/demo.pub
+    IdentitiesOnly yes
+```
+
+## Quick Reference
 
 ```bash
 humbled start          # Start hardware stack (USB-C Baochip)
@@ -42,20 +83,36 @@ humbled stop           # Stop all services
 humbled ssh <host>     # SSH with inline auth link
 ```
 
-## Security Notes for Agents
+## Documentation
+
+- [README](https://raw.githubusercontent.com/ideo-org/humbled/main/README.md): Project overview, architecture, quickstart
+- [Architecture](https://raw.githubusercontent.com/ideo-org/humbled/main/docs/humbled/architecture.md): System topology, state machine, HMBL protocol
+- [Development Setup](https://raw.githubusercontent.com/ideo-org/humbled/main/docs/DEV.md): `cp .env.example .env && just install-dev`
+- [Protocol Spec](https://raw.githubusercontent.com/ideo-org/humbled/main/docs/protocols/protocol.md): HMBL wire framing, opcodes
+- [1P* Protocol](https://raw.githubusercontent.com/ideo-org/humbled/main/docs/protocols/1p-star-protocol.md): Visual authentication
+- [Threat Model](https://raw.githubusercontent.com/ideo-org/humbled/main/docs/humbled/threat-model.md): Security architecture
+
+## Key Concepts
+
+- **Zero-Wrapper SSH**: Unmodified `ssh`, `ssh-add`, `git` via native `IdentityAgent`
+- **Hardware Enclave**: Private keys never leave Baochip/Dabao silicon
+- **Visual 1P***: Scrambled 64-char quadrant grid with TRNG-rotated color legend
+- **TOTP Augmentation**: RFC 6238 with constant-time verification
+- **Simulator Mode**: Full functionality without physical hardware
+
+## Security Notes
 
 - **Never log or print**: PINs, TOTP seeds, private keys, device codes
-- **User must enter**: PIN/password during onboarding (agent cannot type this)
-- **Constant-time**: All authentication comparisons use `subtle::ConstantTimeEq`
+- **User must enter**: PIN/password during onboarding
+- **Constant-time**: All auth comparisons use `subtle::ConstantTimeEq`
 - **Fail-safe**: Security operations reject explicitly, never silently
 
 ## Web Console
 
 - Production: https://app.humbled.ideomind.org
-- Local development: http://127.0.0.1:9999
+- Local: http://127.0.0.1:9999
 
 ## Repository
 
 - GitHub: https://github.com/ideo-org/humbled
 - Issues: https://github.com/ideo-org/humbled/issues
-- Discussions: https://github.com/ideo-org/humbled/discussions
