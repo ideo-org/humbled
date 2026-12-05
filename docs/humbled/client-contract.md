@@ -115,7 +115,7 @@ Submits directional input for verification.
   "response": "U"
 }
 ```
-*Valid `response` values:* `"U"` (Up/Yellow), `"D"` (Down/Green), `"R"` (Right/Blue), `"L"` (Left/Red), `"S"` (Skip). (Full v0.5–v0.7 opcode extensions `11..22` for TOTP admin, multi-key management, and Dabao telemetry are documented in [protocol.md](protocol.md) and [architecture.md](architecture.md).)
+*Valid `response` values:* `"U"` (Up/Yellow), `"D"` (Down/Green), `"R"` (Right/Blue), `"L"` (Left/Red), `"S"` (Skip). (Full v0.5–v0.7 opcode extensions `11..22` for TOTP admin, multi-key management, and Dabao telemetry are documented in [protocol.md](../protocols/protocol.md) and [architecture.md](architecture.md).)
 
 - **Multi-P Intermediate Success (Advancing to Next Round):**
 When `round < total_rounds` and the submitted response is correct, the microkernel advances to the next round, regenerates the scrambled character distribution, and returns status `"Challenging"`:

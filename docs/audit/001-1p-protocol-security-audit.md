@@ -5,7 +5,7 @@
 - **Audited Repository Commit:** `95f2142220732b76c5f0dc9bfc5888c4656b86dd` (`95f2142`)
 - **Related Prior Milestones:** `a234de6` (`v0.7.0`), `94aac97` (Baochip Dabao USB serial)
 - **Scope:**
-  - Protocol specification: [`docs/1p-whitepaper.pdf`](../1p-whitepaper.pdf)
+  - Protocol specification: [`docs/protocols/1p-whitepaper.pdf`](../protocols/1p-whitepaper.pdf)
   - Wire & challenge engine: `crates/protocol/src/lib.rs`
   - Signer & throttling: `services/signer/src/lib.rs`, `services/signer/src/authorization/throttling.rs`, `services/signer/src/main.rs`
   - Browser challenge UI & settings: `apps/web2/src/lib/components/ChallengeGrid.svelte`, `apps/web2/src/lib/components/DirectionPad.svelte`, `apps/web2/src/routes/configuration/+page.svelte`, `apps/web2/src/routes/settings/+page.svelte`

@@ -10,7 +10,7 @@
 </svelte:head>
 
 <WindowFrame title="Mission.app" subtitle="Episode I* · The Silicon Boundary" badge="MANIFESTO">
-	<div class="max-w-4xl mx-auto space-y-6">
+	<div class="w-full space-y-6">
 		<div class="flex flex-col sm:flex-row sm:items-center justify-between gap-4 border-b border-outline-variant/40 pb-5">
 			<div class="flex items-start gap-3.5">
 				<AppIcon kind="mission" size="lg" active={true} />
@@ -45,7 +45,7 @@
 					Stealing a key from a laptop must stop being enough.
 				</h3>
 				<p class="text-xs text-on-surface-variant leading-relaxed">
-					CoinDCX (July 2025, ~$44M) and Binance (October 2026, ~$6.3B) proved the same lesson: developer laptops are compromised by poisoned dependencies, malicious repos, and fake interviews. Any SSH private key stored on disk can be silently exfiltrated or forged.
+					High-profile breaches like CoinDCX (July 2025, ~$44M) and workstation supply-chain attacks proved the same lesson: developer laptops are compromised by poisoned dependencies, malicious repos, and fake interviews. Any SSH private key stored on disk can be silently exfiltrated or forged.
 				</p>
 			</article>
 
@@ -57,7 +57,7 @@
 					Non-exportable Ed25519 + 1P* Anti-CCTV Protocol
 				</h3>
 				<p class="text-xs text-on-surface-variant leading-relaxed">
-					Born from Hiro's 2025 1P whitepaper and hardened into 1P*, every challenge scrambles its legend using hardware TRNG, renders behind a color-neutral keypad so shoulder-surfers and CCTV learn nothing, and enforces monotonic silicon replay counters (OWC).
+					Born from Hiro's 2025 1P whitepaper and hardened into 1P*, every challenge shuffles character placement across 12 hues against an enclave-sealed user legend, renders behind a color-neutral keypad so shoulder-surfers learn nothing, and enforces monotonic silicon replay counters (OWC).
 				</p>
 			</article>
 		</div>

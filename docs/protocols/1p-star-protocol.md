@@ -3,7 +3,7 @@
 - **Version:** 1.0 (Implemented on Humbled v0.7+ / post-`95f2142`)
 - **Supersedes:** Base 1P Protocol ([`1p-whitepaper.pdf`](1p-whitepaper.pdf))
 - **Status:** Implemented & Verified
-- **Related Audit:** [Security Audit 001](audit/001-1p-protocol-security-audit.md) | [Remediation Verification 002](audit/002-1p-star-remediation-verification.md)
+- **Related Audit:** [Security Audit 001](../audit/001-1p-protocol-security-audit.md) | [Remediation Verification 002](../audit/002-1p-star-remediation-verification.md)
 
 ---
 

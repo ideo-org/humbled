@@ -12,6 +12,7 @@
 		| 'auth'
 		| 'sandbox'
 		| 'sandbox-bao'
+		| 'activity'
 		| 'settings'
 		| 'about'
 		| 'guide'
@@ -124,7 +125,7 @@
 			/>
 		</svg>
 	{:else if kind === 'sandbox-bao'}
-		<!-- Official Baochip-1x Mark (from docs/bao-logo.svg) -->
+		<!-- Official Baochip-1x Mark (from assets/bao-logo.svg) -->
 		<svg viewBox="14 -2 100 127" class={glyphSize} fill="none" xmlns="http://www.w3.org/2000/svg">
 			<rect fill="#b7b7b7" x="27.58" y="80.04" width="3.95" height="2.61" />
 			<rect fill="#b7b7b7" x="36.45" y="80.04" width="3.95" height="2.61" />
@@ -153,6 +154,12 @@
 				stroke-width="1.2"
 				stroke-linejoin="round"
 			/>
+		</svg>
+	{:else if kind === 'activity'}
+		<!-- macOS Activity Monitor.app Pulse Waveform + Heatmap Bars -->
+		<svg viewBox="0 0 24 24" class={glyphSize} fill="none" stroke-linecap="round" stroke-linejoin="round">
+			<rect x="2.5" y="3" width="19" height="18" rx="4" fill="#0f172a" stroke="#38bdf8" stroke-width="1.5" />
+			<polyline points="4.8 13.5 8.2 13.5 10.3 7.8 13.6 16.5 15.8 11.2 19.2 11.2" stroke="#22e58b" stroke-width="1.8" />
 		</svg>
 	{:else if kind === 'settings'}
 		<!-- macOS-style System Settings Gear (Lucide geometry) -->

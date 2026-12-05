@@ -2,6 +2,7 @@
 	import { fade, scale } from 'svelte/transition';
 	import { desktopStore } from '#lib/stores/desktop.svelte.js';
 	import { deviceStore } from '#lib/stores/device.svelte.js';
+	import { paletteStore } from '#lib/stores/palette.svelte.js';
 	import AppIcon, { type AppIconKind } from './AppIcon.svelte';
 
 	let search = $state('');
@@ -12,16 +13,46 @@
 		subtitle: string;
 		icon: AppIconKind;
 		isBao?: boolean;
+		isActivity?: boolean;
+		isOnboarding?: boolean;
 		action?: () => void;
 	}
 
-	const baoForbidden = $derived(deviceStore.mode !== 'ble' && deviceStore.mode !== 'local');
-	const baoStatus = $derived(
+	const baoForbidden = $derived(!deviceStore.isLocalRelay);
+	const activityForbidden = $derived(
+		deviceStore.mode === 'wasm' || deviceStore.mode === 'disconnected'
+	);
+	const activityStatus = $derived(
 		deviceStore.mode === 'wasm'
-			? 'Unsupported device'
-			: baoForbidden
-				? 'Connect device'
-				: 'Baochip Hardware Lab'
+			? 'Disabled in WASM sim'
+			: deviceStore.mode === 'disconnected'
+				? 'Connect Bao / Sim'
+				: deviceStore.mode === 'simulator'
+					? 'Simulator Telemetry'
+					: 'Hardware Telemetry'
+	);
+	const onboardingLocked = $derived(
+		deviceStore.isHardwareOrSimulator
+			? deviceStore.backendOnboarded
+			: paletteStore.wasmOnboarded || Boolean(paletteStore.onboardingSeal?.sealed)
+	);
+	const onboardingDisabledReason = $derived(
+		onboardingLocked
+			? 'Already completed'
+			: deviceStore.mode === 'ble'
+				? '⊘ USB-C required'
+				: null
+	);
+	const baoStatus = $derived(
+		deviceStore.mode === 'ble'
+			? 'USB-C / Sim required'
+			: deviceStore.mode === 'wasm'
+				? 'Run `humbled simulator`'
+				: baoForbidden
+					? 'Connect Bao / Sim'
+					: deviceStore.mode === 'local'
+						? 'Baochip USB-C Lab'
+						: 'Dev Bao Simulator'
 	);
 
 	const allItems: LaunchItem[] = [
@@ -29,10 +60,11 @@
 		{ href: '/home', label: 'Home.app', subtitle: 'humbled.ideomind.org', icon: 'home' },
 		{ href: '/mission', label: 'Mission.app', subtitle: 'Episode I* & Origin', icon: 'mission' },
 		{ href: '/github', label: 'GitHub.app', subtitle: 'ideo-org/humbled', icon: 'github' },
-		{ href: '/onboarding', label: 'Onboarding.app', subtitle: '1P* palette & seal', icon: 'onboarding' },
+		{ href: '/onboarding', label: 'Onboarding.app', subtitle: '1P* setup & seal', icon: 'onboarding', isOnboarding: true },
 		{ href: '/oauth/device', label: '1P* Auth.app', subtitle: '6-digit PIN authorize', icon: 'auth' },
 		{ href: '/sandbox', label: 'Sandbox.app', subtitle: 'In-browser WASM enclave', icon: 'sandbox' },
 		{ href: '/sandbox-bao', label: 'Sandbox-Bao.app', subtitle: 'Physical Baochip lab', icon: 'sandbox-bao', isBao: true },
+		{ href: '/activity', label: 'Activity Monitor.app', subtitle: 'Year heatmap & difficulty', icon: 'activity', isActivity: true },
 		{ href: '/settings', label: 'Settings.app', subtitle: 'USB, BLE & 1P* policy', icon: 'settings' },
 		{ href: '/settings/about', label: 'About.app', subtitle: '1P & 1P* whitepapers', icon: 'about' },
 		{
@@ -116,19 +148,75 @@
 			>
 				{#each filteredItems as item (item.label)}
 					{@const isBaoLocked = Boolean(item.isBao) && baoForbidden}
-					{#if item.href}
+					{@const isActivityLocked = Boolean(item.isActivity) && activityForbidden}
+					{@const isOnboardingDisabled = Boolean(item.isOnboarding) && Boolean(onboardingDisabledReason)}
+					{#if isOnboardingDisabled}
+						<button
+							type="button"
+							disabled
+							aria-disabled="true"
+							title={`Onboarding.app — ${onboardingDisabledReason} (disabled)`}
+							class="p-4 rounded-2xl border border-transparent opacity-60 cursor-not-allowed flex flex-col items-center text-center gap-2.5"
+						>
+							<AppIcon kind={item.icon} size="lg" forbidden={true} class="scale-110" />
+							<div class="space-y-0.5 pt-1">
+								<div class="text-xs sm:text-sm font-medium text-white/65">
+									{item.label}
+								</div>
+								<div class="text-[10px] font-mono text-white/50">
+									{onboardingDisabledReason}
+								</div>
+							</div>
+						</button>
+					{:else if isBaoLocked}
+						<button
+							type="button"
+							disabled
+							aria-disabled="true"
+							title="Sandbox-Bao.app — Disabled ({baoStatus})"
+							class="p-4 rounded-2xl border border-transparent opacity-60 cursor-not-allowed flex flex-col items-center text-center gap-2.5"
+						>
+							<AppIcon kind={item.icon} size="lg" forbidden={true} class="scale-110" />
+							<div class="space-y-0.5 pt-1">
+								<div class="text-xs sm:text-sm font-medium text-white/65">
+									{item.label}
+								</div>
+								<div class="text-[10px] font-mono text-white/45">
+									⊘ {baoStatus}
+								</div>
+							</div>
+						</button>
+					{:else if isActivityLocked}
+						<button
+							type="button"
+							disabled
+							aria-disabled="true"
+							title="Activity Monitor.app — Disabled ({activityStatus})"
+							class="p-4 rounded-2xl border border-transparent opacity-60 cursor-not-allowed flex flex-col items-center text-center gap-2.5"
+						>
+							<AppIcon kind={item.icon} size="lg" forbidden={true} class="scale-110" />
+							<div class="space-y-0.5 pt-1">
+								<div class="text-xs sm:text-sm font-medium text-white/65">
+									{item.label}
+								</div>
+								<div class="text-[10px] font-mono text-white/45">
+									⊘ {activityStatus}
+								</div>
+							</div>
+						</button>
+					{:else if item.href}
 						<a
 							href={item.href}
 							onclick={() => desktopStore.closeLaunchpad()}
 							class="p-4 rounded-2xl border border-transparent hover:border-white/20 hover:bg-white/8 transition-all flex flex-col items-center text-center gap-2.5 group"
 						>
-							<AppIcon kind={item.icon} size="lg" forbidden={isBaoLocked} class="scale-110" />
+							<AppIcon kind={item.icon} size="lg" class="scale-110" />
 							<div class="space-y-0.5 pt-1">
-								<div class="text-xs sm:text-sm font-medium {isBaoLocked ? 'text-white/65' : 'text-white group-hover:text-[#73ffad]'}">
+								<div class="text-xs sm:text-sm font-medium text-white group-hover:text-[#73ffad]">
 									{item.label}
 								</div>
-								<div class="text-[10px] font-mono {isBaoLocked ? 'text-white/45' : 'text-white/60'}">
-									{isBaoLocked ? `⊘ ${baoStatus}` : item.subtitle}
+								<div class="text-[10px] font-mono text-white/60">
+									{item.subtitle}
 								</div>
 							</div>
 						</a>

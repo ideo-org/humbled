@@ -47,6 +47,7 @@ pub enum Opcode {
     GetAuthPolicy = 24,
     UpdateAuthPolicy = 25,
     CompleteOnboarding = 26,
+    GetActivityStats = 27,
 }
 
 impl TryFrom<u8> for Opcode {
@@ -81,6 +82,7 @@ impl TryFrom<u8> for Opcode {
             24 => Ok(Opcode::GetAuthPolicy),
             25 => Ok(Opcode::UpdateAuthPolicy),
             26 => Ok(Opcode::CompleteOnboarding),
+            27 => Ok(Opcode::GetActivityStats),
             other => Err(ProtocolError::UnsupportedOpcode(other)),
         }
     }
@@ -545,7 +547,7 @@ pub struct ChallengeData {
     #[serde(default, skip_serializing_if = "std::collections::HashMap::is_empty")]
     pub color_buckets: std::collections::HashMap<String, Vec<String>>,
     pub colors: std::collections::HashMap<String, String>,
-    #[serde(default = "default_direction_legend")]
+    #[serde(default, skip_serializing_if = "std::collections::HashMap::is_empty")]
     pub legend: std::collections::HashMap<String, String>,
     pub directions: Vec<String>,
     pub timeout_remaining_secs: u64,
@@ -731,8 +733,8 @@ pub struct AuthPolicyInfo {
     pub password_configured: bool,
     #[serde(default)]
     pub onboarded: bool,
-    #[serde(default = "default_color_hex_map")]
-    pub palette_colors: std::collections::HashMap<String, String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub palette_colors: Option<std::collections::HashMap<String, String>>,
     #[serde(default = "default_round_timeout_secs")]
     pub round_timeout_secs: u64,
 }
@@ -766,6 +768,8 @@ pub struct CompleteOnboardingPayload {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub palette_colors: Option<std::collections::HashMap<String, String>>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub legend: Option<std::collections::HashMap<String, String>>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub round_timeout_secs: Option<u64>,
 }
 
@@ -777,15 +781,57 @@ pub struct CompleteOnboardingResponse {
     pub message: String,
 }
 
-/// Validates and merges custom hex colors onto the four 1P* challenge slots (`red`, `green`, `blue`, `yellow`).
+#[derive(serde::Serialize, serde::Deserialize, Debug, Clone, PartialEq, Eq)]
+pub struct ActivityDayEntry {
+    pub date: String,
+    pub success_count: u32,
+    pub failed_count: u32,
+    pub max_difficulty_rounds: u32,
+}
+
+#[derive(serde::Serialize, serde::Deserialize, Debug, Clone, PartialEq, Eq)]
+pub struct DifficultyPoint {
+    pub timestamp: u64,
+    pub ssh_effective_rounds: u32,
+    pub outcome: String,
+}
+
+#[derive(serde::Serialize, serde::Deserialize, Debug, Clone, PartialEq, Eq)]
+pub struct ActivityStatsResponse {
+    pub days: Vec<ActivityDayEntry>,
+    pub difficulty_history: Vec<DifficultyPoint>,
+    pub total_success_year: u64,
+    pub total_failed_year: u64,
+    pub current_ssh_rounds: u32,
+    pub current_owc: u64,
+    pub tampered: bool,
+}
+
+/// Returns true if `key` is a built-in 1P* color or a valid `custom_<id>` user color key.
+pub fn is_valid_palette_key(key: &str) -> bool {
+    if ALL_1P_STAR_COLORS.iter().any(|(c, _)| *c == key) {
+        return true;
+    }
+    if let Some(rest) = key.strip_prefix("custom_") {
+        return !rest.is_empty()
+            && rest.len() <= 24
+            && rest
+                .chars()
+                .all(|c| c.is_ascii_alphanumeric() || c == '_' || c == '-');
+    }
+    false
+}
+
+/// Validates and merges custom hex colors onto the 16-hue 1P* palette.
 pub fn merge_palette_colors(
     base: &std::collections::HashMap<String, String>,
     updates: &std::collections::HashMap<String, String>,
 ) -> Result<std::collections::HashMap<String, String>, String> {
     let mut merged = base.clone();
     for (slot, hex) in updates {
-        if !matches!(slot.as_str(), "red" | "green" | "blue" | "yellow") {
-            return Err(format!("Unsupported 1P* palette slot '{slot}'"));
+        let key = slot.trim().to_ascii_lowercase();
+        if !is_valid_palette_key(&key) {
+            return Err(format!("Unsupported 1P* palette color '{slot}'"));
         }
         let trimmed = hex.trim();
         let valid_hex = trimmed.len() == 7
@@ -793,12 +839,53 @@ pub fn merge_palette_colors(
             && trimmed[1..].chars().all(|c| c.is_ascii_hexdigit());
         if !valid_hex {
             return Err(format!(
-                "Invalid hex color '{trimmed}' for slot '{slot}' (expected #RRGGBB)"
+                "Invalid hex color '{trimmed}' for color '{slot}' (expected #RRGGBB)"
             ));
         }
-        merged.insert(slot.clone(), trimmed.to_ascii_uppercase());
+        merged.insert(key, trimmed.to_ascii_uppercase());
     }
     Ok(merged)
+}
+
+/// Validates a user-chosen one-time 1P* color-to-direction legend (4 distinct hues mapped bijectively to U/D/L/R).
+/// Stored exclusively inside the enclave and never transmitted back out after onboarding.
+pub fn validate_user_legend(
+    legend: &std::collections::HashMap<String, String>,
+) -> Result<std::collections::HashMap<String, String>, String> {
+    let mut normalized = std::collections::HashMap::with_capacity(5);
+    let mut seen_dirs = std::collections::HashSet::with_capacity(4);
+    for (raw_color, raw_dir) in legend {
+        let color = raw_color.trim().to_ascii_lowercase();
+        let dir = raw_dir.trim().to_ascii_uppercase();
+        if color == "skip" {
+            if dir != "S" {
+                return Err("Legend 'skip' entry must map to 'S'".to_string());
+            }
+            continue;
+        }
+        if !is_valid_palette_key(&color) {
+            return Err(format!("Unsupported 1P* legend color '{raw_color}'"));
+        }
+        if !matches!(dir.as_str(), "U" | "D" | "L" | "R") {
+            return Err(format!(
+                "Legend color '{raw_color}' must map to U, D, L, or R (got '{raw_dir}')"
+            ));
+        }
+        if !seen_dirs.insert(dir.clone()) {
+            return Err(format!(
+                "Duplicate direction '{dir}' in 1P* legend (each of U/D/L/R must be assigned once)"
+            ));
+        }
+        normalized.insert(color, dir);
+    }
+    if normalized.len() != 4 || seen_dirs.len() != 4 {
+        return Err(
+            "1P* legend must map exactly 4 distinct colors bijectively to U, D, L, and R"
+                .to_string(),
+        );
+    }
+    normalized.insert("skip".to_string(), "S".to_string());
+    Ok(normalized)
 }
 
 // ---------------------------------------------------------------------------
@@ -1220,8 +1307,8 @@ fn generate_dynamic_unicode_domain(target_char: char) -> Vec<char> {
     chars
 }
 
-/// Full 12-color visual palette used by hardened 1P* challenges (4 active legend colors + 8 unmapped distractor hues).
-pub const ALL_1P_STAR_COLORS: [(&str, &str); 12] = [
+/// Full 16-color visual palette used by hardened 1P* challenges (4 active legend colors + 12 unmapped distractor hues).
+pub const ALL_1P_STAR_COLORS: [(&str, &str); 16] = [
     ("yellow", "#F59E0B"),
     ("green", "#10B981"),
     ("blue", "#3B82F6"),
@@ -1234,6 +1321,10 @@ pub const ALL_1P_STAR_COLORS: [(&str, &str); 12] = [
     ("indigo", "#818CF8"),
     ("teal", "#14B8A6"),
     ("coral", "#FB7185"),
+    ("slate", "#475569"),
+    ("sky", "#0284C7"),
+    ("magenta", "#C026D3"),
+    ("brown", "#92400E"),
 ];
 
 pub fn default_color_hex_map() -> std::collections::HashMap<String, String> {
@@ -1433,18 +1524,6 @@ fn generate_multip_challenge_from_pool<R: rand::Rng>(
         std::collections::HashMap::new();
     let mut secret_color = "skip".to_string();
 
-    let mut active_legend_colors: Vec<String> = legend
-        .iter()
-        .filter_map(|(k, v)| {
-            if k != "skip" && v != "S" {
-                Some(k.clone())
-            } else {
-                None
-            }
-        })
-        .collect();
-    active_legend_colors.sort();
-
     let mut color_slots: Vec<&str> = Vec::with_capacity(64);
     if !use_multi_hue {
         for i in 0..64 {
@@ -1456,44 +1535,23 @@ fn generate_multip_challenge_from_pool<R: rand::Rng>(
             });
         }
     } else {
-        // Multi-hue 1P* (12 visual hues across 64 characters):
-        // Each of the 4 active legend hues holds 13 chars (52 total -> ~20.3% per direction),
-        // while the 8 unmapped distractor hues hold 12 chars (18.75% natural Skip rate <= 20%),
-        // eliminating any Skip-spam statistical advantage while preserving 11,880 round legends.
-        let unmapped_colors: Vec<&str> = ALL_1P_STAR_COLORS
-            .iter()
-            .map(|(c, _)| *c)
-            .filter(|c| !active_legend_colors.iter().any(|a| a == c))
-            .collect();
-        let per_active = if active_legend_colors.is_empty() {
-            0
-        } else if active_legend_colors.len() == 4 {
-            13
-        } else if active_legend_colors.len() <= 3 {
-            14
-        } else {
-            (64usize.saturating_sub(unmapped_colors.len().max(1))) / active_legend_colors.len()
-        };
-        for active in &active_legend_colors {
-            let static_name = ALL_1P_STAR_COLORS
-                .iter()
-                .find(|(c, _)| *c == active.as_str())
-                .map(|(c, _)| *c)
-                .unwrap_or("yellow");
-            for _ in 0..per_active {
-                if color_slots.len() < 64 {
-                    color_slots.push(static_name);
-                }
+        // Multi-hue 1P* (16 visual hues + any user-defined custom_* colors across 64 characters):
+        // Distribute tiles uniformly across all colors so bucket counts never leak active hues.
+        let mut all_names: Vec<&str> = ALL_1P_STAR_COLORS.iter().map(|(c, _)| *c).collect();
+        for k in legend.keys() {
+            if k != "skip" && !all_names.contains(&k.as_str()) {
+                all_names.push(k.as_str());
             }
         }
-        let mut idx = 0usize;
-        while color_slots.len() < 64 {
-            if unmapped_colors.is_empty() {
-                color_slots.push(ALL_1P_STAR_COLORS[idx % ALL_1P_STAR_COLORS.len()].0);
-            } else {
-                color_slots.push(unmapped_colors[idx % unmapped_colors.len()]);
+        all_names.shuffle(rng);
+        let n_colors = all_names.len().max(1);
+        let base_count = grid_chars.len() / n_colors;
+        let extra = grid_chars.len() % n_colors;
+        for (idx, color_name) in all_names.into_iter().enumerate() {
+            let count = base_count + if idx < extra { 1 } else { 0 };
+            for _ in 0..count {
+                color_slots.push(color_name);
             }
-            idx += 1;
         }
         color_slots.shuffle(rng);
     }
@@ -2634,11 +2692,16 @@ Eagp7/dv/A6/Qyk8noDDgO4fO5RNSIRGh0vPbbt3g8BJf+Ub2mqVCiFoDUhbC3YVYqmMqm\n\
                 &mut rng,
             );
             assert_eq!(chal.grid.chars().count(), 64);
-            assert_eq!(chal.color_buckets.len(), 12);
+            assert_eq!(chal.color_buckets.len(), 16);
             let total_chars: usize = chal.color_buckets.values().map(Vec::len).sum();
             assert_eq!(total_chars, 64);
-            for k in active_keys {
-                assert_eq!(chal.color_buckets[k].len(), 13);
+            for (color_name, chars) in &chal.color_buckets {
+                assert_eq!(
+                    chars.len(),
+                    4,
+                    "Color {color_name} must have exact uniform 4 tiles (64 / 16 = 4) so active hues never leak via bucket count (got {})",
+                    chars.len()
+                );
             }
             assert_eq!(chal.resolve_expected_direction('K'), expected);
             if expected == "S" {

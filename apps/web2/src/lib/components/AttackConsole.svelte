@@ -381,7 +381,7 @@
 				</div>
 				<h4 class="text-xs font-bold text-on-surface">Reset Enclave / Reprovision Baseline</h4>
 				<p class="text-[11px] text-on-surface-variant leading-relaxed">
-					Clear the tamper latch, zeroize uncommitted memory, reset OWC to baseline, and re-arm the primary evaluation identity.
+					Clear the tamper latch, zeroize uncommitted memory, and re-arm the enclave. On hardware relays this endpoint is soft-disabled (403) unless started with <code class="font-mono text-on-surface">HUMBLED_ENABLE_SANDBOX_RESET=1</code> (or run <code class="font-mono text-on-surface">just erase-bao</code>).
 				</p>
 			</div>
 			<button

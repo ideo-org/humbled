@@ -2,9 +2,9 @@
 ### Hardware-Enforced Visual Presence (`1P*`) for Passwordless SSH & Proximity-Bound Signing
 
 - **Document Version:** `1.3.0` (`2026-12-04`)
-- **License:** [GNU General Public License v3.0 (GPLv3)](../LICENSE)
-- **Protocol Specification:** [`docs/1p-star-protocol.md`](1p-star-protocol.md)
-- **Public Audit Registry:** [`docs/audit/README.md`](audit/README.md) (`HMB-AUD-2026-001` .. `009`)
+- **License:** [GNU General Public License v3.0 (GPLv3)](../../LICENSE)
+- **Protocol Specification:** [`docs/1p-star-protocol.md`](../protocols/1p-star-protocol.md)
+- **Public Audit Registry:** [`docs/audit/README.md`](../audit/README.md) (`HMB-AUD-2026-001` .. `009`)
 
 ---
 
@@ -20,17 +20,17 @@ Modern developer workstations store unencrypted or memory-cached SSH private key
 
 | Layer | Hardware / Runtime Role | Repository Implementation |
 |---|---|---|
-| **Silicon Signing Enclave** | Non-exportable Ed25519 identity, TRNG (`RCT`/`APT`), DPA masking, OWC anti-rollback, single-session state lock | [`services/signer/src/lib.rs`](../services/signer/src/lib.rs), [`services/signer/src/dabao_enclave.rs`](../services/signer/src/dabao_enclave.rs), [`services/signer/src/authorization/throttling.rs`](../services/signer/src/authorization/throttling.rs) |
-| **Protocol Core (`HMBL` v1 & `1P*`)** | Binary framing (`HMBL`, 64 KB ceiling), 12-hue mosaic & 4-active legend generator, UTF-8 domains, RFC 6238 TOTP | [`crates/protocol/src/lib.rs`](../crates/protocol/src/lib.rs), [`crates/protocol/src/totp.rs`](../crates/protocol/src/totp.rs) |
-| **Native SSH Agent & BLE Bridge** | Named Pipe / Unix domain OpenSSH boundary, `PendingSignRegistry` (`128-bit req_id`, single-use `token`), HTTP `:8765` | [`apps/agent/src/main.rs`](../apps/agent/src/main.rs), [`apps/agent/src/v11_ble.rs`](../apps/agent/src/v11_ble.rs), [`apps/agent/src/http_bridge.rs`](../apps/agent/src/http_bridge.rs) |
-| **ESP32 Wireless Bridge** | Chunked `HMBL` BLE GATT relay over UART2 (`GPIO2`/`GPIO4` -> Baochip Dabao UART) | [`firmware/esp32-ble-bridge/src/main.cpp`](../firmware/esp32-ble-bridge/src/main.cpp), [`sim/esp32/runner.py`](../sim/esp32/runner.py) |
-| **Offline-Ready Web Console** | SvelteKit 5 + Service Worker PWA, Apple-style proximity code confirmation, 5 spatial grid renderers | [`apps/web2/src/lib/components/ChallengeGrid.svelte`](../apps/web2/src/lib/components/ChallengeGrid.svelte), [`apps/web2/src/routes/sign/+page.svelte`](../apps/web2/src/routes/sign/+page.svelte), [`apps/web2/src/routes/oauth/device/+page.svelte`](../apps/web2/src/routes/oauth/device/+page.svelte) |
-| **Browser WASM Evaluation Twin** | Compiles the real Rust `SignerService` to `wasm32` in ephemeral browser RAM (`AG-06` sandboxed) | [`crates/wasm-enclave/src/lib.rs`](../crates/wasm-enclave/src/lib.rs) |
+| **Silicon Signing Enclave** | Non-exportable Ed25519 identity, TRNG (`RCT`/`APT`), DPA masking, OWC anti-rollback, single-session state lock | [`services/signer/src/lib.rs`](../../services/signer/src/lib.rs), [`services/signer/src/dabao_enclave.rs`](../../services/signer/src/dabao_enclave.rs), [`services/signer/src/authorization/throttling.rs`](../../services/signer/src/authorization/throttling.rs) |
+| **Protocol Core (`HMBL` v1 & `1P*`)** | Binary framing (`HMBL`, 64 KB ceiling), 12-hue mosaic & 4-active legend generator, UTF-8 domains, RFC 6238 TOTP | [`crates/protocol/src/lib.rs`](../../crates/protocol/src/lib.rs), [`crates/protocol/src/totp.rs`](../../crates/protocol/src/totp.rs) |
+| **Native SSH Agent & BLE Bridge** | Named Pipe / Unix domain OpenSSH boundary, `PendingSignRegistry` (`128-bit req_id`, single-use `token`), HTTP `:8765` | [`apps/agent/src/main.rs`](../../apps/agent/src/main.rs), [`apps/agent/src/v11_ble.rs`](../../apps/agent/src/v11_ble.rs), [`apps/agent/src/http_bridge.rs`](../../apps/agent/src/http_bridge.rs) |
+| **ESP32 Wireless Bridge** | Chunked `HMBL` BLE GATT relay over UART2 (`GPIO2`/`GPIO4` -> Baochip Dabao UART) | [`firmware/esp32-ble-bridge/src/main.cpp`](../../firmware/esp32-ble-bridge/src/main.cpp), [`sim/esp32/runner.py`](../../sim/esp32/runner.py) |
+| **Offline-Ready Web Console** | SvelteKit 5 + Service Worker PWA, Apple-style proximity code confirmation, 5 spatial grid renderers | [`apps/web2/src/lib/components/ChallengeGrid.svelte`](../../apps/web2/src/lib/components/ChallengeGrid.svelte), [`apps/web2/src/routes/sign/+page.svelte`](../../apps/web2/src/routes/sign/+page.svelte), [`apps/web2/src/routes/oauth/device/+page.svelte`](../../apps/web2/src/routes/oauth/device/+page.svelte) |
+| **Browser WASM Evaluation Twin** | Compiles the real Rust `SignerService` to `wasm32` in ephemeral browser RAM (`AG-06` sandboxed) | [`crates/wasm-enclave/src/lib.rs`](../../crates/wasm-enclave/src/lib.rs) |
 
 ### Proximity & Anti-Phishing Trust Model
 - **Close Physical Proximity (`USB` or `BLE`):** Hardware signing assumes physical proximity between the user's Baochip/ESP32 device and workstation.
-- **Apple AirDrop / iCloud-Style Terminal Confirmation:** On [`/oauth/device`](../apps/web2/src/routes/oauth/device/+page.svelte) and [`/sign`](../apps/web2/src/routes/sign/+page.svelte), the SSH CLI displays a single-use 6-digit PIN or `128-bit` `req_id` that the human visually confirms matches their nearby terminal before claiming or signing. Wrong or replayed PINs execute constant-shape shadow sessions without oracle leakage.
-- **Offline Cloudflare PWA UX:** Static assets cache cleanly via [`apps/web2/src/service-worker.ts`](../apps/web2/src/service-worker.ts), while live `/api/`, `/oauth/`, `/auth/`, `/sign`, and `?code=` requests bypass the cache.
+- **Apple AirDrop / iCloud-Style Terminal Confirmation:** On [`/oauth/device`](../../apps/web2/src/routes/oauth/device/+page.svelte) and [`/sign`](../../apps/web2/src/routes/sign/+page.svelte), the SSH CLI displays a single-use 6-digit PIN or `128-bit` `req_id` that the human visually confirms matches their nearby terminal before claiming or signing. Wrong or replayed PINs execute constant-shape shadow sessions without oracle leakage.
+- **Offline Cloudflare PWA UX:** Static assets cache cleanly via [`apps/web2/src/service-worker.ts`](../../apps/web2/src/service-worker.ts), while live `/api/`, `/oauth/`, `/auth/`, `/sign`, and `?code=` requests bypass the cache.
 
 ---
 
@@ -44,7 +44,7 @@ Traditional visual challenge schemes fail under multi-session surveillance when 
 2. **Exact `<= 1/5` Probability Parity & Anti-Skip-Spam Enforcement:**
    The **4 active legend hues hold `13` characters each** (`52` total -> `20.31%` per direction `U/D/L/R`), while the remaining **8 unmapped hues hold `12` distractor characters** (`18.75%` natural unmapped-color `Skip` rate <= `20%`). `ChallengeData::resolve_expected_direction` returns `"S"` whenever the secret character is absent (`is_decoy`) **or** colored in an unmapped distractor hue. Crucially, `SignerInner::generate_guarded_1p_star_round` enforces an explicit **per-session Skip quota (`<= floor(total_rounds / 2)`)** with TRNG re-iteration so **no multi-round session ever solves cleanly to all-`Skip` (`0%` Skip-spam success probability)** — keeping every single guess facing hash-like uniform $5^{-n}$ brute-force odds!
 3. **Zero Spatial Clustering & Color-Neutral Keypad:**
-   [`ChallengeGrid.svelte`](../apps/web2/src/lib/components/ChallengeGrid.svelte) interleaves all 12 hues in TRNG `grid` order across Honeycomb, Radar Dial, Orbital, Spiral, and 8×8 Matrix layouts without quadrant labels, paired with the monochrome keypad ([`DirectionPad.svelte`](../apps/web2/src/lib/components/DirectionPad.svelte)).
+   [`ChallengeGrid.svelte`](../../apps/web2/src/lib/components/ChallengeGrid.svelte) interleaves all 12 hues in TRNG `grid` order across Honeycomb, Radar Dial, Orbital, Spiral, and 8×8 Matrix layouts without quadrant labels, paired with the monochrome keypad ([`DirectionPad.svelte`](../../apps/web2/src/lib/components/DirectionPad.svelte)).
 4. **Why 2–3 Observed Surveillance Sessions Do Not Crack:**
    Even against a full-screen observer recording every tile and keypress across 2–3 sessions (`2–3` rounds/session):
    - Any **`Skip (S)`** round leaves **`42+` candidate characters** (`12` unmapped on-screen chars + `~30+` omitted domain symbols -> near-zero entropy reduction).
@@ -56,22 +56,22 @@ Traditional visual challenge schemes fail under multi-session surveillance when 
 
 | Primitive | Enforced Limit / Parameter | Implementation Reference |
 |---|---|---|
-| **TRNG Health Monitoring** | Ring-oscillator seed model; reseed every `128` words; NIST SP 800-90B `RCT_CUTOFF = 8`, `APT_CUTOFF = 32` (`512` window) | [`DabaoTrng` (`dabao_enclave.rs:21-89`)](../services/signer/src/dabao_enclave.rs#L21-L89) |
-| **RRAM DPA Masking** | `CHAFF_KEY_SLOTS = 16`, `NUISANCE_KEY_SLOTS = 8` rotated before sensitive operations | [`DabaoRram` (`dabao_enclave.rs:29-32, 223-249`)](../services/signer/src/dabao_enclave.rs#L29-L32) |
-| **Monotonic Anti-Rollback & Burn** | `DabaoOwc` strictly non-decreasing monotonic counters; single-use device PIN burn | [`DabaoOwc` (`services/signer/src/lib.rs`)](../services/signer/src/lib.rs) |
-| **Tamper Zeroization Lockdown** | Physical mesh / glitch detection zeroes all key slots and blocks signing until `Opcode::ResetEnclave` | [`DabaoTamper` (`services/signer/src/dabao_enclave.rs`)](../services/signer/src/dabao_enclave.rs) |
-| **Single Active Session Lock** | Rejects concurrent challenge creation with `SignerError::Busy` — zero parallel brute force | [`services/signer/src/lib.rs:885-898`](../services/signer/src/lib.rs#L885-L898), [`1057-1060`](../services/signer/src/lib.rs#L1057-L1060) |
-| **Privilege Separation & Timeout (`DifficultyProfile`)** | Variadic `SSH_SIGNING`: **`min=2`** (`max(2, L) + f_recent`), **`30s/round` default**, `2s` base, `10`-fail/`900s`; `ADMIN_CONFIG`: `min=6`, `4s` base, `5`-fail/`1800s`; `max_rounds=30` | [`DifficultyProfile` (`crates/protocol/src/lib.rs`)](../crates/protocol/src/lib.rs), [`SignerInner` (`services/signer/src/lib.rs`)](../services/signer/src/lib.rs) |
-| **Brute-Force User Alerting** | Logs `[SECURITY ALERT] BRUTEFORCE_ATTEMPT` / `BRUTEFORCE_LOCKOUT` + surfaces live alert banners on `/` and `/settings` | [`record_bruteforce_failure` (`services/signer/src/lib.rs`)](../services/signer/src/lib.rs) |
-| **Exponential Backoff & Persistent Step-Down** | `2s -> 4s -> 8s -> 16s -> 32s -> 60s` (`MAX_BACKOFF_SECS = 60`), persistent monotonic escalation (zero 24h reset, `MAX_ESCALATION_PENALTY = 30`), exponential step-down (`step_down_escalation`: `30 -> 10 -> 5 -> 3 -> 2`), `TAMPER_LOCKOUT_THRESHOLD = 20` (`3600s`) | [`ExponentialThrottle` (`throttling.rs:16-240`)](../services/signer/src/authorization/throttling.rs#L16-L240) |
-| **Baochip Dev Chip `Slot 3` Notice** | Production chips revoke debug provisioning; open-source dev chips remain re-flashable with ephemeral enclave boundaries modeled faithfully in CI | [`docs/audit/004-baochip-dev-chip-security-audit.md`](audit/004-baochip-dev-chip-security-audit.md) |
+| **TRNG Health Monitoring** | Ring-oscillator seed model; reseed every `128` words; NIST SP 800-90B `RCT_CUTOFF = 8`, `APT_CUTOFF = 32` (`512` window) | [`DabaoTrng` (`dabao_enclave.rs:21-89`)](../../services/signer/src/dabao_enclave.rs#L21-L89) |
+| **RRAM DPA Masking** | `CHAFF_KEY_SLOTS = 16`, `NUISANCE_KEY_SLOTS = 8` rotated before sensitive operations | [`DabaoRram` (`dabao_enclave.rs:29-32, 223-249`)](../../services/signer/src/dabao_enclave.rs#L29-L32) |
+| **Monotonic Anti-Rollback & Burn** | `DabaoOwc` strictly non-decreasing monotonic counters; single-use device PIN burn | [`DabaoOwc` (`services/signer/src/lib.rs`)](../../services/signer/src/lib.rs) |
+| **Tamper Zeroization Lockdown** | Physical mesh / glitch detection zeroes all key slots and blocks signing until `Opcode::ResetEnclave` | [`DabaoTamper` (`services/signer/src/dabao_enclave.rs`)](../../services/signer/src/dabao_enclave.rs) |
+| **Single Active Session Lock** | Rejects concurrent challenge creation with `SignerError::Busy` — zero parallel brute force | [`services/signer/src/lib.rs:885-898`](../../services/signer/src/lib.rs#L885-L898), [`1057-1060`](../../services/signer/src/lib.rs#L1057-L1060) |
+| **Privilege Separation & Timeout (`DifficultyProfile`)** | Variadic `SSH_SIGNING`: **`min=2`** (`max(2, L) + f_recent`), **`30s/round` default**, `2s` base, `10`-fail/`900s`; `ADMIN_CONFIG`: `min=6`, `4s` base, `5`-fail/`1800s`; `max_rounds=30` | [`DifficultyProfile` (`crates/protocol/src/lib.rs`)](../../crates/protocol/src/lib.rs), [`SignerInner` (`services/signer/src/lib.rs`)](../../services/signer/src/lib.rs) |
+| **Brute-Force User Alerting** | Logs `[SECURITY ALERT] BRUTEFORCE_ATTEMPT` / `BRUTEFORCE_LOCKOUT` + surfaces live alert banners on `/` and `/settings` | [`record_bruteforce_failure` (`services/signer/src/lib.rs`)](../../services/signer/src/lib.rs) |
+| **Exponential Backoff & Persistent Step-Down** | `2s -> 4s -> 8s -> 16s -> 32s -> 60s` (`MAX_BACKOFF_SECS = 60`), persistent monotonic escalation (zero 24h reset, `MAX_ESCALATION_PENALTY = 30`), exponential step-down (`step_down_escalation`: `30 -> 10 -> 5 -> 3 -> 2`), `TAMPER_LOCKOUT_THRESHOLD = 20` (`3600s`) | [`ExponentialThrottle` (`throttling.rs:16-240`)](../../services/signer/src/authorization/throttling.rs#L16-L240) |
+| **Baochip Dev Chip `Slot 3` Notice** | Production chips revoke debug provisioning; open-source dev chips remain re-flashable with ephemeral enclave boundaries modeled faithfully in CI | [`docs/audit/004-baochip-dev-chip-security-audit.md`](../audit/004-baochip-dev-chip-security-audit.md) |
 
 ---
 
 ## 5. Stolen-Device Brute-Force Math & Lost-Hardware Recovery SLA
 
 ### 5.1 Zero-Friction Normal UX vs. Persistent Escalating Barrier
-Clean human logins incur **zero inter-round delay** after Round 1 (`ExponentialThrottle::check_admission_for_round`, [`throttling.rs:124-167`](../services/signer/src/authorization/throttling.rs#L124-L167)): when `consecutive_failures == 0`, advancing cleanly from Round `1 -> 2 -> ... -> N` completes smoothly at `30s/round` default pacing.
+Clean human logins incur **zero inter-round delay** after Round 1 (`ExponentialThrottle::check_admission_for_round`, [`throttling.rs:124-167`](../../services/signer/src/authorization/throttling.rs#L124-L167)): when `consecutive_failures == 0`, advancing cleanly from Round `1 -> 2 -> ... -> N` completes smoothly at `30s/round` default pacing.
 
 An attacker who steals a physical chip cannot brute-force at low rounds OR wait out a 24-hour timer because **four compounding hardware defenses interlock**:
 

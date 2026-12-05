@@ -85,11 +85,11 @@
 					<span class="text-outline">Threat Model Docs: </span>
 					<a
 						class="text-secondary hover:text-primary hover:underline"
-						href="{GITHUB_REPO_URL}/blob/main/docs/threat-model.md"
+						href="{GITHUB_REPO_URL}/blob/main/docs/humbled/threat-model.md"
 						target="_blank"
 						rel="noopener noreferrer"
 					>
-						docs/threat-model.md
+						docs/humbled/threat-model.md
 					</a>
 				</div>
 			</div>

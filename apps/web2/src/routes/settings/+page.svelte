@@ -20,8 +20,15 @@
 		validateAdminSession
 	} from '#lib/stores/api.js';
 	import { deviceStore } from '#lib/stores/device.svelte.js';
+	import { paletteStore } from '#lib/stores/palette.svelte.js';
 	import { relayStore } from '#lib/stores/relay.svelte.js';
 	import type { AuthPolicyInfo, SignerInfo, TransportConfigInfo, TransportMode } from '#lib/types/protocol.js';
+
+	const onboardingLocked = $derived(
+		deviceStore.mode === 'ble' || deviceStore.mode === 'local'
+			? deviceStore.backendOnboarded
+			: paletteStore.wasmOnboarded || Boolean(paletteStore.onboardingSeal?.sealed)
+	);
 
 	let relayInput = $state(relayStore.apiBase);
 	let relaySavedFeedback = $state<string | null>(null);
@@ -466,13 +473,19 @@
 					1P* Hardened Protocol
 				</span>
 				<h3 class="text-base font-bold text-on-surface">
-					Adaptive Difficulty, Rotating Legend &amp; Config Authorization
+					Adaptive Difficulty, Enclave-Sealed Legend &amp; Config Authorization
 				</h3>
 			</div>
 			<span class="px-2.5 py-1 rounded-full text-[11px] font-mono border {adminValid ? 'bg-primary-container/15 text-primary border-primary/40' : 'bg-surface-container text-on-surface-variant border-outline-variant/60'}">
 				{adminValid ? 'Config Unlocked (Admin)' : 'Config Locked (Requires Admin 1P*)'}
 			</span>
 		</div>
+
+		{#if !isRelayOnline}
+			<div class="p-3 rounded-xl border border-outline-variant/60 bg-surface-container text-xs font-mono text-on-surface-variant">
+				Note: Host policy configuration &amp; admin sessions require a running <code class="text-on-surface">humbled-agent</code> over USB-C / local HTTP ({relayStore.displayEndpoint}). Read-only in WASM / BLE modes.
+			</div>
+		{/if}
 
 		{#if (authPolicy?.ssh_recent_failures ?? 0) > 0 || (authPolicy?.ssh_lockout_remaining_secs ?? 0) > 0}
 			<div
@@ -489,7 +502,7 @@
 			<div class="p-3.5 rounded-xl bg-surface-container-lowest border border-outline-variant/50 space-y-1">
 				<span class="text-[10px] uppercase text-on-surface-variant">Protocol &amp; Legend</span>
 				<p class="text-primary font-semibold">
-					{authPolicy?.protocol || '1P*'} • Per-Round TRNG
+					{authPolicy?.protocol || '1P*'} • {authPolicy?.legend_rotation === 'enclave-sealed' ? 'Enclave-Sealed Legend' : 'One-Time Sealed'}
 				</p>
 			</div>
 			<div class="p-3.5 rounded-xl bg-surface-container-lowest border border-outline-variant/50 space-y-1">
@@ -519,13 +532,13 @@
 			<div class="grid grid-cols-1 sm:grid-cols-3 gap-3 font-mono text-xs">
 				<div class="space-y-1">
 					<label for="ssh-rounds-input" class="block text-[10px] uppercase text-on-surface-variant">
-						SSH Min Rounds (1–15)
+						SSH Min Rounds (1–30)
 					</label>
 					<input
 						id="ssh-rounds-input"
 						type="number"
 						min={1}
-						max={15}
+						max={30}
 						disabled={!adminValid || isSavingPolicy}
 						bind:value={policySshRounds}
 						class="w-full px-3 py-2 rounded-lg bg-surface-container-lowest border border-outline-variant/60 text-on-surface disabled:opacity-50"
@@ -533,13 +546,13 @@
 				</div>
 				<div class="space-y-1">
 					<label for="admin-rounds-input" class="block text-[10px] uppercase text-on-surface-variant">
-						Admin Min Rounds (3–15)
+						Admin Min Rounds (3–30)
 					</label>
 					<input
 						id="admin-rounds-input"
 						type="number"
 						min={3}
-						max={15}
+						max={30}
 						disabled={!adminValid || isSavingPolicy}
 						bind:value={policyAdminRounds}
 						class="w-full px-3 py-2 rounded-lg bg-surface-container-lowest border border-outline-variant/60 text-on-surface disabled:opacity-50"
@@ -682,12 +695,23 @@
 				Humbled provisions one immutable Ed25519 SSH key during one-time onboarding for clean enterprise compliance.
 			</p>
 		</div>
-		<a
-			href="/onboarding"
-			class="px-4 py-2 rounded-lg bg-primary-container hover:bg-primary text-on-primary-container font-mono text-xs font-semibold shrink-0 transition-colors"
-		>
-			Open /onboarding →
-		</a>
+		{#if onboardingLocked}
+			<button
+				type="button"
+				disabled
+				aria-disabled="true"
+				class="px-4 py-2 rounded-lg bg-surface-container text-on-surface-variant border border-outline-variant/40 font-mono text-xs font-semibold shrink-0 cursor-not-allowed opacity-75"
+			>
+				Onboarding Already Completed
+			</button>
+		{:else}
+			<a
+				href="/onboarding"
+				class="px-4 py-2 rounded-lg bg-primary-container hover:bg-primary text-on-primary-container font-mono text-xs font-semibold shrink-0 transition-colors"
+			>
+				Open /onboarding →
+			</a>
+		{/if}
 	</section>
 
 	<!-- Guided Setup & Diagnostics Wizard -->

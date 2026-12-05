@@ -15,21 +15,24 @@
 	import AppIcon, { type AppIconKind } from '#lib/components/AppIcon.svelte';
 	import BluetoothAssistant from '#lib/components/BluetoothAssistant.svelte';
 	import ConnectDeviceModal from '#lib/components/ConnectDeviceModal.svelte';
+	import HardwareDaemonAssistant from '#lib/components/HardwareDaemonAssistant.svelte';
 	import HumbledMark from '#lib/components/HumbledMark.svelte';
 	import Icon from '#lib/components/Icon.svelte';
 	import LaunchpadModal from '#lib/components/LaunchpadModal.svelte';
 	import ProtocolGuideModal from '#lib/components/ProtocolGuideModal.svelte';
+	import SimulatorAssistant from '#lib/components/SimulatorAssistant.svelte';
 	import StoryCrawlModal from '#lib/components/StoryCrawlModal.svelte';
 	import { desktopStore } from '#lib/stores/desktop.svelte.js';
 	import { deviceStore } from '#lib/stores/device.svelte.js';
+	import { paletteStore } from '#lib/stores/palette.svelte.js';
 	import type { LayoutProps } from './$types.js';
 
 	let { children }: LayoutProps = $props();
 
-	type AppearanceMode = 'dark' | 'light-header' | 'light';
+	type AppearanceMode = 'dark' | 'light';
 
 	let mobileMenuOpen = $state(false);
-	let appearance = $state<AppearanceMode>('dark');
+	let appearance = $state<AppearanceMode>('light');
 	let nowText = $state('—');
 
 	const pinnedDockApps = [
@@ -63,25 +66,60 @@
 			label: 'Sandbox-Bao.app',
 			icon: 'sandbox-bao' as AppIconKind,
 			match: (p: string) => p.startsWith('/sandbox-bao')
+		},
+		{
+			href: '/activity',
+			label: 'Activity Monitor.app',
+			icon: 'activity' as AppIconKind,
+			match: (p: string) => p.startsWith('/activity')
 		}
 	];
 
 	const dockApps = [...pinnedDockApps, ...secondaryApps];
 
-	const baoForbidden = $derived(deviceStore.mode !== 'ble' && deviceStore.mode !== 'local');
-	const baoReasonShort = $derived(
+	const baoForbidden = $derived(!deviceStore.isLocalRelay);
+	const activityForbidden = $derived(deviceStore.mode === 'wasm' || deviceStore.mode === 'disconnected');
+	const activityReasonShort = $derived(
+		deviceStore.mode === 'wasm' ? 'Disabled in Sim' : 'Connect Hardware'
+	);
+	const activityTooltip = $derived(
 		deviceStore.mode === 'wasm'
-			? 'Unsupported device'
-			: baoForbidden
-				? 'Connect device'
-				: 'Hardware Ready'
+			? 'Activity Monitor.app — Disabled in WASM Simulation (connect via USB-C, BLE, or Bao Simulator)'
+			: 'Activity Monitor.app — Disabled until connected via USB-C, BLE, or Bao Simulator'
+	);
+	const onboardingLocked = $derived(
+		deviceStore.isHardwareOrSimulator
+			? deviceStore.backendOnboarded
+			: paletteStore.wasmOnboarded || Boolean(paletteStore.onboardingSeal?.sealed)
+	);
+	const onboardingDisabledReason = $derived(
+		onboardingLocked
+			? 'Already completed'
+			: deviceStore.mode === 'ble'
+				? '⊘ USB-C required'
+				: null
+	);
+	const baoReasonShort = $derived(
+		deviceStore.mode === 'ble'
+			? 'USB-C / Sim req.'
+			: deviceStore.mode === 'wasm'
+				? 'Run `humbled simulator`'
+				: baoForbidden
+					? 'Connect Bao / Sim'
+					: deviceStore.mode === 'local'
+						? 'USB-C Ready'
+						: 'Dev Bao Sim'
 	);
 	const baoTooltip = $derived(
-		deviceStore.mode === 'wasm'
-			? 'Sandbox-Bao.app — Unsupported device connected (WASM Sim). Pair physical Baochip via BLE or USB-C.'
-			: baoForbidden
-				? 'Sandbox-Bao.app — Connect hardware device (BLE or USB-C) to unlock BaoSandbox.'
-				: 'Sandbox-Bao.app — Baochip Dabao Hardware Lab'
+		deviceStore.mode === 'ble'
+			? 'Sandbox-Bao.app — Disabled over BLE GATT (requires direct USB-C or local `humbled simulator`).'
+			: deviceStore.mode === 'wasm'
+				? 'Sandbox-Bao.app — Disabled in browser WASM mode. Run `humbled simulator` or connect Baochip via USB-C.'
+				: baoForbidden
+					? 'Sandbox-Bao.app — Connect Baochip via USB-C or start `humbled simulator`.'
+					: deviceStore.mode === 'local'
+						? 'Sandbox-Bao.app — Baochip Dabao USB-C Hardware Lab'
+						: 'Sandbox-Bao.app — Dev Baochip Simulator Lab (DabaoEnclave)'
 	);
 
 	// Dynamic trailing Dock app slot (shows currently open secondary app or Sandbox-Bao.app when hardware attached)
@@ -108,6 +146,7 @@
 		if (p.startsWith('/oauth/device') || p.startsWith('/auth/device')) return '1P* Auth.app';
 		if (p.startsWith('/sign')) return 'BleSign.app';
 		if (p.startsWith('/sandbox-bao')) return 'Sandbox-Bao.app';
+		if (p.startsWith('/activity')) return 'Activity Monitor.app';
 		if (p.startsWith('/sandbox') || p.startsWith('/playground')) return 'Sandbox.app';
 		if (p.startsWith('/settings/about')) return 'About.app';
 		if (p.startsWith('/settings/usb') || p.startsWith('/usb')) return 'USB-C Direct';
@@ -153,20 +192,13 @@
 	}
 
 	function cycleAppearance() {
-		const order: AppearanceMode[] = ['dark', 'light-header', 'light'];
-		const next = order[(order.indexOf(appearance) + 1) % order.length];
+		const next: AppearanceMode = appearance === 'dark' ? 'light' : 'dark';
 		applyAppearance(next);
 	}
 
-	const appearanceLabel = $derived(
-		appearance === 'light-header'
-			? 'Light Bar'
-			: appearance === 'light'
-				? 'Daylight'
-				: 'Obsidian'
-	);
-
-	const isLightChrome = $derived(appearance === 'light-header' || appearance === 'light');
+	const isDark = $derived(appearance === 'dark');
+	const appearanceLabel = $derived(isDark ? 'Dark' : 'Light');
+	const isLightChrome = $derived(!isDark);
 
 	// Focused single-purpose prompt chrome when opened by CLI/ssh-agent (/oauth/device, /sign)
 	const isFocusedPrompt = $derived(
@@ -195,11 +227,13 @@
 		if (typeof window !== 'undefined') {
 			try {
 				const saved = window.localStorage.getItem('humbled_appearance_mode');
-				if (saved === 'dark' || saved === 'light-header' || saved === 'light') {
+				if (saved === 'dark' || saved === 'light') {
 					applyAppearance(saved);
+				} else {
+					applyAppearance('light');
 				}
 			} catch {
-				// Ignore storage errors
+				applyAppearance('light');
 			}
 
 			if (
@@ -236,15 +270,16 @@
 		type="button"
 		data-testid="connect-wallet-pill"
 		onclick={() => deviceStore.openConnectModal()}
-		class="inline-flex items-center gap-1.5 rounded-full border font-mono font-semibold transition-shadow cursor-pointer whitespace-nowrap {compact
-			? 'px-2.5 py-1 text-[11px]'
-			: 'px-3 py-1 text-[11px]'} {deviceStore.isConnected
+		title={deviceStore.isConnected
+			? `${deviceStore.deviceName || 'Hardware'} · ${deviceStore.transportBadge}${deviceStore.shortFingerprint ? ` · ${deviceStore.shortFingerprint}` : ''}`
+			: 'Connect Hardware or WASM Sim'}
+		class="inline-flex items-center gap-1.5 rounded-full font-mono font-medium transition-colors cursor-pointer whitespace-nowrap {compact
+			? 'px-2 py-0.5 text-[11px]'
+			: 'px-2.5 py-0.5 text-[11px]'} {deviceStore.isConnected
 			? deviceStore.mode === 'wasm'
 				? 'wasm-badge hover:opacity-90'
-				: 'border-primary/50 bg-primary/12 hover:bg-primary/20 text-primary shadow-[0_0_12px_rgba(34,229,139,0.16)]'
-			: compact
-				? 'border-outline-variant/70 bg-surface-container-low hover:border-primary/50 text-on-surface'
-				: 'border-primary/50 bg-primary-container hover:bg-primary text-on-primary-container shadow-[0_0_12px_rgba(34,229,139,0.22)]'}"
+				: 'bg-primary/14 hover:bg-primary/22 text-primary'
+			: 'text-on-surface-variant hover:text-on-surface hover:bg-surface-container/70'}"
 	>
 		{#if deviceStore.isConnected}
 			<span
@@ -255,12 +290,8 @@
 						: 'bg-amber-500'}"
 			></span>
 			<span>{deviceStore.transportBadge}</span>
-			{#if deviceStore.shortFingerprint}
-				<span class="hidden sm:inline opacity-80">· {deviceStore.shortFingerprint}</span>
-			{/if}
 		{:else}
-			<Icon name="bluetooth" class="w-3 h-3 shrink-0 {compact ? 'text-primary' : ''}" />
-			<span>Connect Device</span>
+			<span>Connect</span>
 		{/if}
 	</button>
 {/snippet}
@@ -276,57 +307,60 @@
 		<header
 			data-chrome={isLightChrome ? 'light' : 'dark'}
 			data-layout-mode="prompt"
-			class="sticky top-0 z-40 w-full border-b border-outline-variant/60 bg-surface-container-lowest/90 backdrop-blur-xl transition-colors duration-200"
+			class="sticky top-0 z-40 w-full border-b border-outline-variant/50 bg-surface-container-lowest/85 backdrop-blur-xl transition-colors duration-200"
 		>
-			<div class="max-w-4xl mx-auto px-4 sm:px-6 h-11 flex items-center justify-between gap-3">
+			<div class="w-full px-3 sm:px-4 h-9 flex items-center justify-between gap-3">
 				<a
 					href="/"
 					title="Return to Humbled OS Desktop"
 					class="inline-flex items-center gap-2 group"
 				>
-					<div class="h-6 w-6 rounded-md bg-primary/12 border border-primary/40 text-primary p-1 flex items-center justify-center group-hover:border-primary transition-colors shrink-0">
-						<HumbledMark variant="mark" class="h-full w-full" />
+					<div class="h-5 w-5 rounded-md text-on-surface group-hover:text-primary flex items-center justify-center transition-colors shrink-0">
+						<HumbledMark variant="mark" class="h-4 w-4" />
 					</div>
-					<HumbledMark variant="wordmark" class="h-3.5 w-auto text-on-surface group-hover:text-primary transition-colors" />
-					<span class="hidden sm:inline text-[10px] font-mono uppercase tracking-wider text-on-surface-variant border-l border-outline-variant/50 pl-2">
-						{page.url.pathname.startsWith('/sign') ? '1P* Hardware Sign' : '1P* Device Auth'}
+					<span class="text-[13px] font-bold tracking-tight text-on-surface group-hover:text-primary transition-colors">
+						{page.url.pathname.startsWith('/sign') ? '1P* Sign' : '1P* Auth'}
 					</span>
 				</a>
 
-				<div class="flex items-center gap-2">
-					<!-- Live BLE & USB Tray Indicators -->
+				<div class="flex items-center gap-1.5">
 					<button
 						type="button"
 						onclick={() => deviceStore.openConnectModal()}
-						title={deviceStore.mode === 'ble' ? `Bluetooth: ${deviceStore.deviceName}` : 'Bluetooth (BLE GATT) — Click to pair'}
+						title={deviceStore.mode === 'ble' ? `Bluetooth: ${deviceStore.deviceName || 'Connected'}` : 'Bluetooth (BLE GATT)'}
 						aria-label={deviceStore.mode === 'ble' ? `Bluetooth connected: ${deviceStore.deviceName}` : 'Bluetooth BLE status'}
-						class="hidden sm:inline-flex items-center gap-1.5 px-2 py-1 rounded-md border text-[11px] font-mono transition-colors cursor-pointer {deviceStore.mode === 'ble'
-							? 'border-primary/45 bg-primary/12 text-primary font-semibold'
-							: 'border-transparent text-on-surface-variant/75 hover:text-on-surface hover:bg-surface-container'}"
+						class="hidden sm:inline-flex items-center justify-center w-7 h-7 rounded-md transition-colors cursor-pointer {deviceStore.mode === 'ble'
+							? 'text-primary bg-primary/12'
+							: 'text-on-surface-variant/80 hover:text-on-surface hover:bg-surface-container/70'}"
 					>
 						<Icon name="bluetooth" class="w-3.5 h-3.5 shrink-0" />
-						{#if deviceStore.mode === 'ble'}
-							<span class="max-w-[220px] truncate">{deviceStore.deviceName || 'BLE Bridge'}</span>
-						{/if}
 					</button>
 
 					<button
 						type="button"
 						onclick={() => deviceStore.openConnectModal()}
-						title={deviceStore.mode === 'local' ? `Wired / Local: ${deviceStore.deviceName}` : 'USB-C / Wired Agent — Click to attach'}
+						title={deviceStore.mode === 'local' ? `USB-C / Local: ${deviceStore.deviceName || 'Connected'}` : 'USB-C / Local Agent'}
 						aria-label={deviceStore.mode === 'local' ? `USB connected: ${deviceStore.deviceName}` : 'USB-C wired status'}
-						class="hidden sm:inline-flex items-center gap-1.5 px-2 py-1 rounded-md border text-[11px] font-mono transition-colors cursor-pointer {deviceStore.mode === 'local'
-							? 'border-primary/45 bg-primary/12 text-primary font-semibold'
-							: 'border-transparent text-on-surface-variant/75 hover:text-on-surface hover:bg-surface-container'}"
+						class="hidden sm:inline-flex items-center justify-center w-7 h-7 rounded-md transition-colors cursor-pointer {deviceStore.mode === 'local'
+							? 'text-primary bg-primary/12'
+							: 'text-on-surface-variant/80 hover:text-on-surface hover:bg-surface-container/70'}"
 					>
 						<Icon name="usb" class="w-3.5 h-3.5 shrink-0" />
-						{#if deviceStore.mode === 'local'}
-							<span class="max-w-[240px] truncate">{deviceStore.deviceName || 'USB-C Wired'}</span>
-						{/if}
 					</button>
 
 					{@render walletPill(true)}
-					<span class="hidden sm:inline font-mono text-[11px] text-on-surface-variant tabular-nums">
+
+					<button
+						type="button"
+						onclick={cycleAppearance}
+						title={isDark ? 'Dark theme (click for Light)' : 'Light theme (click for Dark)'}
+						aria-label="Theme mode: {appearanceLabel}"
+						class="inline-flex items-center justify-center w-7 h-7 rounded-md text-on-surface-variant hover:text-on-surface hover:bg-surface-container/70 cursor-pointer transition-colors shrink-0"
+					>
+						<Icon name={isDark ? 'moon' : 'sun'} class="w-3.5 h-3.5" />
+					</button>
+
+					<span class="hidden sm:inline font-medium text-[11px] text-on-surface-variant tabular-nums pl-1">
 						{nowText}
 					</span>
 				</div>
@@ -336,24 +370,24 @@
 		<header
 			data-chrome={isLightChrome ? 'light' : 'dark'}
 			data-layout-mode="console"
-			class="sticky top-0 z-40 w-full bg-surface-container-lowest/90 backdrop-blur-xl border-b border-outline-variant/60 transition-colors duration-200"
+			class="sticky top-0 z-40 w-full bg-surface-container-lowest/85 backdrop-blur-xl border-b border-outline-variant/50 transition-colors duration-200"
 		>
-			<div class="max-w-7xl mx-auto px-3 sm:px-5 h-11 flex items-center justify-between gap-3">
-				<!-- Left: Official Humbled Apple-Style Menu + Brand + Compact App Switcher -->
-				<div class="flex items-center gap-3 min-w-0">
-					<div class="relative flex items-center gap-2 shrink-0">
+			<div class="w-full px-3 sm:px-4 h-9 flex items-center justify-between gap-3">
+				<!-- Left: Apple-Style Menu Icon + Active App Name -->
+				<div class="flex items-center gap-2 min-w-0">
+					<div class="relative flex items-center gap-1.5 shrink-0">
 						<button
 							type="button"
 							onclick={() => desktopStore.toggleAppleMenu()}
 							aria-haspopup="menu"
 							aria-expanded={desktopStore.appleMenuOpen}
 							aria-label="Humbled Menu"
-							title="About Humbled, Motivation & 1P* Whitepapers"
-							class="h-6 w-6 rounded-md border p-1 flex items-center justify-center transition-colors shrink-0 cursor-pointer {desktopStore.appleMenuOpen
-								? 'bg-primary text-on-primary border-primary'
-								: 'bg-primary/12 border-primary/40 text-primary hover:border-primary'}"
+							title="Humbled Menu"
+							class="h-6 w-6 rounded-md flex items-center justify-center transition-colors shrink-0 cursor-pointer {desktopStore.appleMenuOpen
+								? 'bg-primary text-on-primary'
+								: 'text-on-surface hover:bg-surface-container/80'}"
 						>
-							<HumbledMark variant="mark" class="h-full w-full" />
+							<HumbledMark variant="mark" class="h-4 w-4" />
 						</button>
 
 						{#if desktopStore.appleMenuOpen}
@@ -366,7 +400,7 @@
 							<div
 								role="menu"
 								aria-label="Humbled OS Menu"
-								class="absolute left-0 top-9 z-50 w-56 rounded-xl border border-outline-variant/80 bg-surface-container-low/98 backdrop-blur-xl shadow-[0_18px_48px_rgba(0,0,0,0.5)] p-1.5 font-sans text-xs text-on-surface"
+								class="absolute left-0 top-8 z-50 w-56 rounded-xl border border-outline-variant/80 bg-surface-container-low/98 backdrop-blur-xl shadow-[0_18px_48px_rgba(0,0,0,0.5)] p-1.5 font-sans text-xs text-on-surface"
 							>
 								<a
 									href="/settings/about"
@@ -394,6 +428,37 @@
 									1P &amp; 1P* Whitepapers
 								</a>
 								<div class="my-1 border-t border-outline-variant/50"></div>
+								<a
+									href="/"
+									role="menuitem"
+									onclick={() => desktopStore.closeAppleMenu()}
+									class="block px-3 py-1.5 rounded-lg hover:bg-primary/15 hover:text-primary transition-colors"
+								>
+									Desktop
+								</a>
+								<button
+									type="button"
+									role="menuitem"
+									onclick={() => {
+										desktopStore.closeAppleMenu();
+										desktopStore.openLaunchpad();
+									}}
+									class="w-full text-left px-3 py-1.5 rounded-lg hover:bg-primary/15 hover:text-primary transition-colors cursor-pointer flex items-center justify-between"
+								>
+									<span>Launchpad…</span>
+									<span class="font-mono text-[10px] text-on-surface-variant">⌘K</span>
+								</button>
+								<button
+									type="button"
+									role="menuitem"
+									onclick={() => {
+										desktopStore.closeAppleMenu();
+										desktopStore.openGuide();
+									}}
+									class="w-full text-left px-3 py-1.5 rounded-lg hover:bg-primary/15 hover:text-primary transition-colors cursor-pointer"
+								>
+									1P* Guide…
+								</button>
 								<button
 									type="button"
 									role="menuitem"
@@ -403,6 +468,7 @@
 									<span>Replay Story Intro</span>
 									<span class="font-mono text-[10px] text-primary">▶</span>
 								</button>
+								<div class="my-1 border-t border-outline-variant/50"></div>
 								<a
 									href="/settings"
 									role="menuitem"
@@ -436,100 +502,58 @@
 							</div>
 						{/if}
 
-						<a
-							href="/"
-							title="Humbled OS Desktop"
-							class="flex items-center group"
-						>
-							<h1 class="flex items-center">
-								<span class="sr-only">HUMBLED</span>
-								<HumbledMark variant="wordmark" class="h-4 w-auto text-on-surface group-hover:text-primary transition-colors" />
-							</h1>
-						</a>
-					</div>
-
-					<!-- Active macOS Application Title (No traditional navbar) -->
-					<div class="hidden md:flex items-center border-l border-outline-variant/50 pl-3">
-						<span class="text-xs font-semibold text-on-surface tracking-tight whitespace-nowrap">
-							{activeAppName}
+						<span class="text-[13px] font-bold text-on-surface tracking-tight whitespace-nowrap pl-1">
+							{activeAppName === 'Desktop' ? 'Humbled' : activeAppName}
 						</span>
 					</div>
 				</div>
 
-				<!-- Right: macOS System Tray (BLE, USB, Enclave Pill, Theme, Clock) -->
-				<div class="flex items-center gap-1.5 sm:gap-2 shrink-0">
-					<!-- Bluetooth (BLE) System Tray Icon + Connected Device Name -->
+				<!-- Right: Sleek macOS System Tray (BLE, USB, Compact Device Pill, Sun/Moon Icon, Clock) -->
+				<div class="flex items-center gap-1 sm:gap-1.5 shrink-0">
 					<button
 						type="button"
 						onclick={() => deviceStore.openConnectModal()}
-						title={deviceStore.mode === 'ble' ? `Bluetooth: ${deviceStore.deviceName}` : 'Bluetooth (BLE GATT) — Click to pair'}
+						title={deviceStore.mode === 'ble' ? `Bluetooth: ${deviceStore.deviceName || 'BLE Bridge'}` : 'Bluetooth (BLE GATT)'}
 						aria-label={deviceStore.mode === 'ble' ? `Bluetooth connected: ${deviceStore.deviceName}` : 'Bluetooth BLE status'}
-						class="hidden sm:inline-flex items-center gap-1.5 px-2 py-1 rounded-md border text-[11px] font-mono transition-colors cursor-pointer {deviceStore.mode === 'ble'
-							? 'border-primary/45 bg-primary/12 text-primary font-semibold'
-							: 'border-transparent text-on-surface-variant/80 hover:text-on-surface hover:bg-surface-container'}"
+						class="hidden sm:inline-flex items-center justify-center w-7 h-7 rounded-md transition-colors cursor-pointer {deviceStore.mode === 'ble'
+							? 'text-primary bg-primary/12'
+							: 'text-on-surface-variant/80 hover:text-on-surface hover:bg-surface-container/70'}"
 					>
 						<Icon name="bluetooth" class="w-3.5 h-3.5 shrink-0" />
-						{#if deviceStore.mode === 'ble'}
-							<span class="max-w-[220px] truncate">{deviceStore.deviceName || 'BLE Bridge'}</span>
-						{/if}
 					</button>
 
-					<!-- USB-C / Wired System Tray Icon + Connected Wired Name -->
 					<button
 						type="button"
 						onclick={() => deviceStore.openConnectModal()}
-						title={deviceStore.mode === 'local' ? `Wired / Local: ${deviceStore.deviceName}` : 'USB-C / Wired Agent — Click to attach'}
+						title={deviceStore.mode === 'local' ? `USB-C / Local: ${deviceStore.deviceName || 'Local Enclave'}` : 'USB-C / Wired Agent'}
 						aria-label={deviceStore.mode === 'local' ? `USB connected: ${deviceStore.deviceName}` : 'USB-C wired status'}
-						class="hidden sm:inline-flex items-center gap-1.5 px-2 py-1 rounded-md border text-[11px] font-mono transition-colors cursor-pointer {deviceStore.mode === 'local'
-							? 'border-primary/45 bg-primary/12 text-primary font-semibold'
-							: 'border-transparent text-on-surface-variant/80 hover:text-on-surface hover:bg-surface-container'}"
+						class="hidden sm:inline-flex items-center justify-center w-7 h-7 rounded-md transition-colors cursor-pointer {deviceStore.mode === 'local'
+							? 'text-primary bg-primary/12'
+							: 'text-on-surface-variant/80 hover:text-on-surface hover:bg-surface-container/70'}"
 					>
 						<Icon name="usb" class="w-3.5 h-3.5 shrink-0" />
-						{#if deviceStore.mode === 'local'}
-							<span class="max-w-[240px] truncate">{deviceStore.deviceName || 'USB-C Wired'}</span>
-						{/if}
 					</button>
 
-					<button
-						type="button"
-						onclick={() => desktopStore.toggleLaunchpad()}
-						title="Open Launchpad (Ctrl/Cmd + K)"
-						aria-label="Open Launchpad"
-						class="hidden md:inline-flex items-center gap-1 px-2 py-1 rounded-full border border-outline-variant/70 bg-surface-container-low hover:border-primary/50 text-[11px] font-mono text-on-surface-variant hover:text-primary cursor-pointer transition-colors whitespace-nowrap"
-					>
-						<span>Launchpad</span>
-					</button>
-
-					<button
-						type="button"
-						onclick={() => desktopStore.openGuide()}
-						title="New to Humbled? Quick-look 1P* Protocol Guide"
-						class="hidden lg:inline-flex items-center gap-1 px-2 py-1 rounded-full border border-outline-variant/70 bg-surface-container-low hover:border-primary/50 text-[11px] font-mono text-on-surface-variant hover:text-primary cursor-pointer transition-colors whitespace-nowrap"
-					>
-						<Icon name="compass" class="w-3 h-3 text-primary" />
-						<span>1P* Guide</span>
-					</button>
-
-					{@render walletPill(false)}
+					{@render walletPill(true)}
 
 					<button
 						type="button"
 						onclick={cycleAppearance}
-						title="Switch OS theme (Obsidian Dark, Light Bar, or Daylight)"
+						title={isDark ? 'Dark theme (click for Light)' : 'Light theme (click for Dark)'}
 						aria-label="Theme mode: {appearanceLabel}"
-						class="hidden sm:inline-flex px-2 py-1 rounded-full border border-outline-variant/70 bg-surface-container-low hover:border-primary/50 text-[11px] font-mono font-medium text-on-surface cursor-pointer transition-colors whitespace-nowrap shrink-0"
+						class="inline-flex items-center justify-center w-7 h-7 rounded-md text-on-surface-variant hover:text-on-surface hover:bg-surface-container/70 cursor-pointer transition-colors shrink-0"
 					>
-						◐ {appearanceLabel}
+						<Icon name={isDark ? 'moon' : 'sun'} class="w-3.5 h-3.5" />
 					</button>
 
-					<span class="hidden lg:inline font-mono text-[11px] text-on-surface-variant tabular-nums pl-1 border-l border-outline-variant/50 whitespace-nowrap">
+					<span class="hidden sm:inline font-medium text-[11px] text-on-surface-variant tabular-nums pl-1 whitespace-nowrap">
 						{nowText}
 					</span>
 
 					<button
 						type="button"
 						onclick={() => (mobileMenuOpen = !mobileMenuOpen)}
-						class="md:hidden inline-flex items-center justify-center w-8 h-8 rounded-lg border border-outline-variant/70 bg-surface-container-low text-on-surface hover:border-primary/40 hover:text-primary transition-colors cursor-pointer"
+						class="md:hidden inline-flex items-center justify-center w-7 h-7 rounded-md text-on-surface hover:bg-surface-container/70 transition-colors cursor-pointer"
 						aria-label={mobileMenuOpen ? 'Close menu' : 'Open menu'}
 						aria-expanded={mobileMenuOpen}
 					>
@@ -558,21 +582,52 @@
 						{#each dockApps as item (item.href)}
 							{@const active = item.match(page.url.pathname)}
 							{@const isBaoForbidden = item.href === '/sandbox-bao' && baoForbidden}
-							<a
-								href={item.href}
-								onclick={() => (mobileMenuOpen = false)}
-								aria-current={active ? 'page' : undefined}
-								class="px-3 py-2 rounded-lg border transition-colors flex items-center justify-between gap-2 {active
-									? 'bg-primary/12 text-primary border-primary/45 font-semibold'
-									: isBaoForbidden
-										? 'text-on-surface-variant/75 border-transparent hover:text-on-surface hover:bg-surface-container'
-										: 'text-on-surface-variant border-transparent hover:text-on-surface hover:bg-surface-container'}"
-							>
-								<span>{item.label}</span>
-								{#if isBaoForbidden}
+							{@const isActivityForbidden = item.href === '/activity' && activityForbidden}
+							{@const isOnboardingDisabled = item.href === '/onboarding' && Boolean(onboardingDisabledReason)}
+							{#if isOnboardingDisabled}
+								<button
+									type="button"
+									disabled
+									aria-disabled="true"
+									class="px-3 py-2 rounded-lg border border-transparent opacity-55 cursor-not-allowed flex items-center justify-between gap-2 text-on-surface-variant"
+								>
+									<span>{item.label}</span>
+									<span class="text-[10px] font-mono text-outline">{onboardingDisabledReason}</span>
+								</button>
+							{:else if isBaoForbidden}
+								<button
+									type="button"
+									disabled
+									aria-disabled="true"
+									title={baoTooltip}
+									class="px-3 py-2 rounded-lg border border-transparent opacity-55 cursor-not-allowed flex items-center justify-between gap-2 text-on-surface-variant"
+								>
+									<span>{item.label}</span>
 									<span class="text-[10px] font-mono text-outline">⊘ {baoReasonShort}</span>
-								{/if}
-							</a>
+								</button>
+							{:else if isActivityForbidden}
+								<button
+									type="button"
+									disabled
+									aria-disabled="true"
+									title={activityTooltip}
+									class="px-3 py-2 rounded-lg border border-transparent opacity-55 cursor-not-allowed flex items-center justify-between gap-2 text-on-surface-variant"
+								>
+									<span>{item.label}</span>
+									<span class="text-[10px] font-mono text-outline">⊘ {activityReasonShort}</span>
+								</button>
+							{:else}
+								<a
+									href={item.href}
+									onclick={() => (mobileMenuOpen = false)}
+									aria-current={active ? 'page' : undefined}
+									class="px-3 py-2 rounded-lg border transition-colors flex items-center justify-between gap-2 {active
+										? 'bg-primary/12 text-primary border-primary/45 font-semibold'
+										: 'text-on-surface-variant border-transparent hover:text-on-surface hover:bg-surface-container'}"
+								>
+									<span>{item.label}</span>
+								</a>
+							{/if}
 						{/each}
 						<a
 							href="/settings"
@@ -607,9 +662,10 @@
 								type="button"
 								onclick={cycleAppearance}
 								aria-label="Mobile theme mode: {appearanceLabel}"
-								class="px-2.5 py-1 rounded-lg border border-outline-variant/70 bg-surface-container-low text-xs font-mono font-semibold text-on-surface cursor-pointer"
+								title={isDark ? 'Dark theme (click for Light)' : 'Light theme (click for Dark)'}
+								class="inline-flex items-center justify-center w-8 h-8 rounded-lg border border-outline-variant/70 bg-surface-container-low text-on-surface cursor-pointer"
 							>
-								◐ {appearanceLabel}
+								<Icon name={isDark ? 'moon' : 'sun'} class="w-4 h-4" />
 							</button>
 						</div>
 					</nav>
@@ -618,20 +674,20 @@
 		</header>
 	{/if}
 
-	<!-- macOS Desktop Canvas (Apps open maximized; minimizing shows Desktop App Switcher) -->
+	<!-- macOS Desktop Canvas (Full viewport dimensions between top menu bar and Dock) -->
 	{#if isFocusedPrompt}
-		<main class="w-full max-w-6xl mx-auto px-4 sm:px-6 py-5 sm:py-8 relative z-10 flex-1 flex flex-col justify-center">
+		<main class="w-full px-3 sm:px-6 py-4 sm:py-6 relative z-10 flex-1 flex flex-col justify-center">
 			{@render children()}
 		</main>
 	{:else}
-		<main class="w-full max-w-7xl mx-auto px-3 sm:px-6 pt-3 pb-1.5 relative z-10 flex-1 md:min-h-0 flex flex-col">
-			<div class="flex-1 md:min-h-0 flex flex-col gap-4 min-w-0">
+		<main class="w-full px-2.5 sm:px-4 pt-2 pb-1.5 relative z-10 flex-1 md:min-h-0 flex flex-col">
+			<div class="flex-1 md:min-h-0 flex flex-col gap-3 min-w-0">
 				{@render children()}
 			</div>
 		</main>
 
 		<!-- Fixed Minimal macOS Bottom Dock -->
-		<footer class="shrink-0 w-full px-4 pt-1 pb-3 flex flex-col items-center gap-1.5 relative z-30">
+		<footer class="shrink-0 w-full px-4 pt-1 pb-2.5 flex flex-col items-center relative z-30">
 			<nav
 				data-chrome={isLightChrome ? 'light' : 'dark'}
 				aria-label="macOS Dock"
@@ -680,39 +736,63 @@
 				{#if dynamicDockApp}
 					{@const dynActive = dynamicDockApp.match(page.url.pathname)}
 					{@const isBaoForbidden = dynamicDockApp.href === '/sandbox-bao' && baoForbidden}
+					{@const isActivityForbidden = dynamicDockApp.href === '/activity' && activityForbidden}
 					<span class="w-px h-7 bg-outline-variant/60 mx-0.5" aria-hidden="true"></span>
-					<a
-						href={dynamicDockApp.href}
-						title={dynamicDockApp.href === '/sandbox-bao' ? baoTooltip : dynamicDockApp.label}
-						aria-label={dynamicDockApp.href === '/sandbox-bao' && isBaoForbidden ? `${dynamicDockApp.label} (${baoReasonShort})` : dynamicDockApp.label}
-						class="relative group flex flex-col items-center transition-transform duration-150 hover:-translate-y-0.5"
-					>
-						<AppIcon kind={dynamicDockApp.icon} active={dynActive} forbidden={isBaoForbidden} />
-						{#if dynActive}
-							<span class="absolute -bottom-1.5 w-1 h-1 rounded-full bg-primary"></span>
-						{/if}
-					</a>
+					{#if isBaoForbidden}
+						<button
+							type="button"
+							disabled
+							aria-disabled="true"
+							title={baoTooltip}
+							aria-label={`${dynamicDockApp.label} (${baoReasonShort})`}
+							class="relative group flex flex-col items-center opacity-55 cursor-not-allowed"
+						>
+							<AppIcon kind={dynamicDockApp.icon} active={dynActive} forbidden={true} />
+							{#if dynActive}
+								<span class="absolute -bottom-1.5 w-1 h-1 rounded-full bg-primary"></span>
+							{/if}
+						</button>
+					{:else if isActivityForbidden}
+						<button
+							type="button"
+							disabled
+							aria-disabled="true"
+							title={activityTooltip}
+							aria-label={`${dynamicDockApp.label} (${activityReasonShort})`}
+							class="relative group flex flex-col items-center opacity-55 cursor-not-allowed"
+						>
+							<AppIcon kind={dynamicDockApp.icon} active={dynActive} forbidden={true} />
+							{#if dynActive}
+								<span class="absolute -bottom-1.5 w-1 h-1 rounded-full bg-primary"></span>
+							{/if}
+						</button>
+					{:else}
+						<a
+							href={dynamicDockApp.href}
+							title={dynamicDockApp.href === '/sandbox-bao'
+								? baoTooltip
+								: dynamicDockApp.href === '/activity'
+									? activityTooltip
+									: dynamicDockApp.label}
+							aria-label={dynamicDockApp.label}
+							class="relative group flex flex-col items-center transition-transform duration-150 hover:-translate-y-0.5"
+						>
+							<AppIcon kind={dynamicDockApp.icon} active={dynActive} />
+							{#if dynActive}
+								<span class="absolute -bottom-1.5 w-1 h-1 rounded-full bg-primary"></span>
+							{/if}
+						</a>
+					{/if}
 				{/if}
 			</nav>
-
-			<div class="flex flex-wrap items-center justify-center gap-2 text-[10px] font-mono text-on-surface-variant/85 text-center">
-				<a
-					href="https://humbled.ideomind.org"
-					target="_blank"
-					rel="noopener noreferrer"
-					class="hover:text-primary transition-colors"
-				>
-					humbled.ideomind.org
-				</a>
-				<span>•</span>
-				<span>Hardware-Enforced SSH Authentication</span>
-			</div>
 		</footer>
 	{/if}
 
 	<ConnectDeviceModal />
 	{#if !isFocusedPrompt}
 		<BluetoothAssistant />
+		<SimulatorAssistant />
+		<HardwareDaemonAssistant />
 	{/if}
 	<LaunchpadModal />
 	<ProtocolGuideModal />

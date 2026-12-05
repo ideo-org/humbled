@@ -16,7 +16,7 @@ Humbled is published under the **GNU General Public License v3.0 (GPLv3)**, whic
 
 ## Why Dev Chips Stay Reprogrammable
 
-Per [Security Audit 004 (`HMB-AUD-2026-004`)](audit/004-baochip-dev-chip-security-audit.md), developer Baochip-1x boards intentionally keep `Slot 3` active:
+Per [Security Audit 004 (`HMB-AUD-2026-004`)](../audit/004-baochip-dev-chip-security-audit.md), developer Baochip-1x boards intentionally keep `Slot 3` active:
 
 ```text
 +-----------------------------------------------------------------------------+
@@ -95,7 +95,7 @@ pio run
 pio run -t upload
 
 # Xous signer to Baochip-1x (via Slot 3 dev.key bootloader)
-# See docs/macos-dabao-setup.md for UF2/serial flashing
+# See docs/dabao/macos-dabao-setup.md for UF2/serial flashing
 ```
 
 ### 5. Onboard & Provision

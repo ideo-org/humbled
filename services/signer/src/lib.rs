@@ -296,6 +296,13 @@ impl SignerInner {
             );
         }
 
+        let _ = self.replay_state.record_auth_attempt(
+            current_timestamp_secs(),
+            false,
+            next_rounds,
+            lockout_remaining > 0,
+        );
+
         let alert_details = format!(
             "recent_failures={}, escalated_rounds={}, purpose={:?}",
             recent_failures, next_rounds, purpose
@@ -344,7 +351,11 @@ impl SignerInner {
 
         let mut chosen: Option<(ChallengeData, String)> = None;
         for _ in 0..32 {
-            let legend = generate_1p_star_legend(&mut self.enclave.trng);
+            let legend = if self.onboarded {
+                self.direction_legend.clone()
+            } else {
+                generate_1p_star_legend(&mut self.enclave.trng)
+            };
             let (data, expected) = generate_multip_challenge_with_decoy(
                 session_id,
                 challenge_id,
@@ -358,7 +369,15 @@ impl SignerInner {
                 &legend,
                 &mut self.enclave.trng,
             );
-            if allow_skip || expected != "S" {
+            if candidate_is_decoy {
+                chosen = Some((data, expected));
+                break;
+            }
+            if expected != "S" {
+                chosen = Some((data, expected));
+                break;
+            }
+            if allow_skip && self.enclave.trng.next_u32_hardware().is_multiple_of(5) {
                 chosen = Some((data, expected));
                 break;
             }
@@ -414,7 +433,17 @@ impl SignerInner {
             }
         }
 
-        data.colors.extend(self.palette_colors.clone());
+        if self.onboarded {
+            // Once sealed in Baochip, NEVER expose the user's legend mapping outside the enclave.
+            data.legend.clear();
+            data.colors = if self.palette_colors.is_empty() {
+                default_color_hex_map()
+            } else {
+                self.palette_colors.clone()
+            };
+        } else {
+            data.colors.extend(self.palette_colors.clone());
+        }
         (data, expected)
     }
 }
@@ -1395,7 +1424,12 @@ impl SignerService {
             &legend,
             &mut lock.enclave.trng,
         );
-        challenge_data.colors.extend(lock.palette_colors.clone());
+        if lock.onboarded {
+            challenge_data.legend.clear();
+            challenge_data.colors = default_color_hex_map();
+        } else {
+            challenge_data.colors.extend(lock.palette_colors.clone());
+        }
 
         if lock.shadow_sessions.len() >= 16 {
             lock.shadow_sessions.pop_front();
@@ -1724,7 +1758,12 @@ impl SignerService {
                     &next_legend,
                     &mut lock.enclave.trng,
                 );
-                next_data.colors.extend(lock.palette_colors.clone());
+                if lock.onboarded {
+                    next_data.legend.clear();
+                    next_data.colors = default_color_hex_map();
+                } else {
+                    next_data.colors.extend(lock.palette_colors.clone());
+                }
                 if let Some(s) = lock.shadow_sessions.get_mut(idx) {
                     s.current_round = next_round;
                     s.challenge_data = next_data;
@@ -1931,6 +1970,16 @@ impl SignerService {
                         SessionPurpose::AdminAccess => lock.throttle_admin.record_success(),
                         SessionPurpose::SshSigning => lock.throttle_ssh.record_success(),
                     }
+                    let ssh_recent_after = lock.throttle_ssh.recent_failures();
+                    let eff_rounds = if let Some(custom) = lock.custom_rounds {
+                        custom.saturating_add(ssh_recent_after).clamp(1, 30)
+                    } else {
+                        lock.ssh_profile
+                            .compute_rounds(lock.password.len(), ssh_recent_after)
+                    };
+                    let _ = lock
+                        .replay_state
+                        .record_auth_attempt(now, true, eff_rounds, false);
                     if let Some(session) = lock.active_session.as_mut() {
                         session.state = SessionState::Authorized;
                     }
@@ -2745,6 +2794,12 @@ impl SignerService {
                     ),
                 }
             }
+            Opcode::GetActivityStats => {
+                let resp = self.get_activity_stats();
+                let payload = serde_json::to_vec(&resp).unwrap_or_default();
+                Response::ok(request.req_id, payload)
+                    .unwrap_or_else(|e| Response::error(request.req_id, &e.to_string()))
+            }
         }
     }
 
@@ -2762,7 +2817,11 @@ impl SignerService {
         let admin_effective = lock.admin_profile.compute_rounds(pw_len, admin_recent);
         AuthPolicyInfo {
             protocol: "1P*".to_string(),
-            legend_rotation: "per-round-trng".to_string(),
+            legend_rotation: if lock.onboarded {
+                "enclave-sealed".to_string()
+            } else {
+                "per-round-trng".to_string()
+            },
             ssh_min_rounds: lock.ssh_profile.min_rounds,
             admin_min_rounds: lock.admin_profile.min_rounds,
             ssh_recent_failures: ssh_recent,
@@ -2774,7 +2833,7 @@ impl SignerService {
             decoy_rounds_enabled: lock.decoy_rounds_enabled,
             password_configured: !lock.password.is_empty(),
             onboarded: lock.onboarded,
-            palette_colors: lock.palette_colors.clone(),
+            palette_colors: None,
             round_timeout_secs: lock.round_timeout_secs,
         }
     }
@@ -2798,7 +2857,7 @@ impl SignerService {
                 decoy_rounds_enabled: true,
                 password_configured: false,
                 onboarded: false,
-                palette_colors: default_color_hex_map(),
+                palette_colors: None,
                 round_timeout_secs: 60,
             }
         }
@@ -2906,6 +2965,12 @@ impl SignerService {
             let merged = merge_palette_colors(&lock.palette_colors, palette)
                 .map_err(SignerError::InvalidPayload)?;
             lock.palette_colors = merged;
+        }
+
+        if let Some(ref user_legend) = req.legend {
+            let validated =
+                validate_user_legend(user_legend).map_err(SignerError::InvalidPayload)?;
+            lock.direction_legend = validated;
         }
 
         lock.password = chars;
@@ -3081,6 +3146,7 @@ impl SignerService {
         lock.custom_rounds = None;
         lock.round_timeout_secs = 30;
         lock.onboarded = false;
+        lock.direction_legend = default_direction_legend();
         lock.palette_colors = default_color_hex_map();
         lock.events.clear();
         lock.record_event(
@@ -3142,6 +3208,25 @@ impl SignerService {
             attempted_counter: target_counter,
             message,
         })
+    }
+
+    /// Retrieves year-long authentication heatmap & difficulty escalation telemetry (read-only, no auth required).
+    pub fn get_activity_stats(&self) -> ActivityStatsResponse {
+        let mut lock = self.inner.lock().unwrap_or_else(|e| e.into_inner());
+        let policy = Self::build_auth_policy_info(&mut lock);
+        let days = lock.replay_state.activity_days();
+        let difficulty_history = lock.replay_state.difficulty_history();
+        let total_success_year = days.iter().map(|d| u64::from(d.success_count)).sum();
+        let total_failed_year = days.iter().map(|d| u64::from(d.failed_count)).sum();
+        ActivityStatsResponse {
+            days,
+            difficulty_history,
+            total_success_year,
+            total_failed_year,
+            current_ssh_rounds: policy.ssh_effective_rounds,
+            current_owc: lock.enclave.owc.get(),
+            tampered: lock.enclave.tamper.is_tampered(),
+        }
     }
 
     /// Retrieves correlated event log records with provenance tags.
@@ -4211,13 +4296,20 @@ mod tests {
     #[test]
     fn test_one_time_onboarding_seals_and_sets_custom_palette() {
         let signer = SignerService::dabao_static();
+        signer.set_throttle_min_interval(Duration::ZERO);
         assert!(!signer.get_auth_policy().onboarded);
 
         let mut custom_palette = HashMap::new();
-        custom_palette.insert("red".to_string(), "#D55E00".to_string());
-        custom_palette.insert("green".to_string(), "#009E73".to_string());
-        custom_palette.insert("blue".to_string(), "#56B4E9".to_string());
-        custom_palette.insert("yellow".to_string(), "#E69F00".to_string());
+        custom_palette.insert("purple".to_string(), "#A855F7".to_string());
+        custom_palette.insert("teal".to_string(), "#14B8A6".to_string());
+        custom_palette.insert("cyan".to_string(), "#06B6D4".to_string());
+        custom_palette.insert("coral".to_string(), "#FB7185".to_string());
+
+        let mut user_legend = HashMap::new();
+        user_legend.insert("purple".to_string(), "U".to_string());
+        user_legend.insert("teal".to_string(), "D".to_string());
+        user_legend.insert("cyan".to_string(), "L".to_string());
+        user_legend.insert("coral".to_string(), "R".to_string());
 
         let onboarded = signer
             .complete_onboarding(&CompleteOnboardingPayload {
@@ -4226,6 +4318,7 @@ mod tests {
                 decoy_rounds_enabled: Some(true),
                 key_comment: Some("alice@acme.corp".to_string()),
                 palette_colors: Some(custom_palette),
+                legend: Some(user_legend.clone()),
                 round_timeout_secs: Some(30),
             })
             .expect("initial one-time onboarding succeeds");
@@ -4234,13 +4327,15 @@ mod tests {
         assert!(onboarded.policy.onboarded);
         assert_eq!(onboarded.policy.ssh_min_rounds, 3);
         assert_eq!(onboarded.policy.round_timeout_secs, 30);
-        assert_eq!(
-            onboarded
-                .policy
-                .palette_colors
-                .get("blue")
-                .map(String::as_str),
-            Some("#56B4E9")
+        assert_eq!(onboarded.policy.legend_rotation, "enclave-sealed");
+        // Stored palette & legend MUST NEVER be returned out of the enclave after onboarding
+        assert!(
+            onboarded.policy.palette_colors.is_none(),
+            "palette_colors must never leave Baochip after sealing"
+        );
+        assert!(
+            signer.get_auth_policy().palette_colors.is_none(),
+            "get_auth_policy must never expose stored palette_colors"
         );
         assert!(onboarded
             .public_key
@@ -4248,7 +4343,7 @@ mod tests {
             .ends_with("alice@acme.corp"));
         assert_eq!(signer.list_keys().unwrap().keys.len(), 1);
 
-        // Challenges emitted after onboarding carry custom palette colors and scaled round_timeout_secs
+        // Challenges emitted after onboarding MUST NOT expose legend or secret palette overrides
         let begin = signer
             .begin_signing_request(&BeginSigningRequestPayload::new(
                 "00112233445566778899aabbccddeeff00112233445566778899aabbccddeeff",
@@ -4257,8 +4352,49 @@ mod tests {
             ))
             .unwrap();
         let chal = signer.get_challenge(&begin.session_id).unwrap();
-        assert_eq!(chal.colors.get("red").map(String::as_str), Some("#D55E00"));
+        assert!(
+            chal.legend.is_empty(),
+            "Sealed 1P* legend must never leave the enclave in ChallengeData"
+        );
+        assert_eq!(chal.colors, default_color_hex_map());
         assert!(chal.timeout_remaining_secs <= 90 && chal.timeout_remaining_secs >= 85);
+
+        // Human solves all 3 rounds using ONLY their memorized user_legend + passphrase ('h', 'a', 'h')
+        let password_chars = ['h', 'a'];
+        for round in 1..=3u32 {
+            let c = signer.get_challenge(&begin.session_id).unwrap();
+            assert!(c.legend.is_empty());
+            let target = password_chars[((round - 1) as usize) % password_chars.len()];
+            let target_str = target.to_string();
+            let dir = c
+                .color_buckets
+                .iter()
+                .find_map(|(col, chars)| {
+                    if chars.contains(&target_str) {
+                        Some(
+                            user_legend
+                                .get(col)
+                                .cloned()
+                                .unwrap_or_else(|| "S".to_string()),
+                        )
+                    } else {
+                        None
+                    }
+                })
+                .unwrap_or_else(|| "S".to_string());
+            let res = signer
+                .submit_response(&SubmitResponsePayload::new(
+                    begin.session_id.clone(),
+                    round,
+                    dir,
+                ))
+                .unwrap();
+            if round == 3 {
+                assert_eq!(res.status, SessionState::Authorized);
+            } else {
+                assert_eq!(res.status, SessionState::Challenging);
+            }
+        }
 
         // Second onboarding attempt MUST fail closed
         let dup_err = signer
@@ -4268,6 +4404,7 @@ mod tests {
                 decoy_rounds_enabled: None,
                 key_comment: None,
                 palette_colors: None,
+                legend: None,
                 round_timeout_secs: None,
             })
             .unwrap_err();
@@ -4289,6 +4426,7 @@ mod tests {
                 decoy_rounds_enabled: Some(true),
                 key_comment: None,
                 palette_colors: None,
+                legend: None,
                 round_timeout_secs: Some(5), // below 10s clamps to 10s
             })
             .unwrap();
@@ -4349,6 +4487,7 @@ mod tests {
                     decoy_rounds_enabled: Some(true),
                     key_comment: None,
                     palette_colors: None,
+                    legend: None,
                     round_timeout_secs: Some(30),
                 })
                 .unwrap();

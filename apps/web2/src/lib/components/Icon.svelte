@@ -34,7 +34,9 @@
 		| 'compass'
 		| 'book'
 		| 'sliders'
-		| 'sparkles';
+		| 'sparkles'
+		| 'sun'
+		| 'moon';
 
 	interface Props {
 		name: IconName;
@@ -156,5 +158,10 @@
 	{:else if name === 'sparkles'}
 		<path d="m12 3 1.8 4.2L18 9l-4.2 1.8L12 15l-1.8-4.2L6 9l4.2-1.8L12 3Z" />
 		<path d="M19 15l.9 2.1L22 18l-2.1.9L19 21l-.9-2.1L16 18l2.1-.9L19 15Z" />
+	{:else if name === 'sun'}
+		<circle cx="12" cy="12" r="4" />
+		<path d="M12 2v2M12 20v2M4.93 4.93l1.41 1.41M17.66 17.66l1.41 1.41M2 12h2M20 12h2M6.34 17.66l-1.41 1.41M19.07 4.93l-1.41 1.41" />
+	{:else if name === 'moon'}
+		<path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79Z" />
 	{/if}
 </svg>

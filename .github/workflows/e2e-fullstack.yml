@@ -97,14 +97,15 @@ jobs:
         with:
           python-version: '3.12'
 
-      - name: Build Rust binaries (signer, bridge, agent)
-        run: cargo build --bin humbled-signer --bin humbled-xous-bridge --bin humbled-agent
+      - name: Build Rust binaries (humbled, signer, bridge, agent)
+        run: cargo build --bin humbled --bin humbled-signer --bin humbled-xous-bridge --bin humbled-agent
 
-      - name: Build apps/web2 static UI
+      - name: Check & Build apps/web2 static UI
         working-directory: apps/web2
         run: |
           bun install --frozen-lockfile
-          bun run build
+          bun run check
+          bun run build:static
 
       - name: Install Python E2E dependencies (asyncssh, cryptography, playwright)
         run: python -m pip install --quiet asyncssh cryptography playwright
@@ -119,6 +120,21 @@ jobs:
 
       - name: Run Full-Stack Live OpenSSH + Playwright + TOTP + Dabao E2E
         run: python tests/e2e/test_ci_fullstack_e2e.py --screenshots-dir ci-screenshots-${{ matrix.os }}
+
+      - name: Run v1.1 BLE / Sign Playwright E2E
+        run: python tests/e2e/test_v11_ble_sign.py
+
+      - name: Verify humbled CLI simulator & Activity Monitor API (Linux)
+        if: runner.os == 'Linux'
+        run: |
+          if ./target/debug/humbled daemon; then
+            echo "ERROR: humbled daemon must fail without physical hardware or --ble --pubkey"
+            exit 1
+          fi
+          ./target/debug/humbled simulator --daemon
+          ./target/debug/humbled status
+          curl -fsS http://127.0.0.1:44556/api/activity
+          ./target/debug/humbled stop
 
       - name: Upload Playwright Challenge Screenshots
         if: always()

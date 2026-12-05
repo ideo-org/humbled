@@ -1,5 +1,5 @@
 <p align="center">
-  <img src="docs/humbled-logo-nobg.png" alt="Humbled Logo" width="160" />
+  <img src="assets/humbled-logo-nobg.png" alt="Humbled Logo" width="160" />
 </p>
 
 # Humbled — Hardware-Enforced SSH Authentication
@@ -68,7 +68,7 @@ Humbled protects developer SSH credentials so compromised host processes, backgr
    - **Serialized & Self-Healing Queue:** `signing_lock` serializes parallel SSH requests cleanly, cancels stale abandoned sessions, and enforces proportional timeouts (`rounds * 60s`).
    - **Hardened Failure Semantics:** Rejects key-mutation/lock opcodes (`ADD_IDENTITY`, `REMOVE_IDENTITY`, `LOCK`, `UNLOCK`, etc.) and packets `> 256 KB` with `SSH_AGENT_FAILURE`.
 2. **Zero-Knowledge Visual 1P\* + Auto-TOTP (`crates/protocol`, `services/signer`):**
-   - Scrambled 64-character quadrant grid (**per-round TRNG-rotated color legend + color-neutral `U/D/L/R/S` keypad**, cyclic `1–64` char password support + decoy Skip rounds, full ASCII/Emoji/CJK Unicode support) engineered to resist CCTV/shoulder-surfing correlation and automated guessing (`docs/1p-star-protocol.md`).
+   - Scrambled 64-character quadrant grid (**per-round TRNG-rotated color legend + color-neutral `U/D/L/R/S` keypad**, cyclic `1–64` char password support + decoy Skip rounds, full ASCII/Emoji/CJK Unicode support) engineered to resist CCTV/shoulder-surfing correlation and automated guessing (`docs/protocols/1p-star-protocol.md`).
    - Automatic coordinator RFC 6238 TOTP injection from `~/.humbled/config.toml`, constant-time dual-factor evaluation (`subtle::ConstantTimeEq`), exponential brute-force backoff + lockouts + adaptive round escalation, per-purpose difficulty (`SSH` vs. `/settings` Admin), and disk-backed replay protection (`replay_state.json`).
 3. **Adversarial Dabao Silicon Enclave Simulation (`services/signer/src/dabao_enclave.rs`):**
    - `DabaoTrng`: Ring-oscillator entropy source with continuous NIST SP 800-90B RCT & APT health checks.
@@ -83,6 +83,21 @@ Humbled protects developer SSH credentials so compromised host processes, backgr
 ## Quickstart & 4-Act Hackathon Demo
 
 ### 1. Start the Full Stack
+
+#### Production Single-Binary CLI (`humbled`) & Dev Baochip Simulator
+Install `humbled`, `humbled-signer`, and `humbled-agent` onto your `PATH` (or run from `target/debug/`):
+```bash
+humbled start                        # Hardware stack in foreground (USB-C Baochip or --ble --pubkey)
+humbled daemon                       # Hardware stack in background (~/.humbled/logs/)
+humbled daemon --ble --pubkey <key>  # Background BLE-only mode (no local software private key)
+humbled simulator                    # DEV Baochip simulator (`DabaoEnclave`) in foreground
+humbled simulator --daemon           # DEV Baochip simulator in background (for Sandbox-Bao & Activity Monitor)
+humbled status                       # Inspect daemon/simulator status, PIDs & pending code
+humbled stop                         # Stop background daemon/simulator & clean up socket (`--daemon` optional)
+humbled ssh humbled-target           # Run OpenSSH & print 1P* code / auth link inline
+```
+
+#### Developer Scripts & Tasks
 On Windows (PowerShell):
 ```powershell
 powershell -ExecutionPolicy Bypass -File .\tools\windows\doctor.ps1
@@ -107,7 +122,7 @@ Host humbled-target
 ```
 
 ### 3. Live Workflow Overview
-Follow [docs/demo.md](docs/demo.md) (or open `https://app.humbled.ideomind.org` / `http://127.0.0.1:9999/`):
+Follow [docs/humbled/demo.md](docs/humbled/demo.md) (or open `https://app.humbled.ideomind.org` / `http://127.0.0.1:9999/`):
 - **Act 1 (Familiar CLI & Terminal PIN / BLE Sign):** `ssh-add -l` enumerates the hardware key; `humbled ssh humbled-target` (or stock `ssh humbled-target`) opens `/oauth/device?code=XXXXXX` or `/sign#req=...&tok=...` for wireless BLE hardware authorization.
 - **Act 2 (Explicit Click-to-Burn Authorization):** Browser opens `/oauth/device?code=...` with the code pre-filled. Clicking **Connect & Authorize** atomically burns the PIN in Dabao OWC memory and opens the visual matrix (`1P*`) with optional coordinator Auto-TOTP.
 - **Act 3 (Wireless BLE, USB Direct, or In-Browser WASM Sandbox):** Pair Chrome wirelessly to `firmware/esp32-ble-bridge` via Web Bluetooth, connect via local USB-C `humbled-agent`, or evaluate the real Rust enclave in-browser via `crates/wasm-enclave`.
@@ -142,19 +157,23 @@ task e2e:fullstack     # Self-contained OpenSSH + TOTP + Headless Playwright + D
 |---|---|
 | **[MOTIVATION.md](MOTIVATION.md)** | Why Humbled exists: developer workstation breaches, AI-era risk, and honest scope |
 | **[CHANGELOG.md](CHANGELOG.md)** | Version progression |
-| **[docs/status.md](docs/status.md)** | Acceptance checklist & verified test evidence |
-| **[docs/architecture.md](docs/architecture.md)** | System topology, state machine, Key Option A/Fallback & `HMBL` opcode table |
-| **[docs/v1.1.0-ble-spec.md](docs/v1.1.0-ble-spec.md)** | **v1.1.0** Wireless Web Bluetooth (BLE GATT) bridge specification & paste fallback |
-| **[docs/humbled-litepaper.md](docs/humbled-litepaper.md)** | **Humbled Technical Lite Paper** — `1P*` multi-hue design, hardware silicon limits, lifetime brute-force math & exponential step-down |
-| **[docs/1p-star-protocol.md](docs/1p-star-protocol.md)** | **1P\*** hardened protocol specification (`12`-hue mosaic, `4`-active legend, zero-time-reset escalation & `/api/admin/policy`) |
+| **[docs/README.md](docs/README.md)** | Full documentation index (`humbled/`, `protocols/`, `dabao/`, `hackathon/`, `audit/`) |
+| **[docs/hackathon/README.md](docs/hackathon/README.md)** | Dabao Hackathon overview, judging alignment & Office Hours No. 1 notes |
+| **[docs/humbled/status.md](docs/humbled/status.md)** | Acceptance checklist & verified test evidence |
+| **[docs/humbled/architecture.md](docs/humbled/architecture.md)** | System topology, state machine, Key Option A/Fallback & `HMBL` opcode table |
+| **[docs/protocols/v1.1.0-ble-spec.md](docs/protocols/v1.1.0-ble-spec.md)** | **v1.1.0** Wireless Web Bluetooth (BLE GATT) bridge specification & paste fallback |
+| **[docs/humbled/humbled-litepaper.md](docs/humbled/humbled-litepaper.md)** | **Humbled Technical Lite Paper** — `1P*` multi-hue design, hardware silicon limits, lifetime brute-force math & exponential step-down |
+| **[docs/protocols/1p-star-protocol.md](docs/protocols/1p-star-protocol.md)** | **1P\*** hardened protocol specification (`12`-hue mosaic, `4`-active legend, zero-time-reset escalation & `/api/admin/policy`) |
 | **[docs/audit/README.md](docs/audit/README.md)** | Public security audit registry (`v0.7` .. `v1.3.0` reports `001`–`009`) |
-| **[docs/threat-model.md](docs/threat-model.md)** | Threat matrix, constant-time dual-factor proofs & hosted scope boundaries |
-| **[docs/protocol.md](docs/protocol.md)** & **[docs/client-contract.md](docs/client-contract.md)** | Binary framing, JSON schemas, Multi-P cyclic indexing & REST contracts |
-| **[docs/authentication-v0.5.md](docs/authentication-v0.5.md)** & **[docs/development-seed-setup.md](docs/development-seed-setup.md)** | RFC 6238 TOTP augmentation, replay state & seed provisioning/rotation |
-| **[docs/demo.md](docs/demo.md)** & **[docs/deployment-matrix.md](docs/deployment-matrix.md)** | Step-by-step reproduction runbook & cross-platform target matrix |
-| **[docs/enterprise-firmware-customization.md](docs/enterprise-firmware-customization.md)** | Enterprise guide: fork the repo, build custom firmware, flash your own Dabao boards under GPLv3 |
-| **[docs/environment.md](docs/environment.md)**, **[docs/simulator-bringup.md](docs/simulator-bringup.md)** & **[docs/hosted-development.md](docs/hosted-development.md)** | Upstream Baochip BIO simulation (`smoke-trace.fst`, `blink-trace.fst`) & Xous hosted IPC |
-| **[docs/macos-dabao-setup.md](docs/macos-dabao-setup.md)** | macOS drivers, Homebrew/`uv`/Rust setup, UF2/serial flashing & UNIX socket SSH config for Baochip Dabao |
+| **[docs/humbled/threat-model.md](docs/humbled/threat-model.md)** | Threat matrix, constant-time dual-factor proofs & hosted scope boundaries |
+| **[docs/protocols/protocol.md](docs/protocols/protocol.md)** & **[docs/humbled/client-contract.md](docs/humbled/client-contract.md)** | Binary framing, JSON schemas, Multi-P cyclic indexing & REST contracts |
+| **[docs/protocols/authentication-v0.5.md](docs/protocols/authentication-v0.5.md)** & **[docs/dabao/development-seed-setup.md](docs/dabao/development-seed-setup.md)** | RFC 6238 TOTP augmentation, replay state & seed provisioning/rotation |
+| **[docs/humbled/demo.md](docs/humbled/demo.md)** & **[docs/humbled/deployment-matrix.md](docs/humbled/deployment-matrix.md)** | Step-by-step reproduction runbook & cross-platform target matrix |
+| **[docs/humbled/enterprise-firmware-customization.md](docs/humbled/enterprise-firmware-customization.md)** | Enterprise guide: fork the repo, build custom firmware, flash your own Dabao boards under GPLv3 |
+| **[docs/dabao/environment.md](docs/dabao/environment.md)**, **[docs/dabao/simulator-bringup.md](docs/dabao/simulator-bringup.md)** & **[docs/dabao/hosted-development.md](docs/dabao/hosted-development.md)** | Upstream Baochip BIO simulation (`smoke-trace.fst`, `blink-trace.fst`) & Xous hosted IPC |
+| **[docs/baochip/README.md](docs/baochip/README.md)** | Upstream Baochip-1x / Dabao reference hub (`baochip.com`, pinout, RTL, Xous OS) |
+| **[docs/humbled/hardware/README.md](docs/humbled/hardware/README.md)** | Hardware setup diagrams, ESP32 <-> Dabao circuit/pinout (`PB13`/`PB14`) & flashing |
+| **[docs/dabao/macos-dabao-setup.md](docs/dabao/macos-dabao-setup.md)** | macOS drivers, Homebrew/`uv`/Rust setup, UF2/serial flashing & UNIX socket SSH config for Baochip Dabao |
 
 ---
 
@@ -169,7 +188,7 @@ Connecting physical hardware requires:
 ## Security Disclaimer, Proximity Model & Roadmap
 
 - **Close-Proximity Hardware & Offline PWA UX:** Humbled assumes the Baochip hardware (USB or BLE GATT) is physically in close proximity to the user's workstation, so local loopback callbacks (`127.0.0.1`) and Apple AirDrop/iCloud-style terminal code checks (`/oauth/device` & `/sign`) defeat phishing and social engineering while keeping the Cloudflare-deployed console (`apps/web2`) Service Worker offline-ready.
-- **Zero-UX-Friction Stolen-Device Defense & Persistent Escalating Lock:** Normal round-to-round advances inside a valid `1P*` session incur **zero cooldown delay** (`30s/round` default), with **variadic rounds starting at `2`** (`max(2, len) + recent_failures` up to `30`). Baochip locks itself to **one active challenge session at a time** (`SignerError::Busy`), triggers **`2s -> 60s` backoff + `15m` lockouts**, latches **`+1` escalated round per wrong guess permanently (up to $30$ rounds / $5^{30}$ — NEVER resets after 24 hours)**, and immediately emits **`[SECURITY ALERT] BRUTEFORCE_ATTEMPT`** telemetry (surfaced in `/` and `/settings`). Clearing a full valid login steps escalated rounds down **exponentially** rather than resetting to `2` in one shot (**`30 -> 10 -> 5 -> 3 -> 2`** rounds). Every round draws **4 active hues out of 12** (`P(12,4) = 11,880` legends, `18.75% <= 20%` `Skip` parity) and enforces a hardware-TRNG re-iterated **Skip quota (`floor(rounds / 2)`)** so blind `Skip`-spam has **`0%`** success. Total **lifetime** brute-force probability (even under multi-year slow dripping) caps strictly below **`< 5.0%`** (at `2+` floor) / **`< 0.04%`** (at `5+` chars) before permanently saturating at $5^{30}$. See [`docs/humbled-litepaper.md`](docs/humbled-litepaper.md) and **revoke lost SSH public keys immediately**.
+- **Zero-UX-Friction Stolen-Device Defense & Persistent Escalating Lock:** Normal round-to-round advances inside a valid `1P*` session incur **zero cooldown delay** (`30s/round` default), with **variadic rounds starting at `2`** (`max(2, len) + recent_failures` up to `30`). Baochip locks itself to **one active challenge session at a time** (`SignerError::Busy`), triggers **`2s -> 60s` backoff + `15m` lockouts**, latches **`+1` escalated round per wrong guess permanently (up to $30$ rounds / $5^{30}$ — NEVER resets after 24 hours)**, and immediately emits **`[SECURITY ALERT] BRUTEFORCE_ATTEMPT`** telemetry (surfaced in `/` and `/settings`). Clearing a full valid login steps escalated rounds down **exponentially** rather than resetting to `2` in one shot (**`30 -> 10 -> 5 -> 3 -> 2`** rounds). Every round draws **4 active hues out of 12** (`P(12,4) = 11,880` legends, `18.75% <= 20%` `Skip` parity) and enforces a hardware-TRNG re-iterated **Skip quota (`floor(rounds / 2)`)** so blind `Skip`-spam has **`0%`** success. Total **lifetime** brute-force probability (even under multi-year slow dripping) caps strictly below **`< 5.0%`** (at `2+` floor) / **`< 0.04%`** (at `5+` chars) before permanently saturating at $5^{30}$. See [`docs/humbled/humbled-litepaper.md`](docs/humbled/humbled-litepaper.md) and **revoke lost SSH public keys immediately**.
 - **Future Optional Layer — Trusted Devices (Coming Soon):** Upcoming releases may introduce strictly **optional** **Add Trusted Device** / WebAuthn Passkeys / wrapped local workstation secret (`localStorage`) / optional 2FA controls to further lock down chip access without adding complexity to baseline `1P*`.
 
 ---

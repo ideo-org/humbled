@@ -475,6 +475,10 @@ fn handle_api_request(
                 let res = call_signer_empty(&cfg.signer_addr, Opcode::GetDabaoTelemetry);
                 send_rpc_result(stream, res, 500)
             }
+            "/api/activity" => {
+                let res = call_signer_empty(&cfg.signer_addr, Opcode::GetActivityStats);
+                send_rpc_result(stream, res, 500)
+            }
             "/api/events" | "/api/admin/events" => {
                 let correlation_id = req
                     .query
@@ -980,6 +984,9 @@ fn handle_api_request(
                 let palette_colors = body.get("palette_colors").and_then(|v| {
                     serde_json::from_value::<HashMap<String, String>>(v.clone()).ok()
                 });
+                let legend = body.get("legend").and_then(|v| {
+                    serde_json::from_value::<HashMap<String, String>>(v.clone()).ok()
+                });
                 let round_timeout_secs = body.get("round_timeout_secs").and_then(|v| v.as_u64());
                 let res = call_signer_json(
                     &cfg.signer_addr,
@@ -990,6 +997,7 @@ fn handle_api_request(
                         decoy_rounds_enabled,
                         key_comment,
                         palette_colors,
+                        legend,
                         round_timeout_secs,
                     },
                 );

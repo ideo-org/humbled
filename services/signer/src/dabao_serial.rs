@@ -121,14 +121,14 @@ impl DabaoSerialHardware {
         // Drain any stale pending bytes from console
         drain_pending(&mut guard);
 
-        let full_cmd = format!("{cmd}\r\n");
+        let full_cmd = format!("{cmd}\r");
         let bytes = full_cmd.as_bytes();
         for chunk in bytes.chunks(8) {
             guard
                 .write_all(chunk)
                 .map_err(|e| format!("Serial write failed on {}: {e}", self.port_path))?;
             let _ = guard.flush();
-            std::thread::sleep(Duration::from_millis(3));
+            std::thread::sleep(Duration::from_millis(10));
         }
 
         let deadline = Instant::now() + Duration::from_millis(timeout_ms);
@@ -144,23 +144,27 @@ impl DabaoSerialHardware {
                 Ok(n) => {
                     let chunk_str = String::from_utf8_lossy(&buf[..n]);
                     acc.push_str(&chunk_str);
-                    // Check complete lines for matching prefix
+                    // Check complete lines for matching prefix first
+                    let mut saw_stock_help = false;
                     for line in acc.lines() {
                         let clean = line.trim();
-                        if clean.starts_with("HUMBLED_ERR:") {
-                            return Err(clean.trim_start_matches("HUMBLED_ERR:").to_string());
-                        }
-                        if clean.contains("Commands: echo, ver") {
-                            return Err(
-                                "Connected Dabao is running stock dabao-console without `humbled` firmware. Flash apps.uf2 first."
-                                    .to_string(),
-                            );
-                        }
                         for prefix in expected_prefixes {
                             if let Some(pos) = clean.find(prefix) {
                                 return Ok(clean[pos..].to_string());
                             }
                         }
+                        if clean.starts_with("HUMBLED_ERR:") {
+                            return Err(clean.trim_start_matches("HUMBLED_ERR:").to_string());
+                        }
+                        if clean.contains("Commands: echo, ver") {
+                            saw_stock_help = true;
+                        }
+                    }
+                    if saw_stock_help {
+                        return Err(
+                            "Connected Dabao is running stock dabao-console without `humbled` firmware. Flash apps.uf2 first."
+                                .to_string(),
+                        );
                     }
                 }
                 Err(ref e) if e.kind() == std::io::ErrorKind::WouldBlock => continue,

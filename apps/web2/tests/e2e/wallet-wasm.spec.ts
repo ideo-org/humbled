@@ -37,26 +37,15 @@ test.describe('dApp Device Wallet Modal & Live Rust WASM Enclave E2E', () => {
 		await expect(page.getByText(/SIMULATED \/ SANDBOX ONLY · RUST WASM/i)).toBeVisible({
 			timeout: 10000
 		});
-		await expect(page.getByText(/1P\* Round Legend/i)).toBeVisible();
+		// Legend mapping must NEVER be shown on the challenge screen
+		await expect(page.getByText(/1P\* Round Legend/i)).toHaveCount(0);
 
-		// BaoSandbox hardware lab must stay hidden in WASM-only mode & Sandbox-Bao.app reports unsupported device
+		// BaoSandbox hardware lab and fake WASM glitch/tamper labs must NOT appear in Sandbox.app
 		await expect(page.getByTestId('bao-sandbox-section')).toHaveCount(0);
 		await expect(page.getByTestId('bao-sandbox-locked')).toBeVisible();
 		await expect(page.getByTestId('bao-sandbox-locked')).toContainText(/Unsupported device connected/i);
-
-		// Verify Dabao Silicon Telemetry tab receives real Rust WASM telemetry
-		await expect(page.getByText(/SECURE \(VOLTAGE: NOMINAL/i)).toBeVisible({
-			timeout: 5000
-		});
-
-		// Verify Attack Console executes live against Rust WASM (replay + tamper + reprovision)
-		await page.getByRole('tab', { name: /Attack Console/i }).click();
-		await page.getByRole('button', { name: /Launch Replay Test/i }).click();
-		await expect(page.getByText(/DEFENSE SUCCESS/i).first()).toBeVisible();
-		await page.getByRole('button', { name: /Trigger Silicon Tamper/i }).click();
-		await expect(page.getByText(/Active shield tripped/i)).toBeVisible();
-		await page.getByRole('button', { name: /Reprovision Enclave to Factory State/i }).click();
-		await expect(page.getByText(/RECOVERY SUCCESS/i)).toBeVisible();
+		await expect(page.getByRole('button', { name: /Simulate Glitch Attack/i })).toHaveCount(0);
+		await expect(page.getByRole('button', { name: /Trigger Silicon Tamper/i })).toHaveCount(0);
 
 		// Sandbox-Bao.app explicitly shows macOS prohibited dialog for unsupported WASM simulator
 		await page.goto('/sandbox-bao');
@@ -69,6 +58,9 @@ test.describe('dApp Device Wallet Modal & Live Rust WASM Enclave E2E', () => {
 		await expect(page.getByText(/WASM PIN:/i)).toBeVisible();
 		await page.getByRole('button', { name: /Connect & Authorize/i }).click();
 		await expect(page.getByText(/Hardware Verification Required/i)).toBeVisible({ timeout: 5000 });
+		// 1P* Auth.app must NEVER display any color-to-direction legend mapping
+		await expect(page.getByText(/1P\* Round Legend/i)).toHaveCount(0);
+		await expect(page.getByText(/Direction:/i)).toHaveCount(0);
 
 		// 4. Inspect Connected Device modal and Disconnect
 		await walletPill.click();
@@ -120,7 +112,7 @@ test.describe('dApp Device Wallet Modal & Live Rust WASM Enclave E2E', () => {
 		await expect(page.getByLabel('Primary navigation')).toHaveCount(0);
 	});
 
-	test('BaoSandbox appears on /sandbox only when a physical/local device is connected', async ({
+	test('Sandbox-Bao.app unlocks only when physical USB-C hardware is connected and disables on software/BLE', async ({
 		page
 	}) => {
 		await page.route('**/api/info', (route) =>
@@ -163,16 +155,20 @@ test.describe('dApp Device Wallet Modal & Live Rust WASM Enclave E2E', () => {
 		);
 
 		await page.goto('/sandbox');
+		await expect(page.getByTestId('bao-sandbox-usb-ready')).toBeVisible({ timeout: 5000 });
+		await expect(page.getByTestId('bao-sandbox-section')).toHaveCount(0);
+
+		await page.goto('/sandbox-bao');
 		const baoSection = page.getByTestId('bao-sandbox-section');
 		await expect(baoSection).toBeVisible({ timeout: 5000 });
-		await expect(baoSection).toContainText(/BaoSandbox · Connected Hardware Lab/i);
+		await expect(baoSection).toContainText(/BaoSandbox · USB-C Silicon Hardware Lab/i);
 		await expect(baoSection).toContainText(/OWC #1042/);
 
-		// Disconnecting hides BaoSandbox immediately
+		// Disconnecting hides BaoSandbox immediately and shows USB-C prompt
 		await page.getByTestId('connect-wallet-pill').click();
 		const dialog = page.getByRole('dialog', { name: /Humbled Device Connection/i });
 		await dialog.getByRole('button', { name: /^Disconnect$/i }).click();
 		await expect(baoSection).toHaveCount(0);
-		await expect(page.getByTestId('bao-sandbox-locked')).toBeVisible();
+		await expect(page.getByTestId('sandbox-bao-prohibited')).toBeVisible();
 	});
 });

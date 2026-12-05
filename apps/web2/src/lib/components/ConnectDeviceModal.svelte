@@ -43,6 +43,14 @@
 		}
 	}
 
+	async function handleConnectSimulator(url?: string) {
+		const ok = await deviceStore.connectSimulator(url);
+		if (ok) {
+			showSwitchOptions = false;
+			deviceStore.closeConnectModal();
+		}
+	}
+
 	async function handleConnectWasm() {
 		const ok = await deviceStore.connectWasm();
 		if (ok) {
@@ -193,7 +201,7 @@
 
 					{#if deviceStore.mode === 'wasm'}
 						<div class="p-3 rounded-xl border border-amber-500/35 bg-amber-500/10 text-[11px] font-mono text-amber-200 leading-relaxed">
-							<strong>Simulation Mode:</strong> Running the real Rust enclave compiled to WebAssembly in browser memory. Great for testing 1P*, tamper, and OWC — connect BLE or USB-C for real hardware SSH logins.
+							<strong>Simulation Mode:</strong> Running the Rust enclave compiled to WebAssembly in browser RAM. Great for testing 1P* visual challenges and WASM signing — connect USB-C for real Baochip hardware SSH &amp; silicon fault labs.
 						</div>
 					{/if}
 
@@ -265,7 +273,7 @@
 							</div>
 						</button>
 
-						<!-- Option 2: Local Agent / USB-C -->
+						<!-- Option 2: USB-C Hardware (Strict Physical Baochip Only) -->
 						<div class="p-4 rounded-xl border border-outline-variant/60 bg-surface-container-lowest space-y-3">
 							<div class="flex items-start justify-between gap-3">
 								<div class="flex items-start gap-3">
@@ -275,14 +283,14 @@
 									<div class="space-y-1">
 										<div class="flex items-center gap-2">
 											<span class="font-semibold text-sm text-on-surface">
-												Local Agent / USB-C
+												USB-C Hardware (Baochip Dabao)
 											</span>
 											<span class="px-2 py-0.5 rounded-full bg-surface-container border border-outline-variant/60 text-on-surface-variant font-mono text-[10px] uppercase">
-												Direct
+												Direct Silicon
 											</span>
 										</div>
 										<p class="text-xs text-on-surface-variant leading-relaxed">
-											Connect to a running <code class="font-mono text-on-surface">humbled-agent</code> or Dabao USB-C bridge on your laptop.
+											Connect to physical Baochip silicon via <code class="font-mono text-on-surface">humbled start</code> / <code class="font-mono text-on-surface">humbled daemon</code>. Never falls back to simulator.
 										</p>
 									</div>
 								</div>
@@ -292,7 +300,7 @@
 									onclick={() => handleConnectLocal(undefined)}
 									class="px-3 py-1.5 rounded-lg bg-surface-container hover:bg-primary-container hover:text-on-primary-container border border-outline-variant/70 font-mono text-xs font-semibold text-on-surface cursor-pointer transition-colors shrink-0 self-center"
 								>
-									{deviceStore.connectingTarget === 'local' ? 'Probing...' : 'Auto-Detect'}
+									{deviceStore.connectingTarget === 'local' ? 'Probing...' : 'Connect USB-C'}
 								</button>
 							</div>
 
@@ -306,7 +314,7 @@
 								<input
 									type="text"
 									bind:value={customRelayUrl}
-									placeholder="http://127.0.0.1:9999"
+									placeholder="http://127.0.0.1:44556"
 									aria-label="Local agent or ESP32 bridge URL"
 									class="flex-1 px-3 py-1.5 rounded-lg bg-surface-container border border-outline-variant/60 font-mono text-xs text-on-surface focus:outline-none focus:border-primary"
 								/>
@@ -320,7 +328,41 @@
 							</form>
 						</div>
 
-						<!-- Option 3: Browser WASM Enclave Emulator -->
+						<!-- Option 3: Baochip Simulator (Explicit Local Dev Simulator) -->
+						<button
+							type="button"
+							disabled={deviceStore.connecting}
+							onclick={() => handleConnectSimulator(undefined)}
+							class="w-full p-4 rounded-xl border text-left transition-all cursor-pointer disabled:opacity-50 group {deviceStore.mode === 'simulator'
+								? 'border-primary bg-primary/10'
+								: 'border-outline-variant/60 bg-surface-container-lowest hover:border-primary/50 hover:bg-surface-container'}"
+						>
+							<div class="flex items-start justify-between gap-3">
+								<div class="flex items-start gap-3">
+									<div class="h-10 w-10 rounded-xl bg-surface-container border border-outline-variant/60 flex items-center justify-center text-primary shrink-0">
+										<Icon name="terminal" class="w-5 h-5" />
+									</div>
+									<div class="space-y-1">
+										<div class="flex flex-wrap items-center gap-2">
+											<span class="font-semibold text-sm text-on-surface group-hover:text-primary transition-colors">
+												Baochip Simulator (Local Dev)
+											</span>
+											<span class="px-2 py-0.5 rounded-full bg-surface-container border border-outline-variant/60 text-on-surface-variant font-mono text-[10px] font-bold uppercase">
+												Dev Sim
+											</span>
+										</div>
+										<p class="text-xs text-on-surface-variant leading-relaxed">
+											Connect to <code class="font-mono text-on-surface">humbled simulator</code> (<code class="font-mono text-on-surface">DabaoEnclave</code>). Opens setup assistant if not running.
+										</p>
+									</div>
+								</div>
+								<span class="font-mono text-xs text-primary font-semibold shrink-0 self-center">
+									{deviceStore.connectingTarget === 'simulator' ? 'Checking...' : 'Connect →'}
+								</span>
+							</div>
+						</button>
+
+						<!-- Option 4: Browser WASM Enclave Emulator -->
 						<button
 							type="button"
 							disabled={deviceStore.connecting}
@@ -344,7 +386,7 @@
 											</span>
 										</div>
 										<p class="text-xs text-on-surface-variant leading-relaxed">
-											Runs the real Rust signer, 1P* engine, Dabao TRNG/OWC/Tamper &amp; Ed25519 directly in WebAssembly — zero setup required.
+											Runs the Rust signer, multi-round 1P* engine, &amp; Ed25519 challenge flow directly in WebAssembly RAM — zero hardware required.
 										</p>
 									</div>
 								</div>

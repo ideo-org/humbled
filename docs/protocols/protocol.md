@@ -70,7 +70,7 @@ All multi-byte integer fields are encoded in **Big-Endian (Network Byte Order)**
 | 25 | `0x19` | `UpdateAuthPolicy` | JSON `UpdateAuthPolicyPayload` | JSON `AuthPolicyInfo` | Updates `1P*` difficulty floors, decoy policy, or password (requires valid Admin `token`) |
 | 26 | `0x1A` | `CompleteOnboarding` | JSON `CompleteOnboardingPayload` | JSON `CompleteOnboardingResponse` | One-time hardware provisioning: sets `1P*` password, accessible 4-color palette & mints single Ed25519 SSH key (fails closed once sealed) |
 
-> See **[docs/1p-star-protocol.md](1p-star-protocol.md)** for the full `1P*` specification (per-round rotating TRNG legend, color-neutral UI rules, cyclic password indexing, decoy Skip rounds, exponential backoff, and adaptive failure escalation).
+> See **[docs/protocols/1p-star-protocol.md](1p-star-protocol.md)** for the full `1P*` specification (per-round rotating TRNG legend, color-neutral UI rules, cyclic password indexing, decoy Skip rounds, exponential backoff, and adaptive failure escalation).
 
 ---
 

@@ -794,6 +794,8 @@ class HumbledWebHandler(BaseHTTPRequestHandler):
                 payload["new_password"] = str(body["new_password"])
             if isinstance(body.get("palette_colors"), dict):
                 payload["palette_colors"] = body["palette_colors"]
+            if isinstance(body.get("legend"), dict):
+                payload["legend"] = body["legend"]
             if "round_timeout_secs" in body and body["round_timeout_secs"] is not None:
                 payload["round_timeout_secs"] = int(body["round_timeout_secs"])
             res = call_signer(self.signer_addr, OP_UPDATE_AUTH_POLICY, payload)
@@ -813,6 +815,8 @@ class HumbledWebHandler(BaseHTTPRequestHandler):
                 payload["key_comment"] = str(body["key_comment"])
             if isinstance(body.get("palette_colors"), dict):
                 payload["palette_colors"] = body["palette_colors"]
+            if isinstance(body.get("legend"), dict):
+                payload["legend"] = body["legend"]
             if "round_timeout_secs" in body and body["round_timeout_secs"] is not None:
                 payload["round_timeout_secs"] = int(body["round_timeout_secs"])
             res = call_signer(self.signer_addr, OP_COMPLETE_ONBOARDING, payload)

@@ -63,6 +63,7 @@ export interface CompleteOnboardingPayload {
 	decoy_rounds_enabled?: boolean;
 	key_comment?: string;
 	palette_colors?: Record<string, string>;
+	legend?: Record<string, Direction>;
 	round_timeout_secs?: number;
 }
 
@@ -247,4 +248,27 @@ export interface DiagnosticsResponse {
 	all_healthy: boolean;
 	diagnostics: DiagnosticItem[];
 	telemetry?: DabaoSiliconTelemetry;
+}
+
+export interface ActivityDayEntry {
+	date: string;
+	success_count: number;
+	failed_count: number;
+	max_difficulty_rounds: number;
+}
+
+export interface DifficultyPoint {
+	timestamp: number;
+	ssh_effective_rounds: number;
+	outcome: string;
+}
+
+export interface ActivityStatsResponse {
+	days: ActivityDayEntry[];
+	difficulty_history: DifficultyPoint[];
+	total_success_year: number;
+	total_failed_year: number;
+	current_ssh_rounds: number;
+	current_owc: number;
+	tampered: boolean;
 }

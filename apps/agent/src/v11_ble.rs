@@ -22,7 +22,7 @@ pub const MAX_V11_BODY_BYTES: usize = 16 * 1024;
 pub const MAX_PASTE_STRING_BYTES: usize = 4096;
 pub const PASTE_PREFIX: &str = "HMBL1:";
 
-/// BLE GATT UUIDs recorded in `docs/v1.1.0-ble-spec.md`.
+/// BLE GATT UUIDs recorded in `docs/protocols/v1.1.0-ble-spec.md`.
 pub const BLE_SERVICE_UUID: &str = "7a540001-686d-626c-6564-313130000001";
 pub const BLE_RX_CHAR_UUID: &str = "7a540001-686d-626c-6564-313130000002";
 pub const BLE_TX_CHAR_UUID: &str = "7a540001-686d-626c-6564-313130000003";

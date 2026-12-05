@@ -4,16 +4,37 @@
 //! Persists accepted steps to durable storage (`replay_state.json`) so a backend restart
 //! cannot silently clear accepted state and enable replay attacks.
 
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 #[cfg(not(target_arch = "wasm32"))]
 use std::fs;
 use std::io;
 use std::path::{Path, PathBuf};
 
+use humbled_protocol::{ActivityDayEntry, DifficultyPoint};
+
 #[derive(serde::Serialize, serde::Deserialize, Debug, Clone, Default)]
 pub struct ReplayStateData {
     pub last_accepted_step: Option<u64>,
     pub consumed_steps: BTreeSet<u64>,
+    #[serde(default)]
+    pub activity_days: BTreeMap<String, ActivityDayEntry>,
+    #[serde(default)]
+    pub difficulty_history: Vec<DifficultyPoint>,
+}
+
+/// Converts Unix timestamp (seconds) into UTC `YYYY-MM-DD` without external date crates.
+fn utc_date_from_epoch_secs(epoch_secs: u64) -> String {
+    let z = (epoch_secs / 86400) as i64 + 719468;
+    let era = if z >= 0 { z } else { z - 146096 } / 146097;
+    let doe = (z - era * 146097) as u64;
+    let yoe = (doe - doe / 1460 + doe / 36524 - doe / 146096) / 365;
+    let y = yoe as i64 + era * 400;
+    let doy = doe - (365 * yoe + yoe / 4 - yoe / 100);
+    let mp = (5 * doy + 2) / 153;
+    let d = doy - (153 * mp + 2) / 5 + 1;
+    let m = if mp < 10 { mp + 3 } else { mp - 9 };
+    let year = y + if m <= 2 { 1 } else { 0 };
+    format!("{year:04}-{m:02}-{d:02}")
 }
 
 #[derive(Debug, Clone)]
@@ -70,6 +91,66 @@ impl ReplayState {
         self.data.consumed_steps.retain(|&s| s >= cutoff);
 
         self.persist()
+    }
+
+    /// Records an authentication attempt (success or failure) into the 366-day activity
+    /// heatmap and difficulty history timeline, persisting immediately to durable storage.
+    pub fn record_auth_attempt(
+        &mut self,
+        epoch_secs: u64,
+        success: bool,
+        rounds: u32,
+        lockout: bool,
+    ) -> io::Result<()> {
+        let date = utc_date_from_epoch_secs(epoch_secs);
+        let cutoff_date = utc_date_from_epoch_secs(epoch_secs.saturating_sub(366 * 86400));
+
+        let entry = self
+            .data
+            .activity_days
+            .entry(date.clone())
+            .or_insert_with(|| ActivityDayEntry {
+                date,
+                success_count: 0,
+                failed_count: 0,
+                max_difficulty_rounds: rounds,
+            });
+        if success {
+            entry.success_count = entry.success_count.saturating_add(1);
+        } else {
+            entry.failed_count = entry.failed_count.saturating_add(1);
+        }
+        if rounds > entry.max_difficulty_rounds {
+            entry.max_difficulty_rounds = rounds;
+        }
+        self.data.activity_days.retain(|k, _| *k >= cutoff_date);
+
+        let outcome = if success {
+            "success"
+        } else if lockout {
+            "lockout"
+        } else {
+            "failed"
+        };
+        self.data.difficulty_history.push(DifficultyPoint {
+            timestamp: epoch_secs,
+            ssh_effective_rounds: rounds,
+            outcome: outcome.to_string(),
+        });
+        if self.data.difficulty_history.len() > 256 {
+            let excess = self.data.difficulty_history.len() - 256;
+            self.data.difficulty_history.drain(0..excess);
+        }
+
+        self.persist()
+    }
+
+    pub fn activity_days(&self) -> Vec<ActivityDayEntry> {
+        self.data.activity_days.values().cloned().collect()
+    }
+
+    pub fn difficulty_history(&self) -> Vec<DifficultyPoint> {
+        self.data.difficulty_history.clone()
     }
 
     /// Clears replay state (e.g. during credential seed rotation, FR-14).

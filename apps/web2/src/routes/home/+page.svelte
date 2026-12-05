@@ -5,7 +5,7 @@
 
 	const TARGET_URL = 'https://humbled.ideomind.org';
 	let reloadKey = $state(0);
-	let showLiveFrame = $state(true);
+	let showLiveFrame = $state(false);
 	let loaded = $state(false);
 </script>
 
@@ -117,9 +117,9 @@
 				<div class="grid grid-cols-1 md:grid-cols-3 gap-4">
 					<div class="rounded-xl border border-outline-variant/50 bg-surface-container p-4 space-y-1.5">
 						<div class="text-[11px] font-mono uppercase tracking-wider text-primary">01 • 1P* Anti-CCTV</div>
-						<h3 class="text-sm font-bold text-on-surface">Zero-Knowledge Pin Entry</h3>
+						<h3 class="text-sm font-bold text-on-surface">Zero-Knowledge Passphrase Entry</h3>
 						<p class="text-xs text-on-surface-variant leading-relaxed">
-							Per-round TRNG color rotation + Skip decoys defeat shoulder-surfing and camera capture.
+							TRNG 12-hue character shuffling, enclave-sealed legend, and cyclic Skip decoys defeat shoulder-surfing and camera capture.
 						</p>
 					</div>
 

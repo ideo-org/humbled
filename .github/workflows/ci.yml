@@ -99,6 +99,7 @@ jobs:
         with:
           name: ${{ matrix.artifact_name }}
           path: |
+            target/release/humbled.exe
             target/release/humbled-agent.exe
             target/release/humbled-signer.exe
             target/release/humbled-xous-bridge.exe
@@ -110,6 +111,7 @@ jobs:
         with:
           name: ${{ matrix.artifact_name }}
           path: |
+            target/release/humbled
             target/release/humbled-agent
             target/release/humbled-signer
             target/release/humbled-xous-bridge

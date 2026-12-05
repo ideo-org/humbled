@@ -19,10 +19,13 @@ test.describe('Keyboard-First Navigation & Shortcuts', () => {
 		const authBtn = page.getByRole('button', { name: /Authorize Cryptographic Signature/i });
 		await expect(authBtn).toBeEnabled();
 
-		// Submit with Enter key
+		// Submit Round 1 and Round 2 with Enter key (multi-round 1P* passphrase)
+		await page.keyboard.press('Enter');
+		await expect(page.getByText('R2/2')).toBeVisible();
+		await page.keyboard.press('ArrowRight');
 		await page.keyboard.press('Enter');
 
-		// Verify transition to terminal status (either Authorized or Refused depending on random mock char)
+		// Verify transition to terminal status (either Authorized or Refused)
 		await expect(
 			page.locator('text=AUTHENTICATION AUTHORIZED').or(page.locator('text=AUTHENTICATION REFUSED'))
 		).toBeVisible();

@@ -1,4 +1,5 @@
 import type {
+	ActivityStatsResponse,
 	ApiResponse,
 	AuthPolicyInfo,
 	ChallengeData,
@@ -45,12 +46,22 @@ async function fetchJsonOrNull<T>(url: string, init?: RequestInit): Promise<ApiR
 	}
 }
 
+function sanitizeChallengeResponse(res: ApiResponse<ChallengeData>): ApiResponse<ChallengeData> {
+	if (res.ok && res.data && 'legend' in res.data) {
+		const { legend: _omitted, ...rest } = res.data;
+		return { ...res, data: rest };
+	}
+	return res;
+}
+
 export async function claimDeviceCode(
 	code: string,
 	apiBase?: string
 ): Promise<ApiResponse<ChallengeData>> {
 	if (isWasmActive(apiBase)) {
-		return wasmEnclave.callOpcode<ChallengeData>(WASM_OP.CLAIM_DEVICE_CODE, { code });
+		return sanitizeChallengeResponse(
+			await wasmEnclave.callOpcode<ChallengeData>(WASM_OP.CLAIM_DEVICE_CODE, { code })
+		);
 	}
 	const base = resolveBase(apiBase);
 	try {
@@ -66,7 +77,7 @@ export async function claimDeviceCode(
 				error: `Hardware relay unavailable (HTTP ${res.status})`
 			};
 		}
-		return (await res.json()) as ApiResponse<ChallengeData>;
+		return sanitizeChallengeResponse((await res.json()) as ApiResponse<ChallengeData>);
 	} catch (err) {
 		return {
 			ok: false,
@@ -81,7 +92,9 @@ export async function fetchChallenge(
 	allowWasmFallback = false
 ): Promise<ApiResponse<ChallengeData>> {
 	if (isWasmActive(apiBase)) {
-		return wasmEnclave.callOpcode<ChallengeData>(WASM_OP.GET_CHALLENGE, { session_id: sessionId });
+		return sanitizeChallengeResponse(
+			await wasmEnclave.callOpcode<ChallengeData>(WASM_OP.GET_CHALLENGE, { session_id: sessionId })
+		);
 	}
 	const base = resolveBase(apiBase);
 	try {
@@ -91,9 +104,11 @@ export async function fetchChallenge(
 		const contentType = res.headers.get('content-type') || '';
 		if (!contentType.includes('application/json')) {
 			if (allowWasmFallback) {
-				return wasmEnclave.callOpcode<ChallengeData>(WASM_OP.GET_CHALLENGE, {
-					session_id: sessionId
-				});
+				return sanitizeChallengeResponse(
+					await wasmEnclave.callOpcode<ChallengeData>(WASM_OP.GET_CHALLENGE, {
+						session_id: sessionId
+					})
+				);
 			}
 			return {
 				ok: false,
@@ -103,12 +118,14 @@ export async function fetchChallenge(
 						: `Hardware relay returned HTTP ${res.status}`
 			};
 		}
-		return (await res.json()) as ApiResponse<ChallengeData>;
+		return sanitizeChallengeResponse((await res.json()) as ApiResponse<ChallengeData>);
 	} catch (err) {
 		if (allowWasmFallback) {
-			return wasmEnclave.callOpcode<ChallengeData>(WASM_OP.GET_CHALLENGE, {
-				session_id: sessionId
-			});
+			return sanitizeChallengeResponse(
+				await wasmEnclave.callOpcode<ChallengeData>(WASM_OP.GET_CHALLENGE, {
+					session_id: sessionId
+				})
+			);
 		}
 		return {
 			ok: false,
@@ -300,13 +317,25 @@ export async function fetchSessionStatus(
  */
 export function generateMockChallenge(options?: {
 	sessionId?: string;
+	round?: number;
+	totalRounds?: number;
 	timeoutSecs?: number;
 	secretChar?: string;
 	secretDirection?: Direction;
-}): { challenge: ChallengeData; correctDirection: Direction; secretChar: string } {
+	customLegend?: Record<string, Direction>;
+	customColors?: Record<string, string>;
+	allowSkip?: boolean;
+}): {
+	challenge: ChallengeData;
+	correctDirection: Direction;
+	secretChar: string;
+	legend: Record<string, Direction>;
+} {
 	const sessionId = options?.sessionId || `sess_${Math.random().toString(36).substring(2, 9)}`;
+	const round = options?.round ?? 1;
+	const totalRounds = options?.totalRounds ?? 1;
 	const timeoutSecs = options?.timeoutSecs ?? 60;
-	const secretChar = options?.secretChar || 'K';
+	const secretChar = options?.secretChar || 'h';
 
 	let domain = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789#$';
 	const cp = secretChar.codePointAt(0) ?? 0;
@@ -341,51 +370,71 @@ export function generateMockChallenge(options?: {
 
 	const directions: Direction[] = ['U', 'D', 'L', 'R'];
 	const allPalette: Array<[string, string]> = [
-		['yellow', '#F59E0B'],
-		['green', '#10B981'],
-		['blue', '#3B82F6'],
-		['red', '#EF4444'],
-		['purple', '#A855F7'],
-		['orange', '#F97316'],
-		['cyan', '#06B6D4'],
-		['pink', '#EC4899'],
-		['lime', '#84CC16'],
-		['indigo', '#818CF8'],
-		['teal', '#14B8A6'],
-		['coral', '#FB7185']
+		['yellow', '#D97706'],
+		['green', '#059669'],
+		['blue', '#2563EB'],
+		['red', '#DC2626'],
+		['purple', '#9333EA'],
+		['orange', '#EA580C'],
+		['cyan', '#0891B2'],
+		['pink', '#DB2777'],
+		['lime', '#65A30D'],
+		['indigo', '#4F46E5'],
+		['teal', '#0D9488'],
+		['coral', '#E11D48'],
+		['slate', '#475569'],
+		['sky', '#0284C7'],
+		['magenta', '#C026D3'],
+		['brown', '#92400E']
 	];
+	if (options?.customLegend) {
+		for (const k of Object.keys(options.customLegend)) {
+			if (k !== 'skip' && !allPalette.some(([name]) => name === k)) {
+				allPalette.push([k, options.customColors?.[k] || '#64748B']);
+			}
+		}
+	}
 	const shuffledPalette = [...allPalette];
 	for (let i = shuffledPalette.length - 1; i > 0; i--) {
 		const j = Math.floor(Math.random() * (i + 1));
 		[shuffledPalette[i], shuffledPalette[j]] = [shuffledPalette[j], shuffledPalette[i]];
 	}
-	const activeColors = shuffledPalette.slice(0, 4).map(([name]) => name);
-	const unmappedColors = shuffledPalette.slice(4).map(([name]) => name);
 
-	const shuffledDirs = [...directions];
-	for (let i = shuffledDirs.length - 1; i > 0; i--) {
-		const j = Math.floor(Math.random() * (i + 1));
-		[shuffledDirs[i], shuffledDirs[j]] = [shuffledDirs[j], shuffledDirs[i]];
+	let legend: Record<string, Direction>;
+	if (options?.customLegend && Object.keys(options.customLegend).length >= 4) {
+		legend = { ...options.customLegend, skip: 'S' };
+	} else {
+		const pickedFour = shuffledPalette.slice(0, 4).map(([name]) => name);
+		const shuffledDirs = [...directions];
+		for (let i = shuffledDirs.length - 1; i > 0; i--) {
+			const j = Math.floor(Math.random() * (i + 1));
+			[shuffledDirs[i], shuffledDirs[j]] = [shuffledDirs[j], shuffledDirs[i]];
+		}
+		legend = {
+			[pickedFour[0]]: shuffledDirs[0],
+			[pickedFour[1]]: shuffledDirs[1],
+			[pickedFour[2]]: shuffledDirs[2],
+			[pickedFour[3]]: shuffledDirs[3],
+			skip: 'S'
+		};
 	}
 
-	const legend: Record<string, Direction> = {
-		[activeColors[0]]: shuffledDirs[0],
-		[activeColors[1]]: shuffledDirs[1],
-		[activeColors[2]]: shuffledDirs[2],
-		[activeColors[3]]: shuffledDirs[3],
-		skip: 'S'
-	};
+	const activeColors = Object.entries(legend)
+		.filter(([k, v]) => k !== 'skip' && v !== 'S')
+		.map(([k]) => k);
+	const unmappedColors = allPalette
+		.map(([name]) => name)
+		.filter((name) => !activeColors.includes(name));
 
-	// Partition 64 chars evenly: 13 each across 4 active hues (52 -> ~20.3% per dir) + 12 across 8 unmapped hues (18.75% Skip <= 20%)
+	// Uniform multi-hue distribution across 64 tiles so bucket counts never leak active colors
 	const colorSlots: string[] = [];
-	for (const c of activeColors) {
-		for (let k = 0; k < 13; k++) colorSlots.push(c);
-	}
-	let extraIdx = 0;
-	while (colorSlots.length < 64) {
-		colorSlots.push(unmappedColors[extraIdx % unmappedColors.length]);
-		extraIdx++;
-	}
+	const nColors = Math.max(1, shuffledPalette.length);
+	const baseCount = Math.floor(charList.length / nColors);
+	const extra = charList.length % nColors;
+	shuffledPalette.forEach(([name], idx) => {
+		const count = baseCount + (idx < extra ? 1 : 0);
+		for (let k = 0; k < count; k++) colorSlots.push(name);
+	});
 	for (let i = colorSlots.length - 1; i > 0; i--) {
 		const j = Math.floor(Math.random() * (i + 1));
 		[colorSlots[i], colorSlots[j]] = [colorSlots[j], colorSlots[i]];
@@ -402,10 +451,21 @@ export function generateMockChallenge(options?: {
 	};
 
 	if (options?.secretDirection === 'S') {
-		ensureInSlot(secretChar, unmappedColors[0]);
+		ensureInSlot(secretChar, unmappedColors[0] || 'purple');
 	} else if (options?.secretDirection) {
-		const wantedColor = activeColors.find((c) => legend[c] === options.secretDirection) || activeColors[0];
+		const wantedColor =
+			activeColors.find((c) => legend[c] === options.secretDirection) || activeColors[0];
 		ensureInSlot(secretChar, wantedColor);
+	} else {
+		// Keep ~20% Skip parity when allowSkip !== false, otherwise force one of the 4 active colors
+		const shouldSkip = (options?.allowSkip ?? true) && Math.random() < 0.2;
+		if (!shouldSkip && activeColors.length > 0) {
+			const randomActive = activeColors[Math.floor(Math.random() * activeColors.length)];
+			ensureInSlot(secretChar, randomActive);
+		} else if (shouldSkip && unmappedColors.length > 0) {
+			const randomUnmapped = unmappedColors[Math.floor(Math.random() * unmappedColors.length)];
+			ensureInSlot(secretChar, randomUnmapped);
+		}
 	}
 
 	const colorBuckets: Record<string, string[]> = {};
@@ -439,13 +499,13 @@ export function generateMockChallenge(options?: {
 
 	const challenge: ChallengeData = {
 		session_id: sessionId,
-		round: 1,
+		round,
+		total_rounds: totalRounds,
 		grid: charList.join(''),
 		buckets,
 		color_groups: buckets,
 		color_buckets: colorBuckets,
 		colors: colorsMap,
-		legend,
 		expires_in_secs: timeoutSecs,
 		timeout_remaining_secs: timeoutSecs,
 		payload_digest: payloadDigest,
@@ -457,7 +517,8 @@ export function generateMockChallenge(options?: {
 	return {
 		challenge,
 		correctDirection: chosenDirection,
-		secretChar
+		secretChar,
+		legend
 	};
 }
 
@@ -500,7 +561,15 @@ export function isStandaloneEvalCodeBurned(code: string): boolean {
 
 export function claimStandaloneEvalCode(
 	rawCode: string
-): { ok: true; challenge: ChallengeData; correctDirection: Direction; secretChar: string } | { ok: false; reason: 'consumed' | 'invalid'; error: string } {
+):
+	| {
+			ok: true;
+			challenge: ChallengeData;
+			correctDirection: Direction;
+			passphrase: string;
+			legend: Record<string, Direction>;
+	  }
+	| { ok: false; reason: 'consumed' | 'invalid'; error: string } {
 	const clean = rawCode.replace(/[\s-]/g, '');
 	if (!/^\d{6}$/.test(clean)) {
 		return { ok: false, reason: 'invalid', error: 'Invalid 6-digit verification code format.' };
@@ -530,8 +599,20 @@ export function claimStandaloneEvalCode(
 			window.sessionStorage.setItem(EVAL_BURNED_KEY, JSON.stringify(burned));
 		}
 	}
-	const mock = generateMockChallenge({ secretChar: 'K', timeoutSecs: 60 });
-	return { ok: true, ...mock };
+	const passphrase = 'ha';
+	const mock = generateMockChallenge({
+		round: 1,
+		totalRounds: 2,
+		secretChar: passphrase[0],
+		timeoutSecs: 60
+	});
+	return {
+		ok: true,
+		challenge: mock.challenge,
+		correctDirection: mock.correctDirection,
+		passphrase,
+		legend: mock.legend
+	};
 }
 
 export async function startAdminSession(
@@ -609,9 +690,19 @@ export async function fetchAdminInfo(
 	}
 }
 
+function sanitizePolicyResponse(res: ApiResponse<AuthPolicyInfo>): ApiResponse<AuthPolicyInfo> {
+	if (res.ok && res.data && 'palette_colors' in res.data) {
+		const { palette_colors: _omitted, ...rest } = res.data;
+		return { ...res, data: rest };
+	}
+	return res;
+}
+
 export async function fetchAuthPolicy(apiBase?: string): Promise<ApiResponse<AuthPolicyInfo>> {
 	if (isWasmActive(apiBase)) {
-		return wasmEnclave.callOpcode<AuthPolicyInfo>(WASM_OP.GET_AUTH_POLICY);
+		return sanitizePolicyResponse(
+			await wasmEnclave.callOpcode<AuthPolicyInfo>(WASM_OP.GET_AUTH_POLICY)
+		);
 	}
 	const base = resolveBase(apiBase);
 	try {
@@ -622,7 +713,7 @@ export async function fetchAuthPolicy(apiBase?: string): Promise<ApiResponse<Aut
 		if (!contentType.includes('application/json')) {
 			return { ok: false, error: 'Auth policy unavailable' };
 		}
-		return await res.json();
+		return sanitizePolicyResponse((await res.json()) as ApiResponse<AuthPolicyInfo>);
 	} catch (err) {
 		return {
 			ok: false,
@@ -1031,6 +1122,27 @@ export async function updateTransportMode(
 		return {
 			ok: false,
 			error: err instanceof Error ? err.message : 'Network error updating transport mode'
+		};
+	}
+}
+
+export async function fetchActivityStats(
+	apiBase?: string
+): Promise<ApiResponse<ActivityStatsResponse>> {
+	const base = resolveBase(apiBase);
+	try {
+		const res = await fetch(`${base}/api/activity`, {
+			headers: { Accept: 'application/json' }
+		});
+		const contentType = res.headers.get('content-type') || '';
+		if (!contentType.includes('application/json')) {
+			return { ok: false, error: 'Activity endpoint unavailable' };
+		}
+		return await res.json();
+	} catch (err) {
+		return {
+			ok: false,
+			error: err instanceof Error ? err.message : 'Network error fetching hardware activity stats'
 		};
 	}
 }

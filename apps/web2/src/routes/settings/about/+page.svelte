@@ -1,6 +1,6 @@
 <script lang="ts">
 	import MotivationDoc from '$root/MOTIVATION.md';
-	import OnePStarSpecDoc from '$root/docs/1p-star-protocol.md';
+	import OnePStarSpecDoc from '$root/docs/protocols/1p-star-protocol.md';
 	import HumbledMark from '#lib/components/HumbledMark.svelte';
 	import Icon from '#lib/components/Icon.svelte';
 	import SettingsFrame from '#lib/components/SettingsFrame.svelte';

@@ -2,7 +2,7 @@
 """
 Humbled v1.1.0 Physical ESP32 BLE GATT Bridge Test (via macOS CoreBluetooth / bleak)
 
-Tests the BLE GATT service (docs/v1.1.0-ble-spec.md):
+Tests the BLE GATT service (docs/protocols/v1.1.0-ble-spec.md):
   - Service: 7a540001-686d-626c-6564-313130000001
   - RX:      7a540001-686d-626c-6564-313130000002 (Write / Write NR)
   - TX:      7a540001-686d-626c-6564-313130000003 (Notify / Read)

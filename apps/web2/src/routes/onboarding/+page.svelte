@@ -12,41 +12,49 @@
 		generateMockChallenge
 	} from '#lib/stores/api.js';
 	import {
-		PALETTE_PRESETS,
-		SLOT_ORDER,
-		SLOT_SHAPES,
-		generateParallelRandomPalettes,
+		ALL_COLOR_KEYS,
+		ALL_VISUAL_COLORS,
+		CARDINAL_DIRECTIONS,
 		paletteStore,
-		simulateCvdHex,
-		type PalettePreset,
-		type SlotKey
+		pickRandomFourColors,
+		type CardinalDirection
 	} from '#lib/stores/palette.svelte.js';
 	import { deviceStore } from '#lib/stores/device.svelte.js';
 	import { relayStore } from '#lib/stores/relay.svelte.js';
 	import type { ChallengeData, Direction, SignerInfo } from '#lib/types/protocol.js';
 
 	type StepNum = 1 | 2 | 3 | 4;
-	type VisionSimMode = 'normal' | 'protanopia' | 'deuteranopia' | 'tritanopia';
 
 	let step = $state<StepNum>(1);
 	let isRelayOnline = $state<boolean | null>(null);
 	let backendOnboarded = $state<boolean>(false);
 	let signerInfo = $state<SignerInfo | null>(null);
 
-	// Step 1: Accessible Palette & Color Swapping
-	let parallelCandidates = $state<PalettePreset[]>(generateParallelRandomPalettes(4, true));
-	let onlyColorblindSafe = $state<boolean>(true);
-	let swapSource = $state<SlotKey | null>(null);
-	let visionSim = $state<VisionSimMode>('normal');
-	let shufflePulse = $state<number>(0);
+	// Step 1: Color Selection (ephemeral in-memory only; never stored in localStorage)
+	let colorShufflePulse = $state<number>(0);
+	let colorBlindFilter = $state<boolean>(false);
+	let draftCustomHex = $state<string>('#64748B');
+	let draftCustomName = $state<string>('');
+	const CVD_SAFE_COLOR_KEYS = [
+		'yellow',
+		'blue',
+		'teal',
+		'orange',
+		'indigo',
+		'pink',
+		'coral',
+		'purple',
+		'slate',
+		'sky',
+		'magenta',
+		'brown'
+	] as const;
+	const visibleColorKeys = $derived([
+		...(colorBlindFilter ? [...CVD_SAFE_COLOR_KEYS] : ALL_COLOR_KEYS),
+		...paletteStore.customColors.map((c) => c.key)
+	]);
 
-	// Step 2: Dynamic Per-Round Legend Preview
-	let previewLegend = $state<Record<SlotKey, Direction>>({
-		yellow: 'U',
-		green: 'D',
-		blue: 'R',
-		red: 'L'
-	});
+	// Step 2: One-Time Memorized Direction Legend
 	let legendSpinCount = $state<number>(0);
 
 	// Step 3: Password + Single Key Identity
@@ -71,44 +79,51 @@
 	let sealError = $state<string | null>(null);
 	let copiedField = $state<string | null>(null);
 
-	const audit = $derived(paletteStore.audit);
-	const isAlreadySealed = $derived(backendOnboarded || Boolean(paletteStore.onboardingSeal?.sealed));
-	let colorBlindComingSoon = $state<boolean>(false);
+	const isPhysicalMode = $derived(deviceStore.isHardwareOrSimulator);
+	const isBleBlocked = $derived(deviceStore.mode === 'ble');
+	const isAlreadySealed = $derived(
+		isPhysicalMode
+			? backendOnboarded
+			: backendOnboarded || paletteStore.wasmOnboarded || Boolean(paletteStore.onboardingSeal?.sealed)
+	);
+	const hasFourColors = $derived(paletteStore.selectedColors.length === 4);
 	const passwordChars = $derived(Array.from(passwordInput));
 	const isPasswordValid = $derived(passwordChars.length >= 1 && passwordChars.length <= 64);
 	const verifyTotalRounds = $derived(Math.max(2, passwordChars.length));
 
 	const gameTips = $derived<Record<StepNum, { badge: string; title: string; body: string }>>({
 		1: {
-			badge: 'PRO TIP • ANTI-CCTV PALETTE',
-			title: 'Pick any 4 high-contrast colors you love.',
-			body: '1P* never locks you to red/green/blue/yellow. Every quadrant also carries a distinct geometric shape (◆ ▲ ■ ●) and passes Protanopia, Deuteranopia, and Tritanopia contrast checks.'
+			badge: 'STEP 1 • CHOOSE 4 COLORS OUT OF 12',
+			title: 'Pick any 4 distinct hues you can easily remember.',
+			body: 'The 1P* grid always shows all 12 hues uniformly. Only you and your Baochip know which 4 hues belong to your secret legend — the other 8 hues mean Skip (S). Nothing is saved to browser storage.'
 		},
 		2: {
-			badge: 'PRO TIP • PER-ROUND TRNG ROTATION',
-			title: 'The direction legend scrambles on every round.',
-			body: 'Even if a camera films every keystroke, Up/Down/Left/Right maps to a fresh TRNG color assignment each round while the keypad stays color-neutral — collapsing camera correlation to zero.'
+			badge: 'STEP 2 • MEMORIZE ONCE (NEVER STORED IN BROWSER)',
+			title: 'Map your 4 colors to Up, Down, Left, and Right and memorize them.',
+			body: 'Once sealed inside Baochip, this direction mapping NEVER leaves the chip and is NEVER shown again in 1P* Auth.app or Onboarding.app. Only your human memory knows it.'
 		},
 		3: {
-			badge: 'PRO TIP • CYCLIC PASSWORDS + DECOYS',
+			badge: 'STEP 3 • CYCLIC PASSWORDS + DECOYS',
 			title: 'Short or multi-character, your length stays hidden.',
 			body: '1P* indexes your secret cyclically across N rounds (e.g. "ha" across 3 rounds checks h → a → h) and injects Skip (S) decoys so eavesdroppers cannot deduce passphrase length.'
 		},
 		4: {
-			badge: 'FINAL CHECK • CRACK FULL PASSPHRASE & SEAL',
-			title: `Crack ${verifyTotalRounds} live rounds across your entire passphrase.`,
-			body: 'Every character of your secret (minimum 2 rounds, covering your whole passphrase) is tested with your chosen palette and freshly rotated TRNG legends before minting your immutable key.'
+			badge: 'FINAL CHECK • SOLVE FROM MEMORY & SEAL',
+			title: `Verify ${verifyTotalRounds} rounds from memory before sealing your key.`,
+			body: 'Use your memorized 4-color → direction mapping against the 12-hue light-canvas grid (no legend will be displayed during auth). Once sealed, your secret palette & legend stay locked inside Baochip.'
 		}
 	});
 
-	onMount(async () => {
-		refreshRandomLegend();
-		await deviceStore.whenReady();
+	async function refreshRelayStatus() {
 		if (deviceStore.mode === 'disconnected' && !relayStore.apiBase) {
 			isRelayOnline = false;
 			return;
 		}
-		const apiTarget = deviceStore.mode === 'wasm' ? undefined : relayStore.apiBase || undefined;
+		if (deviceStore.mode === 'wasm') {
+			isRelayOnline = false;
+			return;
+		}
+		const apiTarget = relayStore.apiBase || undefined;
 		const [infoRes, policyRes] = await Promise.all([
 			fetchSignerInfo(apiTarget),
 			fetchAuthPolicy(apiTarget)
@@ -121,41 +136,58 @@
 		}
 		if (policyRes.ok && policyRes.data) {
 			backendOnboarded = Boolean(policyRes.data.onboarded);
-			if (policyRes.data.onboarded && policyRes.data.palette_colors) {
-				paletteStore.applyServerHexMap(policyRes.data.palette_colors);
-			}
+		}
+	}
+
+	onMount(async () => {
+		await deviceStore.whenReady();
+		await refreshRelayStatus();
+	});
+
+	$effect(() => {
+		const mode = deviceStore.mode;
+		const api = relayStore.apiBase;
+		if (mode === 'local' || mode === 'ble' || (mode !== 'wasm' && Boolean(api))) {
+			void refreshRelayStatus();
 		}
 	});
 
-	function refreshParallelPalettes() {
-		shufflePulse++;
-		parallelCandidates = generateParallelRandomPalettes(4, onlyColorblindSafe);
+	function pickFourRandom() {
+		colorShufflePulse++;
+		if (colorBlindFilter) {
+			const pool = [...CVD_SAFE_COLOR_KEYS];
+			for (let i = pool.length - 1; i > 0; i--) {
+				const j = Math.floor(Math.random() * (i + 1));
+				[pool[i], pool[j]] = [pool[j], pool[i]];
+			}
+			paletteStore.setSelectedFour(pool.slice(0, 4));
+		} else {
+			paletteStore.setSelectedFour(pickRandomFourColors());
+		}
 	}
 
-	function handleSlotClickForSwap(slot: SlotKey) {
-		if (!swapSource) {
-			swapSource = slot;
-			return;
+	function handleColorBlindToggle() {
+		if (colorBlindFilter) {
+			const cvdSet = new Set<string>([
+				...CVD_SAFE_COLOR_KEYS,
+				...paletteStore.customColors.map((c) => c.key)
+			]);
+			const invalidSelected = paletteStore.selectedColors.some((c) => !cvdSet.has(c));
+			if (invalidSelected || paletteStore.selectedColors.length < 4) {
+				pickFourRandom();
+			}
 		}
-		if (swapSource !== slot) {
-			paletteStore.swapSlots(swapSource, slot);
-		}
-		swapSource = null;
 	}
 
-	function refreshRandomLegend() {
+	function handleAddCustomColor() {
+		paletteStore.addCustomColor(draftCustomName, draftCustomHex);
+		draftCustomName = '';
+		draftCustomHex = '#64748B';
+	}
+
+	function shuffleDirections() {
 		legendSpinCount++;
-		const dirs: Direction[] = ['U', 'D', 'L', 'R'];
-		for (let i = dirs.length - 1; i > 0; i--) {
-			const j = Math.floor(Math.random() * (i + 1));
-			[dirs[i], dirs[j]] = [dirs[j], dirs[i]];
-		}
-		previewLegend = {
-			yellow: dirs[0],
-			green: dirs[1],
-			blue: dirs[2],
-			red: dirs[3]
-		};
+		paletteStore.shuffleDirectionMapping();
 	}
 
 	const dirInfo: Record<Direction, { label: string; arrow: string }> = {
@@ -171,8 +203,11 @@
 		const target = chars[(roundNum - 1) % chars.length];
 		const mock = generateMockChallenge({
 			secretChar: target,
-			timeoutSecs: roundTimeoutSecs * verifyTotalRounds
+			timeoutSecs: roundTimeoutSecs * verifyTotalRounds,
+			customLegend: paletteStore.colorToDirection,
+			customColors: { ...paletteStore.hexMap }
 		});
+		mock.challenge.colors = { ...paletteStore.hexMap };
 		mock.challenge.round = roundNum;
 		mock.challenge.total_rounds = verifyTotalRounds;
 		crackChallenge = mock.challenge;
@@ -199,7 +234,7 @@
 			const next = crackRound + 1;
 			crackFeedback = {
 				ok: true,
-				msg: `Round ${crackRound} locked in. Rotating TRNG legend for round ${next} of ${verifyTotalRounds}...`
+				msg: `Round ${crackRound} locked in. Preparing round ${next} of ${verifyTotalRounds}...`
 			};
 			crackRound = next;
 			buildCrackRound(next);
@@ -210,7 +245,7 @@
 		if (nextFailed) {
 			crackFeedback = {
 				ok: false,
-				msg: `Authentication failed across ${verifyTotalRounds} rounds — verify your full passphrase and rotating legends, then try again.`
+				msg: `Authentication failed across ${verifyTotalRounds} rounds — verify your memorized 4-color legend and passphrase, then try again.`
 			};
 			crackRound = 1;
 			crackFailedDuringRun = false;
@@ -219,7 +254,7 @@
 			crackCompleted = true;
 			crackFeedback = {
 				ok: true,
-				msg: `Cracked all ${verifyTotalRounds}/${verifyTotalRounds} rounds across your full passphrase! Ready to seal device.`
+				msg: `Cracked all ${verifyTotalRounds}/${verifyTotalRounds} rounds from memory! Ready to seal device.`
 			};
 		}
 	}
@@ -229,16 +264,32 @@
 			sealError = 'Enter a secret passphrase between 1 and 64 characters.';
 			return;
 		}
+		if (!hasFourColors) {
+			sealError = 'Select exactly 4 distinct colors in Step 1 before sealing.';
+			return;
+		}
 		sealError = null;
 		isSealing = true;
 
-		if (isRelayOnline) {
+		const sealedLegend = { ...paletteStore.colorToDirection };
+		if (deviceStore.mode === 'ble') {
+			isSealing = false;
+			sealError =
+				'Physical Baochip onboarding requires a direct USB-C connection (humbled-signer --hardware). Wireless BLE only supports signing after onboarding.';
+			return;
+		}
+		const useHardwareRelay =
+			deviceStore.isLocalRelay ||
+			(deviceStore.mode !== 'wasm' && (isRelayOnline === true || Boolean(relayStore.apiBase)));
+
+		if (useHardwareRelay) {
 			const res = await completeOnboarding(
 				{
 					password: passwordInput,
 					ssh_min_rounds: sshMinRounds,
 					decoy_rounds_enabled: decoyRoundsEnabled,
 					key_comment: keyComment.trim() || 'enterprise@humbled-chip',
+					legend: sealedLegend,
 					palette_colors: { ...paletteStore.hexMap },
 					round_timeout_secs: roundTimeoutSecs
 				},
@@ -254,6 +305,9 @@
 				...(signerInfo ?? {}),
 				public_key: res.data.public_key
 			};
+			// Immediately wipe passphrase & secret legend from browser memory
+			passwordInput = '';
+			crackChallenge = null;
 			paletteStore.sealOnboarding({
 				sealed: true,
 				sealedAt: new Date().toISOString(),
@@ -275,7 +329,7 @@
 			ssh_min_rounds: sshMinRounds,
 			decoy_rounds_enabled: decoyRoundsEnabled,
 			key_comment: keyComment.trim() || 'wasm-sim@humbled-enclave',
-			palette_colors: { ...paletteStore.hexMap },
+			legend: sealedLegend,
 			round_timeout_secs: roundTimeoutSecs
 		});
 		isSealing = false;
@@ -288,15 +342,21 @@
 			...(signerInfo ?? {}),
 			public_key: wasmRes.data.public_key
 		};
-		paletteStore.sealOnboarding({
-			sealed: true,
-			sealedAt: new Date().toISOString(),
-			fingerprint: wasmRes.data.public_key.fingerprint,
-			authorizedKeysLine: wasmRes.data.public_key.authorized_keys_line,
-			sshMinRounds: wasmRes.data.policy.ssh_min_rounds,
-			decoyRoundsEnabled: wasmRes.data.policy.decoy_rounds_enabled,
-			roundTimeoutSecs: wasmRes.data.policy.round_timeout_secs ?? roundTimeoutSecs
-		});
+		// Immediately wipe passphrase & secret legend from browser memory
+		passwordInput = '';
+		crackChallenge = null;
+		paletteStore.sealOnboarding(
+			{
+				sealed: true,
+				sealedAt: new Date().toISOString(),
+				fingerprint: wasmRes.data.public_key.fingerprint,
+				authorizedKeysLine: wasmRes.data.public_key.authorized_keys_line,
+				sshMinRounds: wasmRes.data.policy.ssh_min_rounds,
+				decoyRoundsEnabled: wasmRes.data.policy.decoy_rounds_enabled,
+				roundTimeoutSecs: wasmRes.data.policy.round_timeout_secs ?? roundTimeoutSecs
+			},
+			{ persistWasm: true }
+		);
 	}
 
 	function copyText(value: string, id: string) {
@@ -310,11 +370,13 @@
 
 	const sealedPubKey = $derived(
 		signerInfo?.public_key?.authorized_keys_line ||
+			(deviceStore.mode === 'wasm' ? deviceStore.authorizedKeysLine : '') ||
 			paletteStore.onboardingSeal?.authorizedKeysLine ||
 			''
 	);
 	const sealedFingerprint = $derived(
 		signerInfo?.public_key?.fingerprint ||
+			(deviceStore.mode === 'wasm' ? deviceStore.fingerprint : '') ||
 			paletteStore.onboardingSeal?.fingerprint ||
 			''
 	);
@@ -327,29 +389,30 @@
 <WindowFrame
 	title="Onboarding.app"
 	subtitle="1P* Key Sealing"
-	badge={isAlreadySealed ? 'SEALED' : `STEP ${step} / 4`}
+	badge={isAlreadySealed ? 'DISABLED · ALREADY COMPLETED' : `STEP ${step} / 4`}
 >
-<div class="max-w-4xl mx-auto space-y-6 py-1">
+<div class="w-full space-y-6 py-1">
 	{#if isAlreadySealed}
-		<!-- One-Time Onboarding Complete & Sealed View -->
+		<!-- One-Time Onboarding Complete & Permanently Disabled View (No reset, no secret palette/legend) -->
 		<section
 			in:fly={{ y: 12, duration: 260 }}
-			class="rounded-2xl border border-primary/40 bg-surface-container-low p-6 sm:p-8 shadow-2xl space-y-6"
+			data-testid="onboarding-completed-disabled"
+			class="rounded-2xl border border-outline-variant/70 bg-surface-container-low p-6 sm:p-8 shadow-2xl space-y-6"
 		>
 			<div class="flex flex-col sm:flex-row sm:items-center justify-between gap-4 border-b border-outline-variant/40 pb-5">
 				<div class="flex items-start gap-4">
-					<div class="h-12 w-12 rounded-xl bg-primary/15 border border-primary/40 flex items-center justify-center text-primary shrink-0">
-						<Icon name="verified" class="w-6 h-6" />
+					<div class="h-12 w-12 rounded-xl bg-surface-container border border-outline-variant/60 flex items-center justify-center text-primary shrink-0">
+						<Icon name="lock" class="w-6 h-6" />
 					</div>
 					<div class="space-y-1">
 						<span class="text-[11px] font-mono uppercase tracking-[0.2em] text-primary">
-							One-Time Provisioning Sealed
+							Write-Once Provisioning Disabled • Already Completed
 						</span>
 						<h2 class="text-xl sm:text-2xl font-bold tracking-tight text-on-surface">
-							Hardware Enclave Ready for SSH
+							Onboarding Already Completed
 						</h2>
 						<p class="text-xs text-on-surface-variant leading-relaxed">
-							Onboarding runs once. Your 1P* credential, accessible 4-color palette, and single immutable Ed25519 identity are sealed inside Dabao storage.
+							Onboarding runs strictly once per device and is now disabled. Your 1P* passphrase, 4-color selection, and direction mapping are sealed inside {isPhysicalMode ? 'Baochip silicon' : 'WASM enclave lock'} — users cannot reset, edit, or replay onboarding from this app.
 						</p>
 					</div>
 				</div>
@@ -381,47 +444,32 @@
 					<pre class="p-2.5 rounded-lg bg-surface-container text-[11px] font-mono text-on-surface overflow-x-auto">{sealedPubKey || 'Configured inside hardware enclave'}</pre>
 				</div>
 
-				<div class="p-4 rounded-xl bg-surface-container-lowest border border-outline-variant/50 space-y-3">
-					<div class="flex items-center justify-between text-[11px] font-mono text-on-surface-variant">
-						<span class="uppercase tracking-wider">Active Accessible 1P* Palette</span>
-						<span class="text-primary">{audit.scoreLabel}</span>
+				<div class="p-4 rounded-xl bg-surface-container-lowest border border-outline-variant/60 space-y-3 flex flex-col justify-between">
+					<div class="space-y-2">
+						<div class="flex items-center gap-2 text-[11px] font-mono uppercase tracking-wider text-on-surface">
+							<Icon name="verified" class="w-4 h-4 text-primary shrink-0" />
+							<span>Onboarding Disabled • Secrets Non-Exportable</span>
+						</div>
+						<p class="text-xs text-on-surface-variant leading-relaxed">
+							Your 4 chosen colors, <code class="font-mono text-on-surface">U / D / L / R</code> legend, and passphrase never leave the enclave after sealing. Only your non-secret completion status is retained.
+						</p>
 					</div>
-					<div class="grid grid-cols-2 gap-2">
-						{#each SLOT_ORDER as slotKey}
-							{@const s = paletteStore.slots[slotKey]}
-							<div class="flex items-center gap-2.5 px-3 py-2 rounded-lg border border-outline-variant/40 bg-surface-container">
-								<span class="h-3.5 w-3.5 rounded-full shrink-0" style="background-color: {s.hex};"></span>
-								<div class="min-w-0">
-									<div class="text-xs font-mono font-semibold text-on-surface truncate">
-										{SLOT_SHAPES[slotKey]} {s.name}
-									</div>
-									<div class="text-[10px] font-mono text-outline">{s.hex}</div>
-								</div>
+					<div class="text-[11px] font-mono text-outline border-t border-outline-variant/40 pt-2 space-y-1">
+						<div>Secret material in browser storage: <span class="text-primary font-semibold">0 bytes</span></div>
+						{#if !isPhysicalMode}
+							<div class="text-on-surface-variant">
+								Browser WASM note: keys live in ephemeral RAM (a page reload issues a fresh WASM identity, while Onboarding.app remains permanently locked).
 							</div>
-						{/each}
+						{/if}
 					</div>
 				</div>
 			</div>
 
 			<div class="flex flex-wrap items-center justify-between gap-3 pt-3 border-t border-outline-variant/40 text-xs text-on-surface-variant">
 				<span>
-					Re-provisioning requires a physical hardware <code class="font-mono text-on-surface">ResetEnclave</code> wipe.
+					Onboarding flow is locked (already completed) and cannot be reset by users.
 				</span>
-				<div class="flex items-center gap-3">
-					{#if !backendOnboarded}
-						<button
-							type="button"
-							onclick={() => {
-								paletteStore.clearOnboardingSeal();
-								step = 1;
-							}}
-							class="px-3 py-1.5 rounded-lg border border-outline-variant/60 bg-surface-container hover:bg-surface-container-high text-xs font-mono text-on-surface cursor-pointer"
-						>
-							Reset Standalone Preview
-						</button>
-					{/if}
-					<a href="/" class="text-primary font-mono hover:underline">← Back to Overview</a>
-				</div>
+				<a href="/" class="text-primary font-mono hover:underline">← Back to Overview</a>
 			</div>
 		</section>
 	{:else}
@@ -436,7 +484,7 @@
 					Initialize Your Dabao Key
 				</h2>
 				<p class="text-xs sm:text-sm text-on-surface-variant">
-					Configure an accessible 4-color palette, set your 1P* passphrase, practice the rotating TRNG legend, and mint one permanent SSH key.
+					Pick 4 colors from 12, memorize your direction legend, set your 1P* passphrase, and seal them into Baochip once.
 				</p>
 			</div>
 
@@ -445,7 +493,7 @@
 					{ n: 1 as StepNum, label: 'Colors' },
 					{ n: 2 as StepNum, label: 'Legend' },
 					{ n: 3 as StepNum, label: 'Secret' },
-					{ n: 4 as StepNum, label: 'Crack & Mint' }
+					{ n: 4 as StepNum, label: 'Verify & Seal' }
 				] as item (item.n)}
 					<button
 						type="button"
@@ -463,14 +511,14 @@
 			</div>
 		</div>
 
-		<!-- Game-Style Animated Tip Banner -->
+		<!-- Animated Tip Banner -->
 		{#key step}
 			{@const tip = gameTips[step]}
 			<div
 				in:fly={{ y: -8, duration: 220 }}
 				class="rounded-xl border border-primary/35 bg-gradient-to-r from-primary/10 via-surface-container-low to-surface-container-low p-4 flex items-start gap-3.5 shadow-md"
 			>
-				<div class="h-8 w-8 rounded-lg bg-primary/15 border border-primary/35 flex items-center justify-center text-primary shrink-0 animate-pulse">
+				<div class="h-8 w-8 rounded-lg bg-primary/15 border border-primary/35 flex items-center justify-center text-primary shrink-0">
 					<Icon name="developer_board" class="w-4 h-4" />
 				</div>
 				<div class="space-y-0.5">
@@ -486,239 +534,140 @@
 		<!-- Step Card -->
 		<div class="rounded-2xl border border-outline-variant/60 bg-surface-container-low p-5 sm:p-7 shadow-2xl">
 			{#if step === 1}
-				<div in:fade={{ duration: 180 }} class="space-y-6">
-					<!-- Curated Presets -->
-					<div class="space-y-2.5">
-						<div class="flex flex-wrap items-center justify-between gap-2">
+				<div in:fade={{ duration: 180 }} class="space-y-5">
+					<div class="flex flex-wrap items-center justify-between gap-3">
+						<div class="space-y-1">
 							<h3 class="text-sm font-bold font-mono uppercase tracking-wider text-on-surface">
-								1. Choose Presets or Swap Any 4 Quadrant Colors
+								1. Pick Any 4 Colors From the {ALL_COLOR_KEYS.length}-Hue Grid
 							</h3>
-							<span class="px-2.5 py-0.5 rounded-full text-[11px] font-mono border {audit.passesAll
-								? 'bg-primary/10 text-primary border-primary/40'
-								: 'bg-[var(--color-wasm-bg)] text-[var(--color-wasm)] border-[var(--color-wasm-border)]'}">
-								CVD Audit: {audit.scoreLabel} ({audit.minBgContrast}:1 contrast)
-							</span>
+							<p class="text-xs text-on-surface-variant">
+								Selected: <strong class="text-primary font-mono">{paletteStore.selectedColors.length} / 4</strong>.
+								All {ALL_COLOR_KEYS.length} colors appear uniformly during challenges; only you know your 4 active colors.
+							</p>
 						</div>
-
-						<div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-2.5">
-							{#each PALETTE_PRESETS as preset (preset.id)}
-								<button
-									type="button"
-									onclick={() => paletteStore.applyPreset(preset)}
-									class="p-3 rounded-xl border border-outline-variant/50 bg-surface-container-lowest hover:border-primary/50 text-left transition-all cursor-pointer space-y-2 group"
-								>
-									<div class="flex items-center justify-between gap-1">
-										<span class="text-xs font-semibold text-on-surface group-hover:text-primary transition-colors">
-											{preset.label}
-										</span>
-									</div>
-									<div class="flex items-center gap-1.5">
-										{#each SLOT_ORDER as sKey}
-											<span
-												class="h-4 flex-1 rounded border border-white/10"
-												style="background-color: {preset.colors[sKey].hex};"
-												title="{preset.colors[sKey].name} ({preset.colors[sKey].hex})"
-											></span>
-										{/each}
-									</div>
-									<span class="block text-[10px] font-mono text-outline">{preset.tag}</span>
-								</button>
-							{/each}
-						</div>
+						<button
+							type="button"
+							onclick={pickFourRandom}
+							class="px-3.5 py-2 rounded-xl bg-primary/15 hover:bg-primary/25 border border-primary/40 text-primary font-mono text-xs font-semibold transition-all cursor-pointer flex items-center gap-1.5 active:scale-95 shrink-0"
+						>
+							<span>↻ Pick 4 Random Colors</span>
+						</button>
 					</div>
 
-					<!-- Parallel Random Color Options -->
-					<div class="p-4 rounded-xl border border-outline-variant/50 bg-surface-container-lowest space-y-3">
-						<div class="flex flex-wrap items-center justify-between gap-3">
-							<div>
-								<div class="text-xs font-mono font-bold text-on-surface">
-									Parallel Random Color Options
+					<!-- Light-Background 16-Color Picker for Clear Color Perception -->
+					{#key colorShufflePulse}
+						<div
+							in:fade={{ duration: 150 }}
+							class="rounded-2xl border border-slate-200 bg-[#f8fafc] text-slate-900 p-4 sm:p-5 shadow-inner space-y-4"
+						>
+							<div class="flex flex-wrap items-center justify-between gap-2 text-[11px] font-mono text-slate-600">
+								<span>Light Canvas Preview • {visibleColorKeys.length} Hues + Custom Color Builder</span>
+								<div class="flex flex-wrap items-center gap-1.5">
+									{#each paletteStore.selectedColors as sKey (sKey)}
+										{@const sMeta = paletteStore.getColorMeta(sKey)}
+										{#if sMeta}
+											<span
+												class="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-bold text-white shadow-sm"
+												style="background-color: {sMeta.hex};"
+											>
+												{sMeta.name}
+											</span>
+										{/if}
+									{/each}
 								</div>
-								<p class="text-[11px] text-on-surface-variant">
-									Compare 4 random distinct palettes side-by-side and narrow to color-blind safe choices.
-								</p>
 							</div>
-							<div class="flex flex-wrap items-center gap-2.5">
-								<label class="inline-flex items-center gap-1.5 text-xs font-mono text-on-surface-variant cursor-pointer">
-									<input
-										type="checkbox"
-										bind:checked={onlyColorblindSafe}
-										onchange={refreshParallelPalettes}
-										class="rounded border-outline-variant/60 bg-surface-container text-primary"
-									/>
-									<span>Colorblind-Safe Only</span>
-								</label>
-								<button
-									type="button"
-									onclick={refreshParallelPalettes}
-									class="px-3 py-1.5 rounded-lg bg-primary/15 hover:bg-primary/25 border border-primary/40 text-primary font-mono text-xs font-semibold transition-all cursor-pointer flex items-center gap-1.5 active:scale-95"
-								>
-									<span>↻ Shuffle 4 Random Options</span>
-								</button>
-							</div>
-						</div>
 
-						{#key shufflePulse}
-							<div in:fade={{ duration: 150 }} class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-2.5">
-								{#each parallelCandidates as cand (cand.id)}
+							<div class="grid grid-cols-2 sm:grid-cols-4 gap-3">
+								{#each visibleColorKeys as colorKey (colorKey)}
+									{@const meta = paletteStore.getColorMeta(colorKey) || ALL_VISUAL_COLORS.yellow}
+									{@const activeHex = meta.hex}
+									{@const selected = paletteStore.selectedColors.includes(colorKey)}
 									<button
 										type="button"
-										onclick={() => paletteStore.applyPreset(cand)}
-										class="p-2.5 rounded-lg border border-outline-variant/50 bg-surface-container hover:border-primary text-left transition-all cursor-pointer space-y-1.5"
+										onclick={() => paletteStore.toggleColorSelection(colorKey)}
+										aria-pressed={selected}
+										class="p-3 rounded-xl border-2 text-left transition-all cursor-pointer flex items-center gap-3 bg-white hover:shadow-md active:scale-[0.98] {selected
+											? 'ring-2 ring-offset-1 shadow-md scale-[1.01]'
+											: 'border-slate-200 hover:border-slate-400 opacity-95'}"
+										style={selected
+											? `border-color: ${activeHex}; --tw-ring-color: ${activeHex};`
+											: ''}
 									>
-										<div class="flex items-center justify-between text-[11px] font-mono">
-											<span class="font-semibold text-on-surface">{cand.label}</span>
-											<span class="text-[10px] text-primary">{cand.tag}</span>
-										</div>
-										<div class="flex items-center gap-1">
-											{#each SLOT_ORDER as sKey}
-												<span
-													class="h-5 flex-1 rounded"
-													style="background-color: {cand.colors[sKey].hex};"
-												></span>
-											{/each}
+										<span
+											class="h-9 w-9 rounded-lg shrink-0 flex items-center justify-center text-white font-bold text-sm shadow-sm border border-black/10"
+											style="background-color: {activeHex};"
+										>
+											{selected ? '✓' : ''}
+										</span>
+										<div class="min-w-0 flex-1">
+											<div class="text-xs font-mono font-bold truncate" style="color: {meta.textHex};">
+												{meta.name}
+											</div>
+											<div class="text-[10px] font-mono text-slate-500">
+												{selected ? 'Selected' : activeHex}
+											</div>
 										</div>
 									</button>
 								{/each}
-							</div>
-						{/key}
-					</div>
 
-					<!-- Direct Color Pickers & 2-Click Swap -->
-					<div class="space-y-3">
-						<div class="flex flex-wrap items-center justify-between gap-2">
-							<span class="text-xs font-mono text-on-surface-variant">
-								Fine-tune hex colors, rename buckets, or click <strong class="text-on-surface">Swap</strong> on two cards to exchange quadrants:
-							</span>
-							{#if swapSource}
-								<span class="text-xs font-mono text-primary animate-pulse">
-									Select second bucket to swap with "{paletteStore.slots[swapSource].name}"...
-								</span>
-							{/if}
-						</div>
-
-						<div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
-							{#each SLOT_ORDER as slotKey}
-								{@const slot = paletteStore.slots[slotKey]}
-								{@const isSwapSelected = swapSource === slotKey}
-								<div
-									class="p-3.5 rounded-xl border transition-all space-y-3 bg-surface-container-lowest {isSwapSelected
-										? 'border-primary ring-2 ring-primary/40 scale-[1.02]'
-										: 'border-outline-variant/60'}"
-								>
-									<div class="flex items-center justify-between gap-2">
-										<span class="text-xs font-mono font-bold text-on-surface flex items-center gap-1.5">
-											<span style="color: {slot.hex};">{SLOT_SHAPES[slotKey]}</span>
-											<span class="truncate">{slot.name}</span>
-										</span>
-										<button
-											type="button"
-											onclick={() => handleSlotClickForSwap(slotKey)}
-											class="px-2 py-0.5 rounded text-[10px] font-mono border cursor-pointer transition-colors {isSwapSelected
-												? 'bg-primary text-on-primary border-primary font-bold'
-												: 'border-outline-variant/60 text-on-surface-variant hover:text-primary hover:border-primary/40'}"
-										>
-											{isSwapSelected ? 'Pick Target' : '⇄ Swap'}
-										</button>
-									</div>
-
+								<!-- Always-ready Blank Custom Color Slot -->
+								<div class="p-2.5 rounded-xl border-2 border-dashed border-slate-300 bg-white/80 flex flex-col gap-2 col-span-2 sm:col-span-2">
 									<div class="flex items-center gap-2">
 										<input
 											type="color"
-											aria-label="Pick custom hex color for {slot.name}"
-											value={slot.hex}
-											oninput={(e) =>
-												paletteStore.setSlotColor(
-													slotKey,
-													(e.currentTarget as HTMLInputElement).value,
-													slot.name
-												)}
-											class="h-9 w-11 rounded border border-outline-variant/60 bg-transparent cursor-pointer shrink-0"
+											aria-label="Choose custom color"
+											title="Choose custom color"
+											bind:value={draftCustomHex}
+											class="h-8 w-10 rounded border border-slate-300 bg-transparent p-0 cursor-pointer shrink-0"
 										/>
 										<input
 											type="text"
-											aria-label="Label for color bucket"
-											value={slot.name}
-											maxlength={16}
-											oninput={(e) =>
-												paletteStore.setSlotColor(
-													slotKey,
-													slot.hex,
-													(e.currentTarget as HTMLInputElement).value
-												)}
-											class="w-full px-2.5 py-1.5 rounded-lg bg-surface-container border border-outline-variant/50 text-xs font-mono text-on-surface focus:outline-none focus:border-primary"
+											bind:value={draftCustomName}
+											maxlength={24}
+											placeholder="Name your color (e.g. Graphite)..."
+											onkeydown={(e) => {
+												if (e.key === 'Enter') {
+													e.preventDefault();
+													handleAddCustomColor();
+												}
+											}}
+											class="min-w-0 flex-1 px-2.5 py-1.5 rounded-lg border border-slate-200 bg-slate-50 text-xs font-mono text-slate-900 placeholder:text-slate-400 focus:outline-none focus:border-primary"
 										/>
+										<button
+											type="button"
+											onclick={handleAddCustomColor}
+											class="px-3 py-1.5 rounded-lg bg-slate-900 hover:bg-slate-800 text-white text-xs font-mono font-semibold cursor-pointer shrink-0 transition-colors"
+										>
+											+ Add &amp; Pick
+										</button>
 									</div>
-									<div class="text-[10px] font-mono text-outline flex justify-between">
-										<span>Slot: {slotKey}</span>
-										<span>{slot.hex}</span>
+									<div class="text-[10px] font-mono text-slate-500">
+										Choose custom color ({draftCustomHex.toUpperCase()}) &amp; name it — a fresh blank slot opens after each add.
 									</div>
 								</div>
-							{/each}
-						</div>
-					</div>
-
-					<!-- Colorblind Simulator Bar -->
-					<div class="p-4 rounded-xl border border-outline-variant/50 bg-surface-container space-y-3">
-						<div class="flex flex-wrap items-center justify-between gap-2">
-							<span class="text-xs font-mono font-semibold text-on-surface">
-								Color-Blindness Preview &amp; Separation Check
-							</span>
-							<div class="flex flex-wrap items-center gap-1.5 font-mono text-[11px]">
-								{#each [
-									{ id: 'normal' as VisionSimMode, label: 'Normal', ok: audit.passesNormal, de: audit.normalMinDeltaE },
-									{ id: 'protanopia' as VisionSimMode, label: 'Protanopia', ok: audit.passesProtanopia, de: audit.protanopiaMinDeltaE },
-									{ id: 'deuteranopia' as VisionSimMode, label: 'Deuteranopia', ok: audit.passesDeuteranopia, de: audit.deuteranopiaMinDeltaE },
-									{ id: 'tritanopia' as VisionSimMode, label: 'Tritanopia', ok: audit.passesTritanopia, de: audit.tritanopiaMinDeltaE }
-								] as sim (sim.id)}
-									<button
-										type="button"
-										onclick={() => (visionSim = sim.id)}
-										class="px-2.5 py-1 rounded-md border transition-colors cursor-pointer {visionSim === sim.id
-											? 'bg-primary/15 border-primary text-primary font-semibold'
-											: 'bg-surface-container-lowest border-outline-variant/50 text-on-surface-variant'}"
-									>
-										{sim.label} {sim.ok ? '✓' : '⚠'} (ΔE {sim.de})
-									</button>
-								{/each}
 							</div>
 						</div>
+					{/key}
 
-						<div class="grid grid-cols-4 gap-2">
-							{#each SLOT_ORDER as sKey}
-								{@const rawHex = paletteStore.slots[sKey].hex}
-								{@const simHex = simulateCvdHex(rawHex, visionSim)}
-								<div
-									class="h-10 rounded-lg border border-white/10 flex items-center justify-center gap-1.5 font-mono text-xs font-bold shadow-inner transition-colors duration-300"
-									style="background-color: {simHex}; color: #0d0f0e;"
-								>
-									<span>{SLOT_SHAPES[sKey]}</span>
-									<span class="hidden sm:inline">{paletteStore.slots[sKey].name}</span>
-								</div>
-							{/each}
-						</div>
-
-						{#if audit.warnings.length > 0}
-							<p class="text-[11px] font-mono text-[var(--color-wasm)]">
-								⚠ {audit.warnings.join(' ')}
-							</p>
+					<div class="p-3.5 rounded-xl border border-outline-variant/50 bg-surface-container-lowest flex flex-wrap items-center justify-between gap-2">
+						<label class="inline-flex items-center gap-2 text-xs font-mono text-on-surface cursor-pointer select-none">
+							<input
+								type="checkbox"
+								bind:checked={colorBlindFilter}
+								onchange={handleColorBlindToggle}
+								class="h-3.5 w-3.5 rounded border-outline-variant accent-primary cursor-pointer"
+							/>
+							<span>I am color blind (filter red/green ambiguity)</span>
+						</label>
+							{#if colorBlindFilter}
+							<span class="px-2.5 py-0.5 rounded-full border border-primary/40 bg-primary/10 text-primary font-mono text-[11px] font-semibold">
+								CVD-Safe Filter Active — {CVD_SAFE_COLOR_KEYS.length} high-contrast hues
+							</span>
+						{:else}
+							<span class="px-2.5 py-0.5 rounded-full border border-outline-variant/60 bg-surface-container text-on-surface-variant font-mono text-[11px]">
+								Showing all {ALL_COLOR_KEYS.length} hues
+							</span>
 						{/if}
-
-						<div class="pt-2 border-t border-outline-variant/40 flex flex-wrap items-center justify-between gap-2">
-							<label class="inline-flex items-center gap-2 text-xs font-mono text-on-surface-variant hover:text-on-surface cursor-pointer select-none">
-								<input
-									type="checkbox"
-									bind:checked={colorBlindComingSoon}
-									class="h-3.5 w-3.5 rounded border-outline-variant accent-primary cursor-pointer"
-								/>
-								<span>I am color blind</span>
-							</label>
-							{#if colorBlindComingSoon}
-								<span class="px-2.5 py-0.5 rounded-full border border-primary/40 bg-primary/10 text-primary font-mono text-[11px] font-semibold">
-									Coming soon — full 12-hue geometric pattern accessibility mode is coming in the next release.
-								</span>
-							{/if}
-						</div>
 					</div>
 				</div>
 			{:else if step === 2}
@@ -726,57 +675,83 @@
 					<div class="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
 						<div class="space-y-1">
 							<h3 class="text-sm font-bold font-mono uppercase tracking-wider text-on-surface">
-								2. Dynamic Per-Round TRNG Legend
+								2. Assign &amp; Memorize Your 4-Color Direction Legend
 							</h3>
 							<p class="text-xs text-on-surface-variant">
-								Hit <strong class="text-on-surface">Random Refresh Legend</strong> to simulate how Dabao TRNG remaps colors → directions every round against CCTV cameras.
+								Assign each of your 4 chosen colors to <strong class="text-on-surface">Up, Down, Left, Right</strong> and memorize it. This mapping is sealed inside Baochip once and never stored or displayed again.
 							</p>
 						</div>
 
 						<button
 							type="button"
-							onclick={refreshRandomLegend}
+							onclick={shuffleDirections}
 							class="px-4 py-2 rounded-xl bg-primary-container hover:bg-primary text-on-primary-container font-mono text-xs font-semibold transition-all cursor-pointer flex items-center gap-2 active:scale-95 shrink-0"
 						>
 							<span class="inline-block transition-transform duration-300" style="transform: rotate({legendSpinCount * 180}deg);">↻</span>
-							<span>Random Refresh Legend</span>
+							<span>Shuffle Directions</span>
 						</button>
 					</div>
 
-					<!-- Animated Legend Mapping Strip -->
-					{#key legendSpinCount}
-						<div in:fly={{ y: 6, duration: 200 }} class="grid grid-cols-1 sm:grid-cols-2 gap-3">
-							{#each SLOT_ORDER as slotKey}
-								{@const s = paletteStore.slots[slotKey]}
-								{@const dir = previewLegend[slotKey]}
+					<!-- Light-Background Direction-to-Color Mapping Selector -->
+					<div class="rounded-2xl border border-slate-200 bg-[#f8fafc] text-slate-900 p-4 sm:p-5 space-y-4">
+						<div class="flex flex-wrap items-center justify-between gap-2 text-[11px] font-mono text-slate-600">
+							<span>One-Time Human Memorization • Light Canvas</span>
+							<span class="text-amber-700 font-semibold">Not saved to browser storage</span>
+						</div>
+
+						<div class="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
+							{#each CARDINAL_DIRECTIONS as dir (dir)}
+								{@const assignedKey = paletteStore.directionToColor[dir]}
+								{@const assignedMeta = paletteStore.getColorMeta(assignedKey) || ALL_VISUAL_COLORS.yellow}
+								{@const assignedHex = assignedMeta.hex}
 								<div
-									class="p-4 rounded-xl border bg-surface-container-lowest flex items-center justify-between gap-3 transition-all"
-									style="border-color: {s.hex}55;"
+									class="p-4 rounded-xl border-2 bg-white space-y-3 shadow-sm"
+									style="border-color: {assignedHex};"
 								>
-									<div class="flex items-center gap-2.5 min-w-0">
-										<span class="h-4 w-4 rounded-full shrink-0" style="background-color: {s.hex};"></span>
-										<div class="min-w-0">
-											<div class="text-xs font-mono font-bold text-on-surface whitespace-nowrap">
-												{SLOT_SHAPES[slotKey]} {s.name}
-											</div>
-											<div class="text-[10px] font-mono text-outline">{s.hex}</div>
-										</div>
+									<div class="flex items-center justify-between gap-2">
+										<span class="font-mono text-sm font-bold text-slate-900">
+											{dirInfo[dir].arrow} {dirInfo[dir].label} ({dir})
+										</span>
+										<span
+											class="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-xs font-mono font-bold text-white"
+											style="background-color: {assignedHex};"
+										>
+											<span>{assignedMeta.name}</span>
+										</span>
 									</div>
-									<div class="px-2.5 py-1 rounded-lg bg-surface-container border border-outline-variant/60 font-mono text-xs font-bold text-primary whitespace-nowrap shrink-0">
-										{dirInfo[dir].arrow} {dirInfo[dir].label} ({dir})
+
+									<div class="grid grid-cols-4 gap-1.5">
+										{#each paletteStore.selectedColors as cKey (cKey)}
+											{@const cMeta = paletteStore.getColorMeta(cKey) || ALL_VISUAL_COLORS.yellow}
+											{@const cHex = cMeta.hex}
+											{@const isAssigned = assignedKey === cKey}
+											<button
+												type="button"
+												onclick={() => paletteStore.assignDirectionColor(dir, cKey)}
+												class="px-2 py-1.5 rounded-lg border text-[11px] font-mono font-semibold flex items-center justify-center gap-1.5 cursor-pointer transition-all {isAssigned
+													? 'text-white shadow-sm'
+													: 'bg-slate-50 border-slate-200 text-slate-700 hover:border-slate-400'}"
+												style={isAssigned
+													? `background-color: ${cHex}; border-color: ${cHex};`
+													: ''}
+												title="Assign {cMeta.name} to {dirInfo[dir].label}"
+											>
+												<span
+													class="h-2.5 w-2.5 rounded-full shrink-0 border border-black/15"
+													style="background-color: {isAssigned ? '#ffffff' : cHex};"
+												></span>
+												<span class="truncate">{cMeta.name}</span>
+											</button>
+										{/each}
 									</div>
 								</div>
 							{/each}
 						</div>
-					{/key}
 
-					<div class="p-4 rounded-xl border border-outline-variant/50 bg-surface-container-lowest flex flex-col sm:flex-row sm:items-center justify-between gap-3 text-xs">
-						<div class="font-mono text-on-surface-variant">
-							<strong class="text-on-surface">Remember:</strong> On actual challenges, keypad buttons (<code class="text-primary">↑ ↓ ← → ⏭</code>) remain <em>color-neutral</em> so cameras only see generic direction presses.
+						<div class="p-3 rounded-xl border border-slate-200 bg-white flex flex-wrap items-center justify-between gap-2 text-xs font-mono text-slate-700">
+							<span>All other <strong>{ALL_COLOR_KEYS.length - 4}</strong> grid hues or absent character → <strong class="text-slate-900">Skip (S)</strong></span>
+							<span class="text-[11px] text-slate-500">Keypad remains color-neutral during auth</span>
 						</div>
-						<span class="px-2.5 py-1 rounded bg-primary/10 border border-primary/30 font-mono text-[11px] text-primary shrink-0">
-							4! = 24 Permutations / Round
-						</span>
 					</div>
 				</div>
 			{:else if step === 3}
@@ -786,7 +761,7 @@
 							3. Set Secret Passphrase &amp; Single Hardware Key
 						</h3>
 						<p class="text-xs text-on-surface-variant">
-							Your passphrase is checked cyclically across randomized rounds and never transmitted over USB or HTTP.
+							Your passphrase is checked cyclically across randomized rounds and never transmitted out of Baochip once sealed.
 						</p>
 					</div>
 
@@ -942,13 +917,13 @@
 						{#if roundTimeoutSecs < 25}
 							<div class="p-3 rounded-lg border border-amber-500/40 bg-amber-500/10 text-amber-200 text-xs font-mono leading-relaxed">
 								<strong>Time-Period Warning ({roundTimeoutSecs}s/round):</strong>
-								Short per-round timers reduce attacker reaction time, but may expire before scanning rotated 64-character legends under stress.
+								Short per-round timers reduce attacker reaction time, but may expire before scanning 64-character grids under stress.
 							</div>
 						{/if}
 
 						<div class="p-3 rounded-lg border border-primary/30 bg-primary/5 text-xs text-on-surface-variant leading-relaxed">
 							<span class="font-mono text-primary font-semibold uppercase tracking-wider text-[10px]">Future Optional Layer (Coming Soon):</span>
-							Optional <strong class="text-on-surface">Trusted Devices &amp; WebAuthn Passkeys</strong> (<strong class="text-on-surface">Add Trusted Device</strong>, wrapped local workstation secrets in <code class="font-mono text-[11px] text-primary">localStorage</code>, or optional 2FA — kept strictly optional so everyday <code class="font-mono text-[11px] text-primary">1P*</code> stays fast and uncluttered) will let you further lock down the chip if desired. Today, security relies purely on Baochip's zero-friction anti-brute-force enforcement without extra onboarding steps.
+							Optional <strong class="text-on-surface">Trusted Devices &amp; WebAuthn Passkeys</strong> (<strong class="text-on-surface">Add Trusted Device</strong>, wrapped local workstation secrets, or optional 2FA) will let you further lock down the chip if desired.
 						</div>
 					</div>
 				</div>
@@ -957,10 +932,10 @@
 					<div class="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
 						<div class="space-y-1">
 							<h3 class="text-sm font-bold font-mono uppercase tracking-wider text-on-surface">
-								4. Crack {verifyTotalRounds} Rounds With Full Passphrase &amp; Seal
+								4. Practice From Memory ({verifyTotalRounds} Rounds) &amp; Seal
 							</h3>
 							<p class="text-xs text-on-surface-variant">
-								Prove end-to-end mastery by cracking <strong class="text-on-surface">{verifyTotalRounds}</strong> live rounds covering your whole secret (<strong class="text-on-surface">{passwordChars.length}</strong> char{passwordChars.length === 1 ? '' : 's'}) with rotated TRNG legends before minting.
+								Test your memorized 4-color → direction mapping across <strong class="text-on-surface">{verifyTotalRounds}</strong> rounds covering your passphrase (<strong class="text-on-surface">{passwordChars.length}</strong> char{passwordChars.length === 1 ? '' : 's'}) before sealing into Baochip.
 							</p>
 						</div>
 						<button
@@ -976,7 +951,7 @@
 						<div in:fly={{ y: 8, duration: 220 }} class="space-y-4 p-4 rounded-xl border border-outline-variant/60 bg-surface-container-lowest">
 							<div class="flex flex-wrap items-center justify-between gap-2 text-xs font-mono">
 								<span class="text-primary font-bold">
-									Passphrase Crack Verification • Round {crackRound} of {verifyTotalRounds}
+									Memory Check • Round {crackRound} of {verifyTotalRounds}
 								</span>
 								<span class="text-on-surface-variant">
 									Character position #{((crackRound - 1) % Math.max(1, passwordChars.length)) + 1} of {passwordChars.length}
@@ -988,7 +963,6 @@
 								colorBuckets={crackChallenge.color_buckets || null}
 								grid={crackChallenge.grid || null}
 								colors={crackChallenge.colors || null}
-								legend={crackChallenge.legend}
 							/>
 
 							{#if crackFeedback}
@@ -1022,19 +996,28 @@
 						</div>
 					{/if}
 
-					<!-- Lost-Device Brute-Force Protection & Single-Session Lock Disclaimer -->
+					<!-- Lost-Device Brute-Force Protection & Zero-Storage Reminder -->
 					<div class="p-4 rounded-xl border border-amber-500/35 bg-amber-500/5 text-xs text-on-surface-variant space-y-2 leading-relaxed">
 						<div class="flex items-center gap-2 font-mono text-[11px] font-semibold uppercase tracking-wider text-amber-400">
 							<Icon name="warning" class="w-4 h-4 shrink-0" />
-							<span>Stolen / Lost-Device SLA &amp; Single-Session Lock Disclaimer</span>
+							<span>One-Time Memorization &amp; Enclave Sealing</span>
 						</div>
 						<p>
-							<strong class="text-on-surface">Zero UX Penalty for Normal Use:</strong> Clean round-to-round advances inside your active login have <strong class="text-on-surface">zero cooldown delay</strong>. At the same time, Baochip aggressively locks itself to <strong class="text-on-surface">only one active challenge session at a time</strong> (concurrent guesses immediately return <code class="font-mono text-primary">Busy</code> — zero parallel cracking).
+							Once you click <strong class="text-on-surface">Mint SSH Key &amp; Seal Device</strong>, your passphrase, chosen 4 colors, and direction mapping are sealed inside Baochip and wiped from browser memory. Neither Onboarding.app nor 1P* Auth.app will ever show them again.
 						</p>
 						<p>
-							<strong class="text-on-surface">Zero Double-Digit Guessing + Persistent Escalation:</strong> Rounds are variadic (starting at <code class="font-mono text-primary">2+</code>, scaling with passphrase length and latching <code class="font-mono text-primary">+1</code> per failure up to <code class="font-mono text-primary">30 rounds / 5^30</code> — <strong class="text-on-surface">never resetting with elapsed time</strong>, only stepping down exponentially per cleared login e.g. <code class="font-mono text-primary">30 → 10 → 5 → 3 → 2</code>), with 4 active hues of 12 (<code class="font-mono text-primary">11,880</code> legends, <code class="font-mono text-primary">&lt;= 20%</code> <code class="font-mono text-primary">Skip</code> parity) and a TRNG-enforced Skip quota (<strong class="text-on-surface">0% all-Skip win rate</strong>). Even slow multi-month brute forcing stays capped below <strong class="text-on-surface">&lt; 5%</strong> (<strong class="text-on-surface">&lt; 0.04%</strong> at <code class="font-mono text-primary">5+</code> chars) lifetime probability before latching <code class="font-mono text-primary">5^30</code>. <span class="text-on-surface/80">(Future optional Trusted Devices coming soon to further lock chip access.)</span>
+							<strong class="text-on-surface">Anti-Brute-Force Escalation:</strong> Rounds are variadic (starting at <code class="font-mono text-primary">2+</code>, latching <code class="font-mono text-primary">+1</code> per failure up to <code class="font-mono text-primary">30 rounds / 5^30</code> with zero time reset, stepping down exponentially per cleared login e.g. <code class="font-mono text-primary">30 → 10 → 5 → 3 → 2</code>).
 						</p>
 					</div>
+
+					{#if isBleBlocked}
+						<div class="p-4 rounded-xl border border-amber-500/40 bg-amber-500/10 text-xs font-mono text-amber-200 flex items-start gap-2.5">
+							<Icon name="lock" class="w-4 h-4 text-amber-300 shrink-0 mt-0.5" />
+							<span>
+								<strong>USB-C Required for Physical Onboarding:</strong> Connected wirelessly over BLE GATT. Plug Baochip directly via USB-C (<code class="text-on-surface">humbled-signer --hardware</code>) to seal one-time onboarding configuration.
+							</span>
+						</div>
+					{/if}
 
 					<div class="p-5 rounded-xl border border-primary/35 bg-primary/5 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
 						<div class="space-y-1">
@@ -1048,11 +1031,11 @@
 
 						<button
 							type="button"
-							disabled={isSealing || !isPasswordValid}
+							disabled={isSealing || isBleBlocked || !isPasswordValid || !hasFourColors}
 							onclick={handleCompleteOnboarding}
 							class="px-5 py-3 rounded-xl bg-primary-container hover:bg-primary disabled:opacity-50 text-on-primary-container font-mono text-xs font-bold transition-all cursor-pointer shadow-lg shadow-primary/20 shrink-0"
 						>
-							{isSealing ? 'Minting Single SSH Key & Sealing...' : 'Mint SSH Key & Seal Device →'}
+							{isBleBlocked ? 'Requires USB-C Connection' : isSealing ? 'Minting Single SSH Key & Sealing...' : 'Mint SSH Key & Seal Device →'}
 						</button>
 					</div>
 				</div>
@@ -1072,8 +1055,9 @@
 				{#if step < 4}
 					<button
 						type="button"
+						disabled={step === 1 && !hasFourColors}
 						onclick={() => (step = (step + 1) as StepNum)}
-						class="px-5 py-2 rounded-lg bg-primary-container hover:bg-primary text-on-primary-container font-mono text-xs font-semibold cursor-pointer transition-colors"
+						class="px-5 py-2 rounded-lg bg-primary-container hover:bg-primary disabled:opacity-45 text-on-primary-container font-mono text-xs font-semibold cursor-pointer transition-colors"
 					>
 						Next Step →
 					</button>
