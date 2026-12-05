@@ -66,17 +66,17 @@
 			<div class="mt-6 grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-6 gap-3 font-mono text-xs">
 				<div class="p-3 rounded-xl bg-surface-container-lowest/90 border border-outline-variant/50 space-y-1">
 					<span class="text-[10px] uppercase text-on-surface-variant">Console App</span>
-					<div class="text-on-surface font-semibold">v{APP_VERSION}</div>
+					<div class="text-on-surface font-semibold">{APP_VERSION}</div>
 				</div>
 				<div class="p-3 rounded-xl bg-surface-container-lowest/90 border border-outline-variant/50 space-y-1">
-					<span class="text-[10px] uppercase text-on-surface-variant">Enclave Target</span>
-					<div class="text-on-surface font-semibold">Baochip-1x Dabao</div>
-				</div>
-				<div class="p-3 rounded-xl bg-surface-container-lowest/90 border border-outline-variant/50 space-y-1">
-					<span class="text-[10px] uppercase text-on-surface-variant">Firmware / Signer</span>
+					<span class="text-[10px] uppercase text-on-surface-variant">Signer Backend</span>
 					<div class="text-on-surface font-semibold truncate" title={deviceStore.firmwareVersion || 'Offline'}>
 						{deviceStore.firmwareVersion || 'Offline'}
 					</div>
+				</div>
+				<div class="p-3 rounded-xl bg-surface-container-lowest/90 border border-outline-variant/50 space-y-1">
+					<span class="text-[10px] uppercase text-on-surface-variant">Enclave Target</span>
+					<div class="text-on-surface font-semibold">{deviceStore.isSimulated ? 'WASM Sim' : 'Baochip-1x'}</div>
 				</div>
 				<div class="p-3 rounded-xl bg-surface-container-lowest/90 border border-outline-variant/50 space-y-1">
 					<span class="text-[10px] uppercase text-on-surface-variant">Active Transport</span>

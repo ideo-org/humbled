@@ -1,5 +1,5 @@
 /**
- * Humbled v1.1.0: ESP32 BLE GATT <-> Baochip Dabao UART2 Bridge
+ * Humbled: ESP32 BLE GATT <-> Baochip Dabao UART2 Bridge
  *
  * Pinout (3.3V TTL):
  *   ESP32 GPIO 4  (D4,  TX) ---> Baochip Dabao PB13 (Uart2 RX)
@@ -15,6 +15,11 @@
  *   TX Char UUID: 7a540001-686d-626c-6564-313130000003 (Notify / Read)
  *   STATUS  UUID: 7a540001-686d-626c-6564-313130000004 (Read / Notify)
  */
+
+// Git-describe version injected at build time (e.g., "v1.4.0-9-g4f083b3")
+#ifndef HUMBLED_VERSION
+#define HUMBLED_VERSION "v1.4.0-dev"
+#endif
 
 #include <Arduino.h>
 #include <BLE.h>
@@ -293,7 +298,7 @@ static void handle_hmbl_frame(const std::vector<uint8_t> &frame) {
                        (online ? "true" : "false") + "}";
     send_ble_hmbl_response(STATUS_OK, req_id, resp);
   } else if (op == OP_GET_VERSION) {
-    std::string resp = std::string("{\"name\":\"humbled-esp32-ble\",\"version\":\"1.1.0\",\"dabao_online\":") +
+    std::string resp = std::string("{\"name\":\"humbled-esp32-ble\",\"version\":\"") + HUMBLED_VERSION + "\",\"dabao_online\":" +
                        (g_dabao_online ? "true" : "false") + "}";
     send_ble_hmbl_response(STATUS_OK, req_id, resp);
   } else if (op == OP_GET_PUBLIC_KEY || op == OP_GET_DABAO_TELEMETRY) {
