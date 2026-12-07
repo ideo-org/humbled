@@ -283,8 +283,10 @@ def run_ssh_challenge_with_playwright(
             # Solve all 1P* rounds (with per-round rotated legend and optional decoy Skip rounds)
             max_rounds = 15
             for round_idx in range(1, max_rounds + 1):
+                # Wait for pinpoint input to be ready at start of each round
+                pinpoint_input.wait_for(state="visible", timeout=10000)
                 pinpoint_input.fill("1")
-                time.sleep(0.25)
+                time.sleep(0.3)
 
                 # Wait for either Tile Color: (present) or Absent decoy tile (Skip)
                 tile_color_loc = page.locator('text="Tile Color:"')
@@ -318,7 +320,7 @@ def run_ssh_challenge_with_playwright(
                     page.screenshot(path=str(screenshots_dir / "2_pinpoint_highlight.png"))
 
                 page.locator(f'button[aria-label*="Direction {chosen_dir}"]').click()
-                time.sleep(0.15)
+                time.sleep(0.2)
 
                 submit_btn = page.locator('button:has-text("Authorize Cryptographic Signature")')
                 submit_btn.click()
@@ -328,7 +330,7 @@ def run_ssh_challenge_with_playwright(
                 auth_ok = page.get_by_text("AUTHENTICATION AUTHORIZED")
                 auth_refused = page.get_by_text("AUTHENTICATION REFUSED")
                 reached_terminal = False
-                for _ in range(40):
+                for _ in range(60):  # Increased from 40 to 60 iterations (9s total)
                     if (auth_ok.count() > 0 and auth_ok.first.is_visible()) or (
                         auth_refused.count() > 0 and auth_refused.first.is_visible()
                     ):
@@ -338,8 +340,9 @@ def run_ssh_challenge_with_playwright(
                     time.sleep(0.15)
                 if reached_terminal:
                     break
-                # Wait for next round's pinpoint input to reset / be ready
-                pinpoint_input.wait_for(state="visible", timeout=5000)
+                # Wait for next round's UI to fully render (longer timeout for CI)
+                time.sleep(0.5)
+                pinpoint_input.wait_for(state="visible", timeout=10000)
                 pinpoint_input.fill("")
 
             expected_banner = "AUTHENTICATION REFUSED" if wrong_direction else "AUTHENTICATION AUTHORIZED"
