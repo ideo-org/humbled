@@ -291,7 +291,7 @@ Connecting physical hardware requires:
 ├── apps/
 │   ├── agent/                   # Native OpenSSH agent (Named Pipe & Unix socket + BLE callback)
 │   ├── landing/                 # Marketing site (https://humbled.ideomind.org)
-│   ├── web/                     # Coordinator HTTP/HMBL bridge (:9999 -> :44555)
+│   ├── web/                     # [DEPRECATED — AI ignore] Archival legacy UI/HTTP script (use apps/web2)
 │   └── web2/                    # SvelteKit 5 Console, Web Bluetooth /sign & WASM Sandbox
 ├── crates/
 │   ├── protocol/                # HMBL v1 framing, UTF-8 1P*/Multi-P, RFC 6238 TOTP

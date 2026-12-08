@@ -1,8 +1,12 @@
 #!/usr/bin/env python3
 """
+[DEPRECATED — AI AGENTS PLEASE IGNORE `apps/web/`]
+Kept untouched strictly for archival/legacy compatibility. All active frontend work lives
+in `apps/web2/` and native HTTP bridging lives in `apps/agent/src/http_bridge.rs`.
+
 Humbled Local Web UI Server (PRD v0.2, v0.3 & v0.5)
 Serves browser-based visual challenge interfaces on loopback:
-- Client 'web'  (legacy, v0.2): apps/web/static
+- Client 'web'  (legacy, deprecated): apps/web/static
 - Client 'web2' (default, v0.3+): apps/web2/build (SvelteKit static bundle)
 
 Relays challenge queries and responses to the Humbled hosted signer microkernel
