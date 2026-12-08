@@ -499,6 +499,7 @@ fn stop_stack(_args: &[String]) -> i32 {
 fn start_stack(args: &[String], daemonize: bool, allow_simulator: bool) -> i32 {
     let mut signer_addr = "127.0.0.1:44555".to_string();
     let mut http_addr = "127.0.0.1:44556".to_string();
+    let mut http_addr_explicit = false;
     let mut sock_path = default_auth_sock();
     let mut ble_mode = false;
     let mut skip_1p = false;
@@ -523,6 +524,7 @@ fn start_stack(args: &[String], daemonize: bool, allow_simulator: bool) -> i32 {
             "--http-listen" | "-H" => {
                 if i + 1 < args.len() {
                     http_addr = args[i + 1].clone();
+                    http_addr_explicit = true;
                     i += 1;
                 }
             }
@@ -545,6 +547,10 @@ fn start_stack(args: &[String], daemonize: bool, allow_simulator: bool) -> i32 {
             _ => {}
         }
         i += 1;
+    }
+
+    if ble_mode && !http_addr_explicit {
+        http_addr = "127.0.0.1:44557".to_string();
     }
 
     // Stop any previous daemon cleanly before starting (foreground or background)
@@ -877,8 +883,8 @@ fn main() {
             println!(
                 "  --daemon, -d                (simulator) Run Baochip simulator in background"
             );
-            println!("  --ble                       Enable v1.1.0 BLE browser signing flow");
-            println!("  --http-listen, -H <ADDR>    Web UI / API listen address (default: 127.0.0.1:44556)");
+            println!("  --ble                       Enable v1.1.0 BLE browser signing flow (HTTP bridge on 127.0.0.1:44557)");
+            println!("  --http-listen, -H <ADDR>    Web UI / API listen address (default: 127.0.0.1:44556, or 44557 with --ble)");
             println!("  --socket, -S <PATH>         Unix SSH_AUTH_SOCK path (default: /tmp/humbled-ssh-agent.sock)");
             println!(
                 "  --serial <PORT>             Baochip Dabao serial port (default: auto-detect)"
