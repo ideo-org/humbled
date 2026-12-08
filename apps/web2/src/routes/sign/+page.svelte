@@ -5,6 +5,7 @@
 	import ChallengeGrid from '#lib/components/ChallengeGrid.svelte';
 	import DirectionPad from '#lib/components/DirectionPad.svelte';
 	import Icon from '#lib/components/Icon.svelte';
+	import PassphraseRoundHint from '#lib/components/PassphraseRoundHint.svelte';
 	import WindowFrame from '#lib/components/WindowFrame.svelte';
 	import {
 		base64ToBytes,
@@ -607,6 +608,8 @@
 					{#if challengeError}
 						<p class="font-mono text-xs text-error">{challengeError}</p>
 					{/if}
+
+					<PassphraseRoundHint round={v11Challenge.round} totalRounds={v11Challenge.total_rounds || 1} />
 				</div>
 			{:else if has1pChallenge && challengeSuccess}
 				<div class="rounded-xl border border-primary/40 bg-primary/10 px-4 py-3 text-xs font-mono text-primary flex items-center gap-2">

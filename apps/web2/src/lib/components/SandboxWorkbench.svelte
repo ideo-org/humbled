@@ -3,6 +3,7 @@
 	import ChallengeGrid from './ChallengeGrid.svelte';
 	import DirectionPad from './DirectionPad.svelte';
 	import Icon from './Icon.svelte';
+	import PassphraseRoundHint from './PassphraseRoundHint.svelte';
 	import SessionCard from './SessionCard.svelte';
 	import StatusBanner from './StatusBanner.svelte';
 	import WindowFrame from './WindowFrame.svelte';
@@ -332,6 +333,10 @@
 						onSubmit={() => store.submit()}
 						onCancel={() => store.cancel()}
 					/>
+
+					<div class="mt-4">
+						<PassphraseRoundHint round={store.round} totalRounds={store.totalRounds} />
+					</div>
 				</div>
 			</div>
 		{:else}
