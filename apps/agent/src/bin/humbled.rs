@@ -624,11 +624,15 @@ fn start_stack(args: &[String], daemonize: bool, allow_simulator: bool) -> i32 {
             signer_args.push("--pubkey".to_string());
             signer_args.push(pk);
         } else {
-            eprintln!("[humbled] ERROR: No public key found at ~/.ssh/humbled.pub for BLE-only mode.");
+            eprintln!(
+                "[humbled] ERROR: No public key found at ~/.ssh/humbled.pub for BLE-only mode."
+            );
             eprintln!("[humbled] To finish setup:");
             eprintln!("  1. Open https://app.humbled.ideomind.org/onboarding (or connect Baochip via USB-C)");
             eprintln!("  2. Download `humbled.pub` and place it at ~/.ssh/humbled.pub");
-            eprintln!("  3. Re-run `humbled start --ble` (or pass `--ble --pubkey <PATH_TO_KEY.pub>`)");
+            eprintln!(
+                "  3. Re-run `humbled start --ble` (or pass `--ble --pubkey <PATH_TO_KEY.pub>`)"
+            );
             return 1;
         }
     } else {

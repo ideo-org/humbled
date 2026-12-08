@@ -48,7 +48,10 @@ impl DabaoSerialHardware {
         Self::connect_inner(port_path, true)
     }
 
-    fn connect_inner(port_path: &str, allow_boot1_autoboot: bool) -> Result<(Self, DabaoHardwareInfo), String> {
+    fn connect_inner(
+        port_path: &str,
+        allow_boot1_autoboot: bool,
+    ) -> Result<(Self, DabaoHardwareInfo), String> {
         let file = OpenOptions::new()
             .read(true)
             .write(true)

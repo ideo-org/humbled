@@ -57,4 +57,5 @@ Brand and hardware marks live in [`assets/`](../assets/).
 ### Governance, Audits & Reference
 - **[Security Audit Registry](audit/README.md)** — Public security audits `001`–`009`
 - **[ADR 0001: Signing Algorithm](decisions/0001-signing-algorithm.md)** — Ed25519 key selection
+- **[ADR 0002: BLE Sign URL vs. Device Code](decisions/0002-ble-sign-url-capability-vs-device-code.md)** — Why `/sign#req=...&tok=...` is used instead of a 4/6-digit code in BLE mode
 - **[Dabao Hackathon Reference](hackathon/README.md)** — Official links, timeline, judging criteria, and Office Hours No. 1 notes

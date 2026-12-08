@@ -60,5 +60,11 @@ export default defineConfig({
 			experimental: { remoteFunctions: true }
 		})
 	],
+	server: {
+		host: '0.0.0.0'
+	},
+	preview: {
+		host: '0.0.0.0'
+	},
 	devtools: { apply: 'serve', clientAuth: true }
 });

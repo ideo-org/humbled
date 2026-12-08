@@ -61,6 +61,7 @@
 		{ href: '/mission', label: 'Mission.app', subtitle: 'Episode I* & Origin', icon: 'mission' },
 		{ href: '/github', label: 'GitHub.app', subtitle: 'ideo-org/humbled', icon: 'github' },
 		{ href: '/onboarding', label: 'Onboarding.app', subtitle: '1P* setup & seal', icon: 'onboarding', isOnboarding: true },
+		{ href: '/terminal', label: 'Terminal.app', subtitle: 'ssh -vv & 1P* live test', icon: 'terminal' },
 		{ href: '/oauth/device', label: '1P* Auth.app', subtitle: '6-digit PIN authorize', icon: 'auth' },
 		{ href: '/sandbox', label: 'Sandbox.app', subtitle: 'In-browser WASM enclave', icon: 'sandbox' },
 		{ href: '/sandbox-bao', label: 'Sandbox-Bao.app', subtitle: 'Physical Baochip lab', icon: 'sandbox-bao', isBao: true },

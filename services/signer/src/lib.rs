@@ -151,6 +151,9 @@ pub struct ActiveSession {
     pub purpose: SessionPurpose,
     pub correlation_id: String,
     pub skip_rounds_count: u32,
+    /// Accumulated constant-time validity across intermediate rounds (`1..total_rounds`).
+    /// Never disclosed early ("superposition"): only collapsed on the final round.
+    pub all_rounds_valid: bool,
 }
 
 fn normalize_device_code(raw: &str) -> Option<String> {
@@ -1240,6 +1243,7 @@ impl SignerService {
             purpose: SessionPurpose::SshSigning,
             correlation_id: correlation_id.clone(),
             skip_rounds_count: 0,
+            all_rounds_valid: true,
         };
 
         lock.active_session = Some(session);
@@ -1373,6 +1377,7 @@ impl SignerService {
             purpose: SessionPurpose::AdminAccess,
             correlation_id,
             skip_rounds_count: 0,
+            all_rounds_valid: true,
         };
 
         lock.active_session = Some(session);
@@ -1778,7 +1783,7 @@ impl SignerService {
                     session_id: payload.session_id.clone(),
                     status: SessionState::Challenging,
                     message: format!(
-                        "Round {} verified. Proceeding to round {} of {}.",
+                        "Round {} recorded. Proceeding to round {} of {}.",
                         current_round, next_round, total_rounds
                     ),
                     code: None,
@@ -1809,7 +1814,15 @@ impl SignerService {
         }
 
         // 2. Validate real session existence and non-terminal state
-        let (expected_answer, sess_id, purpose, current_round, total_rounds, correlation_id) = {
+        let (
+            expected_answer,
+            sess_id,
+            purpose,
+            current_round,
+            total_rounds,
+            correlation_id,
+            all_rounds_valid,
+        ) = {
             let session = lock
                 .active_session
                 .as_mut()
@@ -1856,107 +1869,92 @@ impl SignerService {
                 session.current_round,
                 session.total_rounds,
                 session.correlation_id.clone(),
+                session.all_rounds_valid,
             )
         };
 
         if current_round < total_rounds {
-            let is_valid = verify_1p_response(&expected_answer, &payload.response);
-            if is_valid {
-                // Advance to next round with freshly rotated legend!
-                match purpose {
-                    SessionPurpose::AdminAccess => {
-                        lock.throttle_admin
-                            .record_round_advance(&sess_id, current_round);
-                    }
-                    SessionPurpose::SshSigning => {
-                        lock.throttle_ssh
-                            .record_round_advance(&sess_id, current_round);
-                    }
+            // Superposition / entangled rounds: evaluate in constant time without
+            // disclosing whether this round succeeded or failed until the final round.
+            let round_valid = verify_1p_response(&expected_answer, &payload.response);
+            match purpose {
+                SessionPurpose::AdminAccess => {
+                    lock.throttle_admin
+                        .record_round_advance(&sess_id, current_round);
                 }
-                let next_round = current_round + 1;
-                let (next_spec, updated_skips, remaining_timeout, payload_digest) = {
-                    let s = lock.active_session.as_mut().unwrap();
-                    if expected_answer == "S" {
-                        s.skip_rounds_count = s.skip_rounds_count.saturating_add(1);
-                    }
-                    let spec = s
-                        .round_schedule
-                        .get((next_round - 1) as usize)
-                        .copied()
-                        .unwrap_or(RoundSpec {
-                            target_char: get_cyclic_target_char(&s.password, next_round),
-                            is_decoy: false,
-                        });
-                    (
-                        spec,
-                        s.skip_rounds_count,
-                        s.expires_at.saturating_sub(now),
-                        s.payload_digest.clone(),
-                    )
-                };
-                let next_chal_num = lock.enclave.trng.next_u32_hardware();
-                let next_chal_id = format!("chal-{next_chal_num:08x}");
-
-                let (mut next_data, next_answer) = lock.generate_guarded_1p_star_round(
-                    &sess_id,
-                    &next_chal_id,
-                    &payload_digest,
-                    &fingerprint,
-                    remaining_timeout,
-                    next_spec,
-                    next_round,
-                    total_rounds,
-                    updated_skips,
-                );
-                next_data.correlation_id = Some(correlation_id.clone());
-
-                lock.record_event(
-                    &correlation_id,
-                    "[APPLICATION EVENT]",
-                    "CHALLENGE_VERIFY",
-                    &format!(
-                        "Round {} verified. Proceeding to round {} of {} (legend rotated).",
-                        current_round, next_round, total_rounds
-                    ),
-                    None,
-                );
-
-                let session = lock.active_session.as_mut().unwrap();
-                session.current_round = next_round;
-                session.challenge_id = next_chal_id;
-                session.expected_answer = next_answer;
-                session.challenge_data = next_data;
-                session.state = SessionState::Challenging;
-
-                Ok(SubmitResponseResult {
-                    session_id: sess_id,
-                    status: SessionState::Challenging,
-                    message: format!(
-                        "Round {} verified. Proceeding to round {} of {}.",
-                        current_round, next_round, total_rounds
-                    ),
-                    code: None,
-                    admin_token: None,
-                })
-            } else {
-                lock.record_bruteforce_failure(
-                    &correlation_id,
-                    purpose,
-                    "Authentication failed: incorrect challenge response",
-                );
-                if let Some(session) = lock.active_session.as_mut() {
-                    session.state = SessionState::Failed;
+                SessionPurpose::SshSigning => {
+                    lock.throttle_ssh
+                        .record_round_advance(&sess_id, current_round);
                 }
-                Ok(SubmitResponseResult {
-                    session_id: sess_id,
-                    status: SessionState::Failed,
-                    message: "Authentication failed.".to_string(),
-                    code: Some(AUTH_FAILED_CODE.to_string()),
-                    admin_token: None,
-                })
             }
+            let next_round = current_round + 1;
+            let (next_spec, updated_skips, remaining_timeout, payload_digest) = {
+                let s = lock.active_session.as_mut().unwrap();
+                s.all_rounds_valid &= round_valid;
+                if expected_answer == "S" {
+                    s.skip_rounds_count = s.skip_rounds_count.saturating_add(1);
+                }
+                let spec = s
+                    .round_schedule
+                    .get((next_round - 1) as usize)
+                    .copied()
+                    .unwrap_or(RoundSpec {
+                        target_char: get_cyclic_target_char(&s.password, next_round),
+                        is_decoy: false,
+                    });
+                (
+                    spec,
+                    s.skip_rounds_count,
+                    s.expires_at.saturating_sub(now),
+                    s.payload_digest.clone(),
+                )
+            };
+            let next_chal_num = lock.enclave.trng.next_u32_hardware();
+            let next_chal_id = format!("chal-{next_chal_num:08x}");
+
+            let (mut next_data, next_answer) = lock.generate_guarded_1p_star_round(
+                &sess_id,
+                &next_chal_id,
+                &payload_digest,
+                &fingerprint,
+                remaining_timeout,
+                next_spec,
+                next_round,
+                total_rounds,
+                updated_skips,
+            );
+            next_data.correlation_id = Some(correlation_id.clone());
+
+            lock.record_event(
+                &correlation_id,
+                "[APPLICATION EVENT]",
+                "CHALLENGE_ROUND",
+                &format!(
+                    "Round {} response recorded. Advancing to round {} of {} (legend rotated).",
+                    current_round, next_round, total_rounds
+                ),
+                None,
+            );
+
+            let session = lock.active_session.as_mut().unwrap();
+            session.current_round = next_round;
+            session.challenge_id = next_chal_id;
+            session.expected_answer = next_answer;
+            session.challenge_data = next_data;
+            session.state = SessionState::Challenging;
+
+            Ok(SubmitResponseResult {
+                session_id: sess_id,
+                status: SessionState::Challenging,
+                message: format!(
+                    "Round {} recorded. Proceeding to round {} of {}.",
+                    current_round, next_round, total_rounds
+                ),
+                code: None,
+                admin_token: None,
+            })
         } else {
-            // Final round: combined dual-factor verification (FR-06, FR-07, FR-10, FR-11)
+            // Final round: collapse entangled superposition + combined dual-factor verification (FR-06..FR-11)
             let outcome = verify_combined_factors(
                 &expected_answer,
                 &payload.response,
@@ -1966,8 +1964,8 @@ impl SignerService {
                 &lock.replay_state,
             );
 
-            match outcome {
-                CombinedVerificationOutcome::Success { step } => {
+            match (all_rounds_valid, outcome) {
+                (true, CombinedVerificationOutcome::Success { step }) => {
                     if let Some(s) = step {
                         let _ = lock.replay_state.record_consumed(s);
                     }
@@ -2025,7 +2023,7 @@ impl SignerService {
                         }
                     }
                 }
-                CombinedVerificationOutcome::FailedGeneric => {
+                _ => {
                     lock.record_bruteforce_failure(
                         &correlation_id,
                         purpose,
@@ -3390,6 +3388,54 @@ mod tests {
         }
     }
 
+    /// Walks all rounds of a challenge under superposition, intentionally answering wrongly on
+    /// `wrong_on_round` (or every round when `None`) while verifying intermediate rounds never
+    /// disclose failure early.
+    fn submit_rounds_with_fault(
+        signer: &SignerService,
+        session_id: &str,
+        wrong_on_round: Option<u32>,
+        totp: Option<&str>,
+    ) -> SubmitResponseResult {
+        loop {
+            let chal = signer.get_challenge(session_id).expect("get_challenge");
+            let expected = {
+                let lock = signer.inner.lock().unwrap();
+                lock.active_session
+                    .as_ref()
+                    .unwrap()
+                    .expected_answer
+                    .clone()
+            };
+            let is_wrong_round = wrong_on_round.is_none_or(|r| r == chal.round);
+            let answer = if is_wrong_round {
+                if expected == "U" {
+                    "D".to_string()
+                } else {
+                    "U".to_string()
+                }
+            } else {
+                expected
+            };
+            let mut payload =
+                SubmitResponsePayload::new(session_id.to_string(), chal.round, answer);
+            if let Some(code) = totp {
+                payload = payload.with_totp(code.to_string());
+            }
+            let res = signer.submit_response(&payload).expect("submit_response");
+            if chal.round < chal.total_rounds {
+                assert_eq!(
+                    res.status, SessionState::Challenging,
+                    "Superposition invariant violated: intermediate round {} disclosed outcome early",
+                    chal.round
+                );
+            }
+            if res.status != SessionState::Challenging {
+                return res;
+            }
+        }
+    }
+
     #[test]
     fn test_challenge_gated_signing_lifecycle() {
         let signer = SignerService::dabao_static();
@@ -3448,24 +3494,7 @@ mod tests {
             ))
             .unwrap();
 
-        let lock = signer.inner.lock().unwrap();
-        let expected = lock
-            .active_session
-            .as_ref()
-            .unwrap()
-            .expected_answer
-            .clone();
-        drop(lock);
-
-        let wrong = if expected == "U" { "D" } else { "U" };
-
-        let sub_res = signer
-            .submit_response(&SubmitResponsePayload::new(
-                begin_resp.session_id.clone(),
-                1,
-                wrong.to_string(),
-            ))
-            .unwrap();
+        let sub_res = submit_rounds_with_fault(&signer, &begin_resp.session_id, Some(1), None);
         assert_eq!(sub_res.status, SessionState::Failed);
 
         // Signing must fail with SessionFailed
@@ -3705,7 +3734,7 @@ mod tests {
     fn test_multip_fails_if_any_round_wrong() {
         let signer = SignerService::dabao_static();
         signer.set_throttle_min_interval(Duration::ZERO);
-        signer.set_password_credentials("SECRET", 2, default_direction_legend());
+        signer.set_password_credentials("SECRET", 3, default_direction_legend());
 
         let payload = b"fail round 2 test";
         let digest = hex::encode(Sha256::digest(payload));
@@ -3714,44 +3743,10 @@ mod tests {
             .begin_signing_request(&BeginSigningRequestPayload::new(digest, payload.len(), 60))
             .unwrap();
 
-        // Round 1 correct
-        let lock = signer.inner.lock().unwrap();
-        let exp1 = lock
-            .active_session
-            .as_ref()
-            .unwrap()
-            .expected_answer
-            .clone();
-        drop(lock);
-
-        let sub1 = signer
-            .submit_response(&SubmitResponsePayload::new(
-                begin.session_id.clone(),
-                1,
-                exp1,
-            ))
-            .unwrap();
-        assert_eq!(sub1.status, SessionState::Challenging);
-
-        // Round 2 wrong
-        let lock = signer.inner.lock().unwrap();
-        let exp2 = lock
-            .active_session
-            .as_ref()
-            .unwrap()
-            .expected_answer
-            .clone();
-        drop(lock);
-        let wrong = if exp2 == "U" { "D" } else { "U" };
-
-        let sub2 = signer
-            .submit_response(&SubmitResponsePayload::new(
-                begin.session_id.clone(),
-                2,
-                wrong.to_string(),
-            ))
-            .unwrap();
-        assert_eq!(sub2.status, SessionState::Failed);
+        // Fail specifically on round 2 while answering rounds 1 and 3 correctly:
+        // round 2 stays in Challenging (superposition) and collapses to Failed on round 3.
+        let sub_final = submit_rounds_with_fault(&signer, &begin.session_id, Some(2), None);
+        assert_eq!(sub_final.status, SessionState::Failed);
 
         // Signing fails!
         assert_eq!(
@@ -3938,18 +3933,7 @@ mod tests {
             let begin = signer
                 .begin_signing_request(&BeginSigningRequestPayload::new(digest, payload.len(), 60))
                 .unwrap();
-            let lock = signer.inner.lock().unwrap();
-            let expected = lock
-                .active_session
-                .as_ref()
-                .unwrap()
-                .expected_answer
-                .clone();
-            drop(lock);
-            let wrong = if expected == "U" { "D" } else { "U" };
-            let sub = signer
-                .submit_response(&SubmitResponsePayload::new(begin.session_id, 1, wrong))
-                .unwrap();
+            let sub = submit_rounds_with_fault(&signer, &begin.session_id, Some(1), None);
             assert_eq!(sub.status, SessionState::Failed);
         }
 
@@ -4543,23 +4527,7 @@ mod tests {
             let begin = signer
                 .begin_signing_request(&BeginSigningRequestPayload::new(digest, payload.len(), 30))
                 .unwrap();
-            let wrong = {
-                let lock = signer.inner.lock().unwrap();
-                let exp = lock
-                    .active_session
-                    .as_ref()
-                    .unwrap()
-                    .expected_answer
-                    .clone();
-                if exp == "U" {
-                    "D"
-                } else {
-                    "U"
-                }
-            };
-            let sub = signer
-                .submit_response(&SubmitResponsePayload::new(begin.session_id, 1, wrong))
-                .unwrap();
+            let sub = submit_rounds_with_fault(&signer, &begin.session_id, None, None);
             assert_eq!(sub.status, SessionState::Failed);
         }
 
@@ -4593,5 +4561,97 @@ mod tests {
             assert_eq!(after.ssh_recent_failures, expected_next_penalty);
             assert_eq!(after.ssh_effective_rounds, expected_next_rounds);
         }
+    }
+
+    #[test]
+    fn test_1p_star_round_superposition_hides_intermediate_outcome() {
+        let signer = SignerService::dabao_static();
+        signer.set_throttle_min_interval(Duration::ZERO);
+        signer
+            .complete_onboarding(&CompleteOnboardingPayload {
+                password: "test".to_string(),
+                ssh_min_rounds: Some(4),
+                decoy_rounds_enabled: Some(true),
+                key_comment: None,
+                palette_colors: None,
+                legend: None,
+                round_timeout_secs: Some(30),
+            })
+            .unwrap();
+
+        let payload = b"superposition-entangled-session";
+        let digest = hex::encode(Sha256::digest(payload));
+        let begin = signer
+            .begin_signing_request(&BeginSigningRequestPayload::new(digest, payload.len(), 60))
+            .unwrap();
+
+        // Round 1 intentionally WRONG; Rounds 2, 3, and 4 intentionally CORRECT
+        for r in 1..=4u32 {
+            let chal = signer.get_challenge(&begin.session_id).unwrap();
+            assert_eq!(chal.round, r);
+            assert_eq!(chal.total_rounds, 4);
+            let exp = {
+                let lock = signer.inner.lock().unwrap();
+                lock.active_session
+                    .as_ref()
+                    .unwrap()
+                    .expected_answer
+                    .clone()
+            };
+            let move_ans = if r == 1 {
+                if exp == "U" {
+                    "D".to_string()
+                } else {
+                    "U".to_string()
+                }
+            } else {
+                exp
+            };
+
+            let sub = signer
+                .submit_response(&SubmitResponsePayload::new(
+                    begin.session_id.clone(),
+                    r,
+                    move_ans,
+                ))
+                .unwrap();
+
+            if r < 4 {
+                assert_eq!(
+                    sub.status,
+                    SessionState::Challenging,
+                    "Round {r} must stay in Challenging superposition without early failure"
+                );
+                assert_eq!(
+                    sub.message,
+                    format!("Round {r} recorded. Proceeding to round {} of 4.", r + 1)
+                );
+                assert_eq!(sub.code, None);
+                assert_eq!(
+                    signer.get_auth_policy().ssh_recent_failures,
+                    0,
+                    "Escalation must not leak mid-session on round {r}"
+                );
+                let logs = signer.get_event_log(None, Some(50));
+                assert!(
+                    !logs
+                        .events
+                        .iter()
+                        .any(|e| e.category == "AUTH_FAILED" || e.category == "BRUTEFORCE_ATTEMPT"),
+                    "Logs must not emit failure alerts mid-session on round {r}"
+                );
+            } else {
+                assert_eq!(sub.status, SessionState::Failed);
+                assert_eq!(sub.code.as_deref(), Some(AUTH_FAILED_CODE));
+            }
+        }
+
+        assert_eq!(
+            signer.sign(payload).unwrap_err(),
+            SignerError::SessionFailed
+        );
+        let policy_after = signer.get_auth_policy();
+        assert_eq!(policy_after.ssh_recent_failures, 1);
+        assert_eq!(policy_after.ssh_effective_rounds, 5);
     }
 }
