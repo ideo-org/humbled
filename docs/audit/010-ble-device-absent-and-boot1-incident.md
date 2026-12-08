@@ -49,7 +49,7 @@ After issuing `boot\r` to `/dev/cu.usbmodemZN1ZB01`, Dabao booted into Xous OS (
 
 - **Is powering Dabao from a USB-C power bank dangerous?**
   **No.** Powering Dabao from a standard 5V USB-C power bank does not damage the board or risk key material (secrets remain in non-volatile on-chip storage).
-- **Operational caveat:** If `bootwait` is `Enable` in `OneWayCounter` on a given Dabao board, every cold power-on (including plugging into a power bank) will stop in `boot1` and require a `boot` command over USB-C before Xous starts, causing `DEVICE_ABSENT` in standalone BLE mode until `bootwait disable` is set in `boot1`.
+- **Operational caveat:** If `bootwait` is `Enable` in `OneWayCounter` on a given Dabao board, every cold power-on (including plugging into a power bank) will stop in `boot1` and require a `boot` command over USB-C before Xous starts, causing `DEVICE_ABSENT` in standalone BLE mode until `bootwait disable` is set in `boot1` (automated via `just bao-bootwait-disable`).
 
 ---
 
@@ -62,6 +62,8 @@ After issuing `boot\r` to `/dev/cu.usbmodemZN1ZB01`, Dabao booted into Xous OS (
    - Removed deprecated `demo.pub` export/lookup and standardized on `~/.ssh/humbled.pub` with a clear prompt to `https://app.humbled.ideomind.org/onboarding` when missing in `--ble` mode.
 3. **Onboarding UI clarity** ([`apps/web2/src/routes/onboarding/+page.svelte`](../../apps/web2/src/routes/onboarding/+page.svelte)):
    - Documented both automatic (`humbled-agent` export on `humbled start` restart) and manual (`Download humbled.pub` → `~/.ssh/humbled.pub`) options.
+4. **Standalone power-bank boot helper (`just bao-bootwait-disable`)** ([`tools/hardware/bao_bootwait_disable.py`](../../tools/hardware/bao_bootwait_disable.py), [`justfile`](../../justfile)):
+   - Added `just bao-bootwait-disable` to check `bootwait`, issue `bootwait disable`, verify `bootwait is Disable`, and boot into Xous OS from the `boot1` REPL.
 
 ---
 
