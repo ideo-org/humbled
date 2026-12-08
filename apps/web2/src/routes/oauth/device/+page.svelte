@@ -4,6 +4,7 @@
 	import ChallengeGrid from '#lib/components/ChallengeGrid.svelte';
 	import DirectionPad from '#lib/components/DirectionPad.svelte';
 	import Icon from '#lib/components/Icon.svelte';
+	import PassphraseRoundHint from '#lib/components/PassphraseRoundHint.svelte';
 	import SessionCard from '#lib/components/SessionCard.svelte';
 	import StatusBanner from '#lib/components/StatusBanner.svelte';
 	import WindowFrame from '#lib/components/WindowFrame.svelte';
@@ -430,9 +431,14 @@
 						Hardware Verification Required
 					</span>
 				</div>
-				<span class="text-[11px] font-mono text-on-surface-variant">
-					Single-Use Authorization • Key Protected
-				</span>
+				<div class="flex items-center gap-2.5">
+					<span class="text-[11px] font-mono text-on-surface-variant">
+						Single-Use Authorization • Key Protected
+					</span>
+					<span class="px-2 py-0.5 rounded-md bg-primary/15 border border-primary/40 font-mono text-[11px] font-bold text-primary">
+						Round {store.round}{store.totalRounds > 1 ? ` of ${store.totalRounds}` : ''}
+					</span>
+				</div>
 			</div>
 
 			{#if store.isMock}
@@ -475,6 +481,8 @@
 				onSubmit={() => store.submit()}
 				onCancel={() => store.cancel()}
 			/>
+
+			<PassphraseRoundHint round={store.round} totalRounds={store.totalRounds} />
 		</div>
 	{:else if store.status === 'Error'}
 		<!-- Strictly Single-Use Rejection Screen (No Try Again / Reset) -->
