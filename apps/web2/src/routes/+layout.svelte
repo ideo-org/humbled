@@ -62,6 +62,12 @@
 			match: (p: string) => p.startsWith('/onboarding') || p.startsWith('/configuration')
 		},
 		{
+			href: '/terminal',
+			label: 'Terminal.app',
+			icon: 'terminal' as AppIconKind,
+			match: (p: string) => p.startsWith('/terminal')
+		},
+		{
 			href: '/sandbox-bao',
 			label: 'Sandbox-Bao.app',
 			icon: 'sandbox-bao' as AppIconKind,
@@ -143,6 +149,7 @@
 		if (p.startsWith('/mission')) return 'Mission.app';
 		if (p.startsWith('/github')) return 'GitHub.app';
 		if (p.startsWith('/onboarding') || p.startsWith('/configuration')) return 'Onboarding.app';
+		if (p.startsWith('/terminal')) return 'Terminal.app';
 		if (p.startsWith('/oauth/device') || p.startsWith('/auth/device')) return '1P* Auth.app';
 		if (p.startsWith('/sign')) return 'BleSign.app';
 		if (p.startsWith('/sandbox-bao')) return 'Sandbox-Bao.app';
@@ -210,6 +217,52 @@
 	// Sync default window size (e.g. Onboarding/Auth/Sandbox/Settings maximized) on route navigation
 	$effect(() => {
 		desktopStore.syncForRoute(page.url.pathname);
+	});
+
+	// Idle screensaver timer (defaults to 5m; 0 disables)
+	$effect(() => {
+		if (typeof window === 'undefined') return;
+		const idleMinutes = desktopStore.screensaverIdleMinutes;
+		if (
+			idleMinutes <= 0 ||
+			desktopStore.storyOpen ||
+			isFocusedPrompt ||
+			(typeof navigator !== 'undefined' && navigator.webdriver)
+		) {
+			return;
+		}
+
+		const idleMs = idleMinutes * 60_000;
+		let idleTimer: ReturnType<typeof setTimeout> | undefined;
+
+		const resetIdleTimer = () => {
+			if (idleTimer) clearTimeout(idleTimer);
+			idleTimer = setTimeout(() => {
+				if (!desktopStore.storyOpen && !isFocusedPrompt) {
+					desktopStore.openScreensaver();
+				}
+			}, idleMs);
+		};
+
+		const events: (keyof WindowEventMap)[] = [
+			'mousemove',
+			'mousedown',
+			'keydown',
+			'touchstart',
+			'wheel',
+			'scroll'
+		];
+		for (const evt of events) {
+			window.addEventListener(evt, resetIdleTimer, { passive: true });
+		}
+		resetIdleTimer();
+
+		return () => {
+			if (idleTimer) clearTimeout(idleTimer);
+			for (const evt of events) {
+				window.removeEventListener(evt, resetIdleTimer);
+			}
+		};
 	});
 
 	function handleWindowKeydown(e: KeyboardEvent) {
