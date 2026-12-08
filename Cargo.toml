@@ -1,10 +1,12 @@
 [workspace]
 resolver = "2"
+exclude = [".ai"]
 members = [
     "crates/protocol",
     "crates/test-support",
     "crates/wasm-enclave",
     "services/signer",
+    "firmware/bao-xous",
     "integration/xous",
     "apps/agent",
     "tests/integration",

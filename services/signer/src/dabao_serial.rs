@@ -271,41 +271,32 @@ impl DabaoSerialHardware {
         })
     }
 
-    /// Sends payload to the physical Baochip Dabao in safe 16-byte chunks and signs on silicon.
-    pub fn sign(&self, payload: &[u8]) -> Result<DabaoHardwareSignResult, String> {
-        let _ = self.exchange("humbled clear", &["HUMBLED_OK:"], 2000)?;
-        let hex_payload = hex::encode(payload);
-        // 32 hex chars (16 bytes) per chunk -> line length ~45 chars
-        for chunk in hex_payload.as_bytes().chunks(32) {
+    /// Dispatches an HMBL v1 Request directly into the on-chip Baochip Xous 1P* enclave
+    /// via `humbled hmbl_clear` -> `humbled hmbl_rx <hex>` -> `humbled hmbl_exec`.
+    /// Unauthenticated raw `humbled sign` is permanently removed; signing occurs on silicon
+    /// only after full 1P* superposition collapse.
+    pub fn dispatch_hmbl(
+        &self,
+        req: &humbled_protocol::Request,
+    ) -> Result<humbled_protocol::Response, String> {
+        let mut raw_frame = Vec::new();
+        req.write_to(&mut raw_frame)
+            .map_err(|e| format!("Failed to encode HMBL frame: {e}"))?;
+
+        let _ = self.exchange("humbled hmbl_clear", &["HUMBLED_OK:"], 2000)?;
+        let hex_frame = hex::encode(&raw_frame);
+        for chunk in hex_frame.as_bytes().chunks(64) {
             let chunk_str = std::str::from_utf8(chunk).unwrap_or("");
-            let cmd = format!("humbled data {chunk_str}");
+            let cmd = format!("humbled hmbl_rx {chunk_str}");
             let _ = self.exchange(&cmd, &["HUMBLED_OK:"], 2000)?;
         }
-        let line = self.exchange("humbled sign", &["HUMBLED_SIG:"], 5000)?;
-        let body = line.trim_start_matches("HUMBLED_SIG:");
-        let mut parts = body.split(':');
-        let sig_hex = parts
-            .next()
-            .ok_or_else(|| "Malformed HUMBLED_SIG response".to_string())?;
-        let owc: u64 = parts.next().and_then(|s| s.parse().ok()).unwrap_or(0);
-        let trng_hex = parts.next().unwrap_or("00000000").to_string();
-
-        let sig_bytes =
-            hex::decode(sig_hex).map_err(|e| format!("Invalid signature hex from Dabao: {e}"))?;
-        if sig_bytes.len() != 64 {
-            return Err(format!(
-                "Expected 64-byte signature from Dabao, got {}",
-                sig_bytes.len()
-            ));
-        }
-        let mut signature = [0u8; 64];
-        signature.copy_from_slice(&sig_bytes);
-
-        Ok(DabaoHardwareSignResult {
-            signature,
-            owc,
-            trng_hex,
-        })
+        let line = self.exchange("humbled hmbl_exec", &["HUMBLED_HMBL:"], 6000)?;
+        let hex_resp = line.trim_start_matches("HUMBLED_HMBL:").trim();
+        let resp_bytes = hex::decode(hex_resp)
+            .map_err(|e| format!("Invalid HUMBLED_HMBL response hex from Dabao: {e}"))?;
+        let mut cursor = std::io::Cursor::new(&resp_bytes);
+        humbled_protocol::Response::read_from(&mut cursor)
+            .map_err(|e| format!("Malformed HMBL response frame from Dabao: {e}"))
     }
 
     pub fn trigger_tamper(&self) -> Result<(), String> {

@@ -13,10 +13,17 @@ export const HMBL_OP_PING = 0;
 export const HMBL_OP_GET_VERSION = 1;
 export const HMBL_OP_GET_PUBLIC_KEY = 4;
 export const HMBL_OP_SIGN = 5;
+export const HMBL_OP_BEGIN_SIGNING_REQUEST = 6;
+export const HMBL_OP_GET_CHALLENGE = 7;
+export const HMBL_OP_SUBMIT_RESPONSE = 8;
+export const HMBL_OP_GET_SESSION_STATUS = 9;
+export const HMBL_OP_CANCEL_REQUEST = 10;
 export const HMBL_OP_GET_DABAO_TELEMETRY = 18;
+export const HMBL_OP_CLAIM_DEVICE_CODE = 23;
+export const HMBL_OP_GET_AUTH_POLICY = 24;
 
 export const BLE_MAX_CHUNK_BYTES = 512;
-export const BLE_MAX_FRAME_BYTES = 4096;
+export const BLE_MAX_FRAME_BYTES = 8192;
 export const DEFAULT_LOCAL_PORT = '9999';
 export const DEFAULT_LOCAL_AGENT_URL = 'http://127.0.0.1:9999';
 export const DEFAULT_ESP32_SIM_URL = 'http://127.0.0.1:8080';
@@ -326,6 +333,15 @@ export interface BleDeviceSession {
 	getVersion?: () => Promise<{ name: string; version: string; dabao_online: boolean }>;
 	getPublicKey?: () => Promise<BlePublicKeyInfo>;
 	getTelemetry?: () => Promise<BleTelemetryInfo>;
+	callHmbl?: (
+		op: number,
+		payload?: unknown
+	) => Promise<{
+		ok: boolean;
+		status: number;
+		json: Record<string, unknown> | null;
+		bodyText: string;
+	}>;
 	onDisconnect?: (cb: () => void) => () => void;
 	signPayload: (input: BleSignRequestInput) => Promise<Uint8Array>;
 	disconnect: () => void;
@@ -532,7 +548,6 @@ export async function connectPhysicalBleBridge(): Promise<BleDeviceSession> {
 		return opPromise;
 	};
 
-	let isEsp32BleSerialBridge = (device.name || '').includes('ESP32-BLE');
 	const disconnectListeners = new Set<() => void>();
 	const handleGattDisconnected = () => {
 		for (const entry of pending.values()) {
@@ -551,9 +566,6 @@ export async function connectPhysicalBleBridge(): Promise<BleDeviceSession> {
 		const resp = decodeHmblResponsePacket(respFrame);
 		if (resp.status !== 0 || !resp.json?.ok) {
 			throw new Error((resp.json?.error as string) || 'ESP32 BLE bridge ping failed');
-		}
-		if (resp.json.bridge === 'esp32-ble') {
-			isEsp32BleSerialBridge = true;
 		}
 		return { ok: true, dabao_online: Boolean(resp.json.dabao_online) };
 	};
@@ -582,7 +594,7 @@ export async function connectPhysicalBleBridge(): Promise<BleDeviceSession> {
 		const frame = encodeHmblFrame(HMBL_OP_GET_PUBLIC_KEY, reqId, new Uint8Array(0));
 		const respFrame = await sendHmblFrame(reqId, frame, 7000);
 		const resp = decodeHmblResponsePacket(respFrame);
-		if (resp.status !== 0 || !resp.json?.ok) {
+		if (resp.status !== 0 || !resp.json) {
 			throw new Error((resp.json?.error as string) || 'Dabao public key unavailable over BLE');
 		}
 		const pubHex = String(resp.json.pub_hex || '');
@@ -597,9 +609,15 @@ export async function connectPhysicalBleBridge(): Promise<BleDeviceSession> {
 			};
 		}
 		if (typeof resp.json.authorized_keys_line === 'string') {
+			const rawArr = Array.isArray(resp.json.public_key_raw)
+				? (resp.json.public_key_raw as number[])
+				: [];
+			const derivedHex = rawArr
+				.map((b) => (Number(b) & 0xff).toString(16).padStart(2, '0'))
+				.join('');
 			return {
 				owc,
-				pubHex: '',
+				pubHex: derivedHex,
 				fingerprint: String(resp.json.fingerprint || ''),
 				authorizedKeysLine: resp.json.authorized_keys_line
 			};
@@ -612,15 +630,15 @@ export async function connectPhysicalBleBridge(): Promise<BleDeviceSession> {
 		const frame = encodeHmblFrame(HMBL_OP_GET_DABAO_TELEMETRY, reqId, new Uint8Array(0));
 		const respFrame = await sendHmblFrame(reqId, frame, 7000);
 		const resp = decodeHmblResponsePacket(respFrame);
-		if (resp.status !== 0 || !resp.json?.ok) {
+		if (resp.status !== 0 || !resp.json) {
 			throw new Error((resp.json?.error as string) || 'Dabao telemetry unavailable over BLE');
 		}
 		return {
 			ok: true,
-			status: String(resp.json.status || 'READY'),
-			owc: Number(resp.json.owc ?? 0),
+			status: String(resp.json.tamper_mesh_status || resp.json.status || 'READY'),
+			owc: Number(resp.json.owc_monotonic_counter ?? resp.json.owc ?? 0),
 			pubHex: String(resp.json.pub_hex || ''),
-			raw: String(resp.json.raw || '')
+			raw: String(resp.json.raw || JSON.stringify(resp.json))
 		};
 	};
 
@@ -652,15 +670,28 @@ export async function connectPhysicalBleBridge(): Promise<BleDeviceSession> {
 		getVersion,
 		getPublicKey,
 		getTelemetry,
+		callHmbl: async (op: number, payload?: unknown) => {
+			const reqId = nextReqId++;
+			const frame =
+				payload === undefined
+					? encodeHmblFrame(op, reqId, new Uint8Array(0))
+					: encodeHmblPacket(op, payload, reqId);
+			const respFrame = await sendHmblFrame(reqId, frame, 15000);
+			const resp = decodeHmblResponsePacket(respFrame);
+			return {
+				ok: resp.status === 0,
+				status: resp.status,
+				json: resp.json,
+				bodyText: resp.bodyText
+			};
+		},
 		onDisconnect: (cb: () => void) => {
 			disconnectListeners.add(cb);
 			return () => disconnectListeners.delete(cb);
 		},
 		signPayload: async (input: BleSignRequestInput): Promise<Uint8Array> => {
 			const reqId = nextReqId++;
-			const frame = isEsp32BleSerialBridge
-				? encodeHmblFrame(HMBL_OP_SIGN, reqId, getRawDataFromInput(input))
-				: buildSignHmblFrame(input, reqId);
+			const frame = buildSignHmblFrame(input, reqId);
 			const fullResponse = await sendHmblFrame(reqId, frame, 20000);
 			return extractSshSignatureFromHmbl(fullResponse);
 		},
@@ -705,10 +736,74 @@ export async function connectVirtualBleSimulator(simBaseUrl: string): Promise<Bl
 		// Virtual ESP32 server offline; E2E hook fallback still available
 	}
 
+	const sendVirtualHmbl = async (hmblPacket: Uint8Array): Promise<Uint8Array> => {
+		const chunks = chunkBleFrame(hmblPacket);
+		const reassembler = new BleFrameReassembler();
+		let fullResponse: Uint8Array | null = null;
+
+		for (let idx = 0; idx < chunks.length; idx++) {
+			const res = await fetch(`${validatedBase}/api/esp32/ble/rx`, {
+				method: 'POST',
+				headers: { 'Content-Type': 'application/json' },
+				body: JSON.stringify({
+					chunk_b64: bytesToBase64(chunks[idx]),
+					chunk_index: idx,
+					total_chunks: chunks.length
+				})
+			});
+			const json = (await res.json().catch(() => ({}))) as {
+				ok?: boolean;
+				error?: string;
+				complete?: boolean;
+				tx_chunks_b64?: string[];
+			};
+			if (!res.ok || !json.ok) {
+				throw new Error(json.error || `ESP32 BLE emulator rejected RX chunk (${res.status})`);
+			}
+			if (json.complete && Array.isArray(json.tx_chunks_b64)) {
+				for (const txB64 of json.tx_chunks_b64) {
+					const decodedChunk = base64ToBytes(txB64);
+					const assembled = reassembler.pushChunk(decodedChunk);
+					if (assembled) {
+						fullResponse = assembled;
+						break;
+					}
+				}
+			}
+		}
+
+		if (!fullResponse) {
+			throw new Error('ESP32 BLE emulator did not emit a complete TX response frame');
+		}
+		return fullResponse;
+	};
+
+	let simNextReqId = 1;
+
 	return {
 		mode: 'simulator',
 		deviceName: deviceLabel,
 		statusText,
+		callHmbl: async (op: number, payload?: unknown) => {
+			if (!bridgeReachable) {
+				throw new Error(
+					`ESP32 BLE emulator unreachable at ${validatedBase} and no simulator hook attached`
+				);
+			}
+			const reqId = simNextReqId++;
+			const hmblPacket =
+				payload === undefined
+					? encodeHmblFrame(op, reqId, new Uint8Array(0))
+					: encodeHmblPacket(op, payload, reqId);
+			const fullResponse = await sendVirtualHmbl(hmblPacket);
+			const resp = decodeHmblResponsePacket(fullResponse);
+			return {
+				ok: resp.status === 0,
+				status: resp.status,
+				json: resp.json,
+				bodyText: resp.bodyText
+			};
+		},
 		signPayload: async (input: BleSignRequestInput) => {
 			const testSigHook = (window as unknown as { __humbledSimSign?: () => Promise<string> })
 				.__humbledSimSign;
@@ -723,45 +818,8 @@ export async function connectVirtualBleSimulator(simBaseUrl: string): Promise<Bl
 				);
 			}
 
-			const hmblPacket = buildSignHmblFrame(input);
-			const chunks = chunkBleFrame(hmblPacket);
-			const reassembler = new BleFrameReassembler();
-			let fullResponse: Uint8Array | null = null;
-
-			for (let idx = 0; idx < chunks.length; idx++) {
-				const res = await fetch(`${validatedBase}/api/esp32/ble/rx`, {
-					method: 'POST',
-					headers: { 'Content-Type': 'application/json' },
-					body: JSON.stringify({
-						chunk_b64: bytesToBase64(chunks[idx]),
-						chunk_index: idx,
-						total_chunks: chunks.length
-					})
-				});
-				const json = (await res.json().catch(() => ({}))) as {
-					ok?: boolean;
-					error?: string;
-					complete?: boolean;
-					tx_chunks_b64?: string[];
-				};
-				if (!res.ok || !json.ok) {
-					throw new Error(json.error || `ESP32 BLE emulator rejected RX chunk (${res.status})`);
-				}
-				if (json.complete && Array.isArray(json.tx_chunks_b64)) {
-					for (const txB64 of json.tx_chunks_b64) {
-						const decodedChunk = base64ToBytes(txB64);
-						const assembled = reassembler.pushChunk(decodedChunk);
-						if (assembled) {
-							fullResponse = assembled;
-							break;
-						}
-					}
-				}
-			}
-
-			if (!fullResponse) {
-				throw new Error('ESP32 BLE emulator did not emit a complete TX response frame');
-			}
+			const hmblPacket = buildSignHmblFrame(input, simNextReqId++);
+			const fullResponse = await sendVirtualHmbl(hmblPacket);
 			return extractSshSignatureFromHmbl(fullResponse);
 		},
 		disconnect: () => {}

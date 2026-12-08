@@ -112,6 +112,26 @@ impl DabaoTrng {
         }
     }
 
+    /// Mixes raw hardware ring-oscillator TRNG words (e.g. from Xous `bao1x-hal-service`)
+    /// into the enclave entropy pool while running continuous RCT/APT health checks.
+    pub fn mix_hardware_entropy(&self, words: &[u32]) {
+        for &w in words {
+            self.check_health(w);
+        }
+        if let Ok(mut pool) = self.state_pool.lock() {
+            let mut hasher = Sha256::new();
+            hasher.update(*pool);
+            for &w in words {
+                hasher.update(w.to_le_bytes());
+            }
+            hasher.update(b"DABAO_HW_RO_TRNG_MIX");
+            let result = hasher.finalize();
+            pool.copy_from_slice(&result);
+            self.reseed_counter.store(0, Ordering::SeqCst);
+            self.total_reseed_count.fetch_add(1, Ordering::Relaxed);
+        }
+    }
+
     pub fn next_u32_hardware(&self) -> u32 {
         let ctr = self.reseed_counter.fetch_add(1, Ordering::SeqCst);
         if ctr >= RESEED_INTERVAL {

@@ -40,7 +40,7 @@
 #define DABAO_UART_BAUD       1000000
 
 #define BLE_MAX_CHUNK_BYTES   512
-#define BLE_MAX_FRAME_BYTES   4096
+#define BLE_MAX_FRAME_BYTES   8192
 #define HMBL_HEADER_LEN       14
 
 // HMBL Opcodes (crates/protocol/src/lib.rs)
@@ -49,7 +49,16 @@
 #define OP_GET_CAPABILITIES     2
 #define OP_GET_PUBLIC_KEY       4
 #define OP_SIGN                 5
+#define OP_BEGIN_SIGNING_REQ    6
+#define OP_GET_CHALLENGE        7
+#define OP_SUBMIT_RESPONSE      8
+#define OP_GET_SESSION_STATUS   9
+#define OP_CANCEL_REQUEST       10
 #define OP_GET_DABAO_TELEMETRY  18
+#define OP_CLAIM_DEVICE_CODE    23
+#define OP_GET_AUTH_POLICY      24
+#define OP_UPDATE_AUTH_POLICY   25
+#define OP_COMPLETE_ONBOARDING  26
 
 // HMBL Status Codes
 #define STATUS_OK               0
@@ -201,37 +210,37 @@ static std::string to_hex(const uint8_t *data, size_t len) {
   return out;
 }
 
-static void send_ble_hmbl_response(uint8_t status, uint32_t req_id, const std::string &json_payload) {
-  if (!g_ble_connected) return;
+static int hex_val(char c) {
+  if (c >= '0' && c <= '9') return c - '0';
+  if (c >= 'a' && c <= 'f') return 10 + (c - 'a');
+  if (c >= 'A' && c <= 'F') return 10 + (c - 'A');
+  return -1;
+}
 
-  uint32_t plen = (uint32_t)json_payload.size();
-  uint32_t hmbl_len = HMBL_HEADER_LEN + plen;
-  if (hmbl_len > BLE_MAX_FRAME_BYTES) return;
+static bool from_hex(const std::string &hex_str, std::vector<uint8_t> &out) {
+  if (hex_str.size() % 2 != 0) return false;
+  out.clear();
+  out.reserve(hex_str.size() / 2);
+  for (size_t i = 0; i < hex_str.size(); i += 2) {
+    int hi = hex_val(hex_str[i]);
+    int lo = hex_val(hex_str[i + 1]);
+    if (hi < 0 || lo < 0) return false;
+    out.push_back((uint8_t)((hi << 4) | lo));
+  }
+  return true;
+}
+
+static void send_ble_raw_hmbl_frame(const std::vector<uint8_t> &hmbl_frame) {
+  if (!g_ble_connected) return;
+  uint32_t hmbl_len = (uint32_t)hmbl_frame.size();
+  if (hmbl_len < HMBL_HEADER_LEN || hmbl_len > BLE_MAX_FRAME_BYTES) return;
 
   std::vector<uint8_t> framed(4 + hmbl_len);
   framed[0] = (hmbl_len >> 24) & 0xFF;
   framed[1] = (hmbl_len >> 16) & 0xFF;
   framed[2] = (hmbl_len >> 8) & 0xFF;
   framed[3] = hmbl_len & 0xFF;
-
-  framed[4] = 'H';
-  framed[5] = 'M';
-  framed[6] = 'B';
-  framed[7] = 'L';
-  framed[8] = 1;
-  framed[9] = status;
-  framed[10] = (req_id >> 24) & 0xFF;
-  framed[11] = (req_id >> 16) & 0xFF;
-  framed[12] = (req_id >> 8) & 0xFF;
-  framed[13] = req_id & 0xFF;
-  framed[14] = (plen >> 24) & 0xFF;
-  framed[15] = (plen >> 16) & 0xFF;
-  framed[16] = (plen >> 8) & 0xFF;
-  framed[17] = plen & 0xFF;
-
-  if (plen > 0) {
-    memcpy(&framed[18], json_payload.data(), plen);
-  }
+  memcpy(&framed[4], hmbl_frame.data(), hmbl_len);
 
   for (size_t off = 0; off < framed.size(); off += BLE_MAX_CHUNK_BYTES) {
     size_t chunk = framed.size() - off;
@@ -240,6 +249,33 @@ static void send_ble_hmbl_response(uint8_t status, uint32_t req_id, const std::s
     g_tx_char.notify();
     delay(10);
   }
+}
+
+static void send_ble_hmbl_response(uint8_t status, uint32_t req_id, const std::string &json_payload) {
+  uint32_t plen = (uint32_t)json_payload.size();
+  uint32_t hmbl_len = HMBL_HEADER_LEN + plen;
+  if (hmbl_len > BLE_MAX_FRAME_BYTES) return;
+
+  std::vector<uint8_t> hmbl(hmbl_len);
+  hmbl[0] = 'H';
+  hmbl[1] = 'M';
+  hmbl[2] = 'B';
+  hmbl[3] = 'L';
+  hmbl[4] = 1;
+  hmbl[5] = status;
+  hmbl[6] = (req_id >> 24) & 0xFF;
+  hmbl[7] = (req_id >> 16) & 0xFF;
+  hmbl[8] = (req_id >> 8) & 0xFF;
+  hmbl[9] = req_id & 0xFF;
+  hmbl[10] = (plen >> 24) & 0xFF;
+  hmbl[11] = (plen >> 16) & 0xFF;
+  hmbl[12] = (plen >> 8) & 0xFF;
+  hmbl[13] = plen & 0xFF;
+
+  if (plen > 0) {
+    memcpy(&hmbl[14], json_payload.data(), plen);
+  }
+  send_ble_raw_hmbl_frame(hmbl);
 }
 
 static std::string json_escape(const std::string &in) {
@@ -301,44 +337,43 @@ static void handle_hmbl_frame(const std::vector<uint8_t> &frame) {
     std::string resp = std::string("{\"name\":\"humbled-esp32-ble\",\"version\":\"") + HUMBLED_VERSION + "\",\"dabao_online\":" +
                        (g_dabao_online ? "true" : "false") + "}";
     send_ble_hmbl_response(STATUS_OK, req_id, resp);
-  } else if (op == OP_GET_PUBLIC_KEY || op == OP_GET_DABAO_TELEMETRY) {
-    std::string info;
-    if (!dabao_probe_info(info)) {
+  } else {
+    // Transparently relay all 1P* / HMBL frames (BeginSigningRequest, ClaimDeviceCode, GetChallenge,
+    // SubmitResponse, Sign, Policy, Telemetry) directly to Baochip Dabao Xous on-chip enclave.
+    // Unauthenticated raw `humbled sign` is permanently removed (HMB-2026-023).
+    update_status_char("BUSY");
+    std::string line;
+    if (!dabao_exchange("humbled hmbl_clear", "HUMBLED_OK:", line, 2000)) {
+      update_status_char("DEVICE_ABSENT");
       send_ble_hmbl_response(STATUS_ERROR, req_id, "{\"ok\":false,\"error\":\"DEVICE_ABSENT: Baochip Dabao not responding on UART2\"}");
       return;
     }
-    std::string resp = std::string("{\"ok\":true,\"status\":\"READY\",\"owc\":") +
-                       std::to_string((unsigned long)g_last_dabao_owc) +
-                       ",\"pub_hex\":\"" + json_escape(g_last_dabao_pub) +
-                       "\",\"raw\":\"" + json_escape(info) + "\"}";
-    send_ble_hmbl_response(STATUS_OK, req_id, resp);
-  } else if (op == OP_SIGN) {
-    update_status_char("BUSY");
-    std::string line;
-    if (!dabao_exchange("humbled clear", "HUMBLED_OK:", line, 2000)) {
-      update_status_char("DEVICE_ABSENT");
-      send_ble_hmbl_response(STATUS_ERROR, req_id, "{\"ok\":false,\"error\":\"Dabao UART clear failed\"}");
-      return;
-    }
-    std::string hex_payload = to_hex((const uint8_t *)req_json.data(), req_json.size());
-    for (size_t i = 0; i < hex_payload.size(); i += 32) {
-      std::string chunk = hex_payload.substr(i, 32);
-      if (!dabao_exchange("humbled data " + chunk, "HUMBLED_OK:", line, 2000)) {
+    std::string hex_frame = to_hex(frame.data(), frame.size());
+    for (size_t i = 0; i < hex_frame.size(); i += 64) {
+      std::string chunk = hex_frame.substr(i, 64);
+      if (!dabao_exchange("humbled hmbl_rx " + chunk, "HUMBLED_OK:", line, 2000)) {
         update_status_char("ERR_AUTH");
-        send_ble_hmbl_response(STATUS_ERROR, req_id, "{\"ok\":false,\"error\":\"Dabao UART data chunk failed\"}");
+        send_ble_hmbl_response(STATUS_ERROR, req_id, "{\"ok\":false,\"error\":\"Dabao UART hmbl_rx failed\"}");
         return;
       }
     }
-    if (!dabao_exchange("humbled sign", "HUMBLED_SIG:", line, 5000)) {
+    if (!dabao_exchange("humbled hmbl_exec", "HUMBLED_HMBL:", line, 6000)) {
       update_status_char("ERR_AUTH");
-      send_ble_hmbl_response(STATUS_ERROR, req_id, "{\"ok\":false,\"error\":\"Dabao UART sign failed\"}");
+      send_ble_hmbl_response(STATUS_ERROR, req_id, "{\"ok\":false,\"error\":\"Dabao UART hmbl_exec failed\"}");
+      return;
+    }
+    std::string resp_hex = line.substr(strlen("HUMBLED_HMBL:"));
+    while (!resp_hex.empty() && (resp_hex.back() == '\r' || resp_hex.back() == '\n' || resp_hex.back() == ' ')) {
+      resp_hex.pop_back();
+    }
+    std::vector<uint8_t> resp_frame;
+    if (!from_hex(resp_hex, resp_frame)) {
+      update_status_char("ERR_AUTH");
+      send_ble_hmbl_response(STATUS_ERROR, req_id, "{\"ok\":false,\"error\":\"Invalid HUMBLED_HMBL hex from Dabao\"}");
       return;
     }
     update_status_char("READY");
-    std::string resp = "{\"ok\":true,\"sig_line\":\"" + json_escape(line) + "\"}";
-    send_ble_hmbl_response(STATUS_OK, req_id, resp);
-  } else {
-    send_ble_hmbl_response(STATUS_ERROR, req_id, "{\"ok\":false,\"error\":\"Unsupported opcode on ESP32 BLE bridge\"}");
+    send_ble_raw_hmbl_frame(resp_frame);
   }
 }
 
@@ -355,7 +390,7 @@ void setup() {
 
   g_rx_mutex = xSemaphoreCreateMutex();
 
-  Serial2.setRxBufferSize(2048);
+  Serial2.setRxBufferSize(4096);
   Serial2.begin(DABAO_UART_BAUD, SERIAL_8N1, DABAO_UART_RX_PIN, DABAO_UART_TX_PIN);
 
   BTStatus status = BLE.begin(BLE_DEVICE_NAME);
