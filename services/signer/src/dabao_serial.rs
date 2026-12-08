@@ -42,7 +42,13 @@ pub struct DabaoSerialHardware {
 impl DabaoSerialHardware {
     /// Opens the physical Dabao USB CDC-ACM serial port, configures 1,000,000 baud raw mode,
     /// and verifies the `humbled info` handshake with the on-chip Xous enclave.
+    /// If the Dabao is sitting in the `boot1` baremetal bootloader REPL, automatically issues
+    /// `boot\r` and waits for Xous OS to enumerate before retrying once.
     pub fn connect(port_path: &str) -> Result<(Self, DabaoHardwareInfo), String> {
+        Self::connect_inner(port_path, true)
+    }
+
+    fn connect_inner(port_path: &str, allow_boot1_autoboot: bool) -> Result<(Self, DabaoHardwareInfo), String> {
         let file = OpenOptions::new()
             .read(true)
             .write(true)
@@ -66,8 +72,24 @@ impl DabaoSerialHardware {
             file: Mutex::new(file),
         };
 
-        let info = hw.query_info()?;
-        Ok((hw, info))
+        match hw.query_info() {
+            Ok(info) => Ok((hw, info)),
+            Err(err) if allow_boot1_autoboot && err.starts_with("BOOT1_MODE:") => {
+                println!(
+                    "[INFO] Dabao on {} is in boot1 bootloader; issuing `boot` to start Xous OS...",
+                    port_path
+                );
+                if let Ok(mut guard) = hw.file.lock() {
+                    let _ = guard.write_all(b"boot\r");
+                    let _ = guard.flush();
+                }
+                drop(hw);
+                std::thread::sleep(Duration::from_millis(2500));
+                let next_port = Self::autodetect_port().unwrap_or_else(|| port_path.to_string());
+                Self::connect_inner(&next_port, false)
+            }
+            Err(err) => Err(err),
+        }
     }
 
     pub fn port_path(&self) -> &str {
@@ -125,7 +147,11 @@ impl DabaoSerialHardware {
             .lock()
             .map_err(|e| format!("Serial mutex poisoned: {e}"))?;
 
-        // Drain any stale pending bytes from console
+        // Drain any stale pending bytes from console and flush line noise with a leading '\r'
+        drain_pending(&mut guard);
+        let _ = guard.write_all(b"\r");
+        let _ = guard.flush();
+        std::thread::sleep(Duration::from_millis(15));
         drain_pending(&mut guard);
 
         let full_cmd = format!("{cmd}\r");
@@ -153,6 +179,7 @@ impl DabaoSerialHardware {
                     acc.push_str(&chunk_str);
                     // Check complete lines for matching prefix first
                     let mut saw_stock_help = false;
+                    let mut saw_boot1_help = false;
                     for line in acc.lines() {
                         let clean = line.trim();
                         for prefix in expected_prefixes {
@@ -166,6 +193,15 @@ impl DabaoSerialHardware {
                         if clean.contains("Commands: echo, ver") {
                             saw_stock_help = true;
                         }
+                        if clean.contains("Commands include:") && clean.contains("boot") {
+                            saw_boot1_help = true;
+                        }
+                    }
+                    if saw_boot1_help {
+                        return Err(
+                            "BOOT1_MODE: Dabao is in boot1 bootloader REPL (not Xous OS yet)."
+                                .to_string(),
+                        );
                     }
                     if saw_stock_help {
                         return Err(

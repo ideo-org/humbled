@@ -325,11 +325,12 @@ impl HostedBackend {
             candidates.push(custom.clone());
         }
         if let Ok(home) = std::env::var("USERPROFILE").or_else(|_| std::env::var("HOME")) {
+            let ssh_dir = std::path::PathBuf::from(&home).join(".ssh");
+            candidates.push(ssh_dir.join("humbled.pub"));
             let keys_dir = std::path::PathBuf::from(home).join(".humbled").join("keys");
-            candidates.push(keys_dir.join("demo.pub"));
+            candidates.push(keys_dir.join("humbled.pub"));
             candidates.push(keys_dir.join("default.pub"));
         }
-        candidates.push(std::path::PathBuf::from(".ai/demo.pub"));
 
         let mut loaded = Vec::new();
         for path in candidates {
@@ -353,7 +354,7 @@ impl HostedBackend {
 
         if loaded.is_empty() {
             Err(AgentError::BackendUnavailable(
-                "Local signer offline and no exported public key found in ~/.humbled/keys/demo.pub for pure --ble mode"
+                "No public key found at ~/.ssh/humbled.pub for BLE-only mode. Download humbled.pub from https://app.humbled.ideomind.org/onboarding and place it at ~/.ssh/humbled.pub."
                     .into(),
             ))
         } else {

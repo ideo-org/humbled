@@ -557,7 +557,7 @@ fn handle_api_request(
                     .unwrap_or("")
                     .to_string();
                 let snippet = format!(
-                    "Host humbled-target\n    HostName <your-server-ip-or-host>\n    User <ssh-user>\n    IdentityAgent {}\n    IdentityFile ~/.humbled/keys/demo.pub\n    IdentitiesOnly yes\n",
+                    "Host humbled-target\n    HostName <your-server-ip-or-host>\n    User <ssh-user>\n    IdentityAgent {}\n    IdentityFile ~/.ssh/humbled.pub\n    IdentitiesOnly yes\n",
                     cfg.pipe_or_socket
                 );
                 write_json(
