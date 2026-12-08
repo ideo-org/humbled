@@ -20,7 +20,7 @@ except Exception:
 fi
 
 if [[ -z "$PUB_KEY" ]]; then
-    for candidate in "$HOME/.humbled/keys/demo.pub" "$HOME/.humbled/keys/default.pub"; do
+    for candidate in "$HOME/.ssh/humbled.pub" "$HOME/.humbled/keys/humbled.pub" "$HOME/.humbled/keys/default.pub"; do
         if [[ -f "$candidate" ]]; then
             PUB_KEY="$(head -n 1 "$candidate" | tr -d '\r\n')"
             break

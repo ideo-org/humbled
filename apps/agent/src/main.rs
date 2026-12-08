@@ -471,32 +471,19 @@ fn main() -> io::Result<()> {
 
     // Auto-export public key for setup and OpenSSH authorized_keys
     let home = env::var("USERPROFILE").unwrap_or_else(|_| env::var("HOME").unwrap_or_default());
-    let humbled_keys_dir = std::path::PathBuf::from(&home)
-        .join(".humbled")
-        .join("keys");
-    let _ = std::fs::create_dir_all(&humbled_keys_dir);
-    let _ = std::fs::create_dir_all(".ai");
+    let ssh_dir = std::path::PathBuf::from(&home).join(".ssh");
+    let _ = std::fs::create_dir_all(&ssh_dir);
 
     if let Ok(ids) = backend.get_identities() {
         if let Some((wire_pub, comm)) = ids.first() {
             let authorized_line = make_authorized_keys_line(wire_pub, comm);
-            let target_file = humbled_keys_dir.join("demo.pub");
-            let default_file = humbled_keys_dir.join("default.pub");
+            let target_file = ssh_dir.join("humbled.pub");
             let _ = std::fs::write(&target_file, &authorized_line);
-            let _ = std::fs::write(&default_file, &authorized_line);
-            let _ = std::fs::write(".ai/demo.pub", &authorized_line);
             println!(
-                "[INFO] Exported active default public key to {}",
+                "[INFO] Exported active public key to {}",
                 target_file.display()
             );
             println!("[INFO] Public key: {}", authorized_line);
-        }
-
-        for (wire_pub, comm) in &ids {
-            let line = make_authorized_keys_line(wire_pub, comm);
-            let safe_name = comm.replace(['/', '\\', ':', '*', '?', '"', '<', '>', '|', '@'], "_");
-            let file = humbled_keys_dir.join(format!("{safe_name}.pub"));
-            let _ = std::fs::write(&file, &line);
         }
 
         #[cfg(windows)]

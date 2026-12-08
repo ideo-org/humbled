@@ -593,15 +593,15 @@ fn start_stack(args: &[String], daemonize: bool, allow_simulator: bool) -> i32 {
         let mut discovered_pub: Option<String> = None;
         if let Ok(home) = env::var("USERPROFILE").or_else(|_| env::var("HOME")) {
             let candidates = [
+                PathBuf::from(&home).join(".ssh").join("humbled.pub"),
                 PathBuf::from(&home)
                     .join(".humbled")
                     .join("keys")
-                    .join("demo.pub"),
+                    .join("humbled.pub"),
                 PathBuf::from(&home)
                     .join(".humbled")
                     .join("keys")
                     .join("default.pub"),
-                PathBuf::from(&home).join(".ssh").join("humbled.pub"),
             ];
             for cand in candidates {
                 if cand.is_file() {
@@ -618,9 +618,11 @@ fn start_stack(args: &[String], daemonize: bool, allow_simulator: bool) -> i32 {
             signer_args.push("--pubkey".to_string());
             signer_args.push(pk);
         } else {
-            eprintln!("[humbled] ERROR: `--ble` without USB-C requires an exported public key.");
-            eprintln!("[humbled] Checked: ~/.humbled/keys/demo.pub, ~/.humbled/keys/default.pub, ~/.ssh/humbled.pub");
-            eprintln!("[humbled] Either connect Baochip over USB-C once, or pass `--ble --pubkey <PATH_TO_KEY.pub>`.");
+            eprintln!("[humbled] ERROR: No public key found at ~/.ssh/humbled.pub for BLE-only mode.");
+            eprintln!("[humbled] To finish setup:");
+            eprintln!("  1. Open https://app.humbled.ideomind.org/onboarding (or connect Baochip via USB-C)");
+            eprintln!("  2. Download `humbled.pub` and place it at ~/.ssh/humbled.pub");
+            eprintln!("  3. Re-run `humbled start --ble` (or pass `--ble --pubkey <PATH_TO_KEY.pub>`)");
             return 1;
         }
     } else {

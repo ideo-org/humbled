@@ -362,7 +362,7 @@ fn test_v11_pure_ble_backend_without_local_signer() {
 
     let tmp_dir = std::env::temp_dir().join(format!("humbled-ble-pub-{}", std::process::id()));
     std::fs::create_dir_all(&tmp_dir).unwrap();
-    let pub_path = tmp_dir.join("demo.pub");
+    let pub_path = tmp_dir.join("humbled.pub");
     std::fs::write(
         &pub_path,
         format!("ssh-ed25519 {} pure-ble@esp32\n", BASE64.encode(&wire_pk)),

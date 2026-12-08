@@ -606,13 +606,30 @@ humbled ssh user@your-server</pre>
 									</button>
 								</div>
 							</div>
+							<div class="p-3 rounded-lg bg-surface-container/70 border border-outline-variant/40 space-y-2">
+								<div class="text-[11px] font-mono uppercase tracking-wider text-on-surface-variant">
+									Save {selectedOs === 'windows' ? '%USERPROFILE%\\.ssh\\humbled.pub' : '~/.ssh/humbled.pub'} (pick one)
+								</div>
+								<ul class="text-xs text-on-surface-variant space-y-1.5 list-disc pl-4">
+									<li>
+										<strong class="text-on-surface">Option 1 (Automatic):</strong> Restart <code class="font-mono text-on-surface">humbled start</code> — <code class="font-mono text-on-surface">humbled-agent</code> automatically exports <code class="font-mono text-on-surface">{selectedOs === 'windows' ? '%USERPROFILE%\\.ssh\\humbled.pub' : '~/.ssh/humbled.pub'}</code>.
+									</li>
+									<li>
+										<strong class="text-on-surface">Option 2 (Manual):</strong>
+										<button
+											type="button"
+											onclick={() => downloadPublicKey(sealedPubKey)}
+											disabled={!sealedPubKey}
+											class="text-primary font-mono hover:underline cursor-pointer disabled:opacity-45"
+										>
+											{copiedField === 'download-pub' ? 'Downloaded humbled.pub!' : 'Download humbled.pub'}
+										</button>
+										and put it at <code class="font-mono text-on-surface">{selectedOs === 'windows' ? '%USERPROFILE%\\.ssh\\humbled.pub' : '~/.ssh/humbled.pub'}</code>.
+									</li>
+								</ul>
+							</div>
 							<p class="text-xs text-on-surface-variant leading-relaxed">
-								Download <button type="button" onclick={() => downloadPublicKey(sealedPubKey)} class="text-primary font-mono hover:underline cursor-pointer">humbled.pub</button>, move it to
-								{#if selectedOs === 'windows'}
-									<code class="font-mono text-on-surface">%USERPROFILE%\.ssh\humbled.pub</code> (<code class="font-mono text-on-surface">move %USERPROFILE%\Downloads\humbled.pub %USERPROFILE%\.ssh\humbled.pub</code>), and add this to <code class="font-mono text-on-surface">%USERPROFILE%\.ssh\config</code>:
-								{:else}
-									<code class="font-mono text-on-surface">~/.ssh/humbled.pub</code> (<code class="font-mono text-on-surface">mv ~/Downloads/humbled.pub ~/.ssh/humbled.pub</code>), and add this to <code class="font-mono text-on-surface">~/.ssh/config</code>:
-								{/if}
+								Then add this to <code class="font-mono text-on-surface">{selectedOs === 'windows' ? '%USERPROFILE%\\.ssh\\config' : '~/.ssh/config'}</code>:
 							</p>
 							<pre class="p-3 rounded-lg bg-surface-container border border-outline-variant/50 text-[11px] font-mono text-on-surface overflow-x-auto">{sshConfigSnippet}</pre>
 						</div>

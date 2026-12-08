@@ -80,6 +80,11 @@ install-dev:
 # Alias for install
 install-ssh-agent: install
 
+# Run the local repo `humbled` CLI directly with variadic args (builds latest debug binaries first)
+humbled *args:
+    cargo build --bin humbled-signer --bin humbled-agent --bin humbled
+    cargo run --bin humbled -- {{args}}
+
 # Start Baochip USB-C signer + SSH-agent (/tmp/humbled-ssh-agent.sock) + web2 UI on macOS/Linux
 [unix]
 stack-up:
