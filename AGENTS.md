@@ -81,7 +81,8 @@ task e2e:fullstack
 | Path | Description |
 |------|-------------|
 | `apps/agent/` | Native OpenSSH agent (Named Pipe / Unix socket) |
-| `apps/web2/` | SvelteKit 5 Console, Web Bluetooth `/sign`, WASM Sandbox |
+| `apps/web2/` | SvelteKit 5 Console, Web Bluetooth `/sign`, WASM Sandbox (**active frontend**) |
+| `apps/web/` | **[DEPRECATED — AI IGNORE]** Legacy static UI/script kept archival-only (do NOT delete or modify; use `apps/web2/`) |
 | `apps/landing/` | Marketing site |
 | `crates/protocol/` | HMBL v1 framing, 1P* protocol, TOTP |
 | `crates/wasm-enclave/` | Rust signer compiled to wasm32 for browser |
@@ -89,6 +90,8 @@ task e2e:fullstack
 | `firmware/esp32-ble-bridge/` | ESP32 BLE GATT <-> UART bridge |
 | `tests/e2e/` | Playwright + OpenSSH E2E tests |
 | `docs/` | Protocol specs, architecture, audit reports |
+
+> **AI Agent Directive (`apps/web/`):** We no longer use `apps/web/`. Leave the code untouched (do **not** delete it), and **ignore `apps/web/`** for all new development, audits, and UI changes — always work in `apps/web2/` and `apps/agent/`.
 
 ---
 
