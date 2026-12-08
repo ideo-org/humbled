@@ -55,6 +55,10 @@ erase-bao port="" force="":
 # Alias for erase-bao
 reset-bao port="" force="": (erase-bao port force)
 
+# Disable bootwait in Baochip boot1 REPL and boot Xous (enables standalone power-bank boot)
+bao-bootwait-disable port="":
+    uv run --with pyserial python3 tools/hardware/bao_bootwait_disable.py {{if port != "" { "--port " + port } else { "" }}}
+
 # Authorize the currently sealed Baochip hardware public key on point-llm (humbled-test)
 authorize-point-llm host="point-llm" remote_user="humbled-test":
     bash tools/hardware/authorize_point_llm.sh "{{host}}" "{{remote_user}}"
