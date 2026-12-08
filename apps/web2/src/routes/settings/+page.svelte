@@ -19,6 +19,7 @@
 		updateTransportMode,
 		validateAdminSession
 	} from '#lib/stores/api.js';
+	import { desktopStore } from '#lib/stores/desktop.svelte.js';
 	import { deviceStore } from '#lib/stores/device.svelte.js';
 	import { paletteStore } from '#lib/stores/palette.svelte.js';
 	import { relayStore } from '#lib/stores/relay.svelte.js';
@@ -39,6 +40,26 @@
 	let isSavingTransport = $state(false);
 	let isRelayOnline = $state(false);
 	let showKeyModal = $state(false);
+	let customIdleMinutes = $state(desktopStore.screensaverIdleMinutes);
+	const screensaverPresets = [
+		{ label: 'Off', minutes: 0 },
+		{ label: '1m', minutes: 1 },
+		{ label: '3m', minutes: 3 },
+		{ label: '5m (Default)', minutes: 5 },
+		{ label: '10m', minutes: 10 },
+		{ label: '15m', minutes: 15 }
+	];
+
+	function selectScreensaverIdle(minutes: number) {
+		desktopStore.setScreensaverIdleMinutes(minutes);
+		customIdleMinutes = desktopStore.screensaverIdleMinutes;
+	}
+
+	function handleCustomIdleSubmit(e: SubmitEvent) {
+		e.preventDefault();
+		desktopStore.setScreensaverIdleMinutes(Number(customIdleMinutes));
+		customIdleMinutes = desktopStore.screensaverIdleMinutes;
+	}
 
 	let adminToken = $state<string>('');
 	let adminValid = $state(false);
@@ -712,6 +733,66 @@
 				Open /onboarding →
 			</a>
 		{/if}
+	</section>
+
+	<!-- Screensaver & Idle Timeout -->
+	<section class="rounded-2xl border border-outline-variant/50 bg-surface-container-lowest p-5 space-y-4">
+		<div class="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+			<div class="space-y-1">
+				<span class="text-[11px] font-mono uppercase tracking-[0.18em] text-primary">Origin.app Screensaver</span>
+				<h3 class="text-sm font-bold text-on-surface">Idle Screensaver Timeout</h3>
+				<p class="text-xs text-on-surface-variant">
+					{#if desktopStore.screensaverIdleMinutes === 0}
+						Screensaver is currently disabled.
+					{:else}
+						Launches the Episode I* crawl screensaver after {desktopStore.screensaverIdleMinutes} minute{desktopStore.screensaverIdleMinutes === 1 ? '' : 's'} of inactivity.
+					{/if}
+				</p>
+			</div>
+			<button
+				type="button"
+				onclick={() => desktopStore.openScreensaver()}
+				class="px-3.5 py-2 rounded-lg border border-outline-variant/70 bg-surface-container hover:border-primary/50 font-mono text-xs text-on-surface cursor-pointer transition-colors shrink-0"
+			>
+				Preview Screensaver ▶
+			</button>
+		</div>
+
+		<div class="flex flex-wrap items-center gap-2">
+			{#each screensaverPresets as preset (preset.minutes)}
+				{@const active = desktopStore.screensaverIdleMinutes === preset.minutes}
+				<button
+					type="button"
+					onclick={() => selectScreensaverIdle(preset.minutes)}
+					class="px-3 py-1.5 rounded-lg border font-mono text-xs transition-colors cursor-pointer {active
+						? 'border-primary bg-primary-container/20 text-primary font-semibold'
+						: 'border-outline-variant/60 bg-surface-container hover:border-outline-variant text-on-surface-variant hover:text-on-surface'}"
+				>
+					{preset.label}
+				</button>
+			{/each}
+
+			<form onsubmit={handleCustomIdleSubmit} class="flex items-center gap-1.5 ml-auto">
+				<label for="screensaver-idle-custom" class="text-[11px] font-mono text-on-surface-variant">
+					Custom (min):
+				</label>
+				<input
+					id="screensaver-idle-custom"
+					type="number"
+					min="0"
+					max="120"
+					step="1"
+					bind:value={customIdleMinutes}
+					class="w-16 px-2 py-1 rounded-lg border border-outline-variant/70 bg-surface-container text-xs font-mono text-on-surface focus:outline-none focus:border-primary"
+				/>
+				<button
+					type="submit"
+					class="px-2.5 py-1 rounded-lg border border-outline-variant/70 bg-surface-container hover:border-primary/50 text-xs font-mono text-on-surface cursor-pointer transition-colors"
+				>
+					Set
+				</button>
+			</form>
+		</div>
 	</section>
 
 	<!-- Guided Setup & Diagnostics Wizard -->

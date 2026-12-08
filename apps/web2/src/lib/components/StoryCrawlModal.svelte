@@ -5,6 +5,13 @@
 	import HumbledMark from './HumbledMark.svelte';
 
 	let paused = $state(false);
+	const isScreensaver = $derived(desktopStore.storyMode === 'screensaver');
+
+	$effect(() => {
+		if (desktopStore.storyOpen) {
+			paused = false;
+		}
+	});
 
 	function handleKeydown(e: KeyboardEvent) {
 		if (!desktopStore.storyOpen) return;
@@ -42,7 +49,7 @@
 				<span class="w-2.5 h-2.5 rounded-full bg-primary {desktopStore.osReady ? '' : 'animate-pulse'}"></span>
 				<HumbledMark variant="mark" class="h-4 w-auto" />
 				<span class="font-mono text-[11px] uppercase tracking-[0.2em] text-on-surface-variant">
-					Origin.app · {desktopStore.osReady ? 'OS Ready' : 'Booting OS…'}
+					{isScreensaver ? 'Screensaver · Origin.app' : 'Origin.app'} · {desktopStore.osReady ? 'OS Ready' : 'Booting OS…'}
 				</span>
 			</div>
 
@@ -59,7 +66,7 @@
 					onclick={() => desktopStore.closeStory(true)}
 					class="px-3.5 py-1.5 rounded-lg border border-outline-variant/70 bg-surface-container hover:border-primary/60 font-mono text-[11px] font-semibold text-on-surface cursor-pointer transition-colors whitespace-nowrap"
 				>
-					Skip [Esc]
+					{isScreensaver ? 'Wake [Esc]' : 'Skip [Esc]'}
 				</button>
 			</div>
 		</div>
@@ -128,7 +135,7 @@
 				onclick={() => desktopStore.closeStory(true)}
 				class="px-6 py-2.5 rounded-xl bg-primary-container hover:bg-primary text-on-primary-container font-mono text-xs sm:text-sm font-bold shadow-[0_0_28px_rgba(34,229,139,0.3)] cursor-pointer transition-all"
 			>
-				Start &amp; Enter Humbled OS →
+				{isScreensaver ? 'Wake & Return to Humbled OS →' : 'Start & Enter Humbled OS →'}
 			</button>
 
 			<button
@@ -144,7 +151,7 @@
 				onclick={() => desktopStore.closeStory(true)}
 				class="px-4 py-2.5 rounded-xl text-on-surface-variant hover:text-on-surface font-mono text-xs cursor-pointer transition-colors"
 			>
-				Skip Intro
+				{isScreensaver ? 'Dismiss' : 'Skip Intro'}
 			</button>
 		</div>
 	</div>
