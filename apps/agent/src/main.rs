@@ -316,7 +316,7 @@ fn main() -> io::Result<()> {
                     "  --http-listen, -H <ADDR>   Start built-in web2 REST/static coordinator bridge (e.g. 127.0.0.1:44556)"
                 );
                 println!(
-                    "  --ble                      Enable v1.1.0 BLE browser signing flow (defaults --http-listen to 127.0.0.1:44556)"
+                    "  --ble                      Enable v1.1.0 BLE browser signing flow (defaults --http-listen to 127.0.0.1:44557)"
                 );
                 println!(
                     "  --skip-1p                  Skip 1P* visual challenge in BLE mode (or set SKIP_1P_PROTOCOL=1)"
@@ -355,7 +355,7 @@ fn main() -> io::Result<()> {
 
     app_origin = app_origin.trim_end_matches('/').to_string();
     if ble_browser_mode && http_listen.is_none() {
-        http_listen = Some("127.0.0.1:44556".to_string());
+        http_listen = Some("127.0.0.1:44557".to_string());
     }
 
     print_banner(is_mock, &signer_target);
