@@ -1,8 +1,11 @@
-# Justfile for Humbled
-# Fast, one-off commands & hardware automation
-# Docs: https://just.systems
+set shell := ["sh", "-c"]
+set windows-shell := ["pwsh.exe", "-NoLogo", "-Command"]
+#set allow-duplicate-recipe
+#set positional-arguments
+set dotenv-filename := ".env"
+set export
 
-set dotenv-load := true
+import? "local.justfile"
 
 # Default: list all available recipes
 default:
