@@ -17,7 +17,8 @@
 		| 'about'
 		| 'guide'
 		| 'story'
-		| 'key';
+		| 'key'
+		| 'terminal';
 
 	interface Props {
 		kind: AppIconKind;
@@ -192,6 +193,13 @@
 		<svg viewBox="0 0 24 24" class={glyphSize} fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round">
 			<circle cx="8" cy="15" r="4" />
 			<path d="m11 12 8.5-8.5M17 6l2.5 2.5M14.5 8.5l2 2" />
+		</svg>
+	{:else if kind === 'terminal'}
+		<!-- macOS Terminal.app (>_) -->
+		<svg viewBox="0 0 24 24" class={glyphSize} fill="none" stroke-linecap="round" stroke-linejoin="round">
+			<rect x="2.5" y="3.5" width="19" height="17" rx="3.5" fill="#0f172a" stroke="#64748b" stroke-width="1.5" />
+			<polyline points="6.8 9.2 10.5 12.2 6.8 15.2" stroke="#22e58b" stroke-width="1.9" />
+			<line x1="12.5" y1="15.2" x2="17.2" y2="15.2" stroke="#e2e8f0" stroke-width="1.9" />
 		</svg>
 	{/if}
 

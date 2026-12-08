@@ -173,22 +173,33 @@ fn test_acc_03_incorrect_response_fails_and_produces_no_signature() {
         })
         .expect("Begin request");
 
-    let challenge = signer
+    let mut chal = signer
         .get_challenge(&begin.session_id)
         .expect("Get challenge");
 
-    // Compute wrong answer
-    let expected = solve_v02_challenge(&challenge, DEFAULT_SECRET_CHAR);
-    let wrong = if expected == "U" { "D" } else { "U" };
-
-    let sub_res = signer
-        .submit_response(&SubmitResponsePayload::new(
-            begin.session_id.clone(),
-            1,
-            wrong.to_string(),
-        ))
-        .expect("Submit response");
-    assert_eq!(sub_res.status, SessionState::Failed);
+    // Submit wrong answer under superposition: intermediate rounds remain Challenging until final collapse
+    let mut sub_res = None;
+    for r in 1..=chal.total_rounds {
+        if r > 1 {
+            chal = signer
+                .get_challenge(&begin.session_id)
+                .expect("Get next challenge round");
+        }
+        let expected = solve_v02_challenge(&chal, DEFAULT_SECRET_CHAR);
+        let wrong = if expected == "U" { "D" } else { "U" };
+        let res = signer
+            .submit_response(&SubmitResponsePayload::new(
+                begin.session_id.clone(),
+                r,
+                wrong.to_string(),
+            ))
+            .expect("Submit response");
+        if r < chal.total_rounds {
+            assert_eq!(res.status, SessionState::Challenging);
+        }
+        sub_res = Some(res);
+    }
+    assert_eq!(sub_res.unwrap().status, SessionState::Failed);
 
     // Attempting to sign MUST fail
     let err = signer.sign(payload).unwrap_err();

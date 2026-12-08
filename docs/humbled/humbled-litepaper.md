@@ -84,6 +84,8 @@ An attacker who steals a physical chip cannot brute-force at low rounds OR wait 
    Even when a legitimate user or unlikely recovery session clears an escalated challenge, `ExponentialThrottle::record_success` does **not** snap straight back to `2` rounds in one shot. Instead, `step_down_escalation` steps penalty down exponentially by factor ~`0.30` per fully cleared session — e.g. from the `30`-round saturation ceiling at `base = 2`: **`30 -> clear -> 10 -> clear -> 5 -> clear -> 3 -> clear -> 2`**.
 4. **`Skip (S)` Balanced Parity & Guarded `0%` All-Skip Guarantee:**
    Because `Skip (S)` occurs at balanced hardware parity (`18.75% <= 20%`, capped at `<= floor(total_rounds / 2)` via `generate_guarded_1p_star_round`), blind `Skip`-spamming yields **0%** across multi-round logins, while any single `Skip` observation preserves **`42+` domain candidates** and active legend hits retain **`13`-character buckets**.
+5. **Entangled Round Superposition (Zero Per-Round Failure Oracle):**
+   Intermediate rounds ($r < n$) evaluate answers into `ActiveSession::all_rounds_valid` without failing early, leaking logs, or shifting throttle pacing. Whether an intermediate move succeeded or failed, the enclave advances through all $n$ rounds identically and collapses to `Authorized` or `Failed` **only at round $n$**, preserving full exponential $5^n$ cracking hardness (preventing linear $O(5n)$ round-by-round guessing) and masking failed rounds under physical observation.
 
 ### 5.2 Attack Resistance & Lost-Device SLA Table
 

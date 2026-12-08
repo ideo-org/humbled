@@ -127,9 +127,13 @@ export default defineConfig(({ mode }) => {
 			})
 		],
 		server: {
+			host: '0.0.0.0',
 			fs: {
 				allow: ['.', '../..']
 			}
+		},
+		preview: {
+			host: '0.0.0.0'
 		},
 		devtools: { apply: 'serve', clientAuth: true }
 	};

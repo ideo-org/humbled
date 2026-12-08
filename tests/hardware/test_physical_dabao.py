@@ -385,16 +385,22 @@ def main():
 
             if ch_data_bad:
                 sid_bad = ch_data_bad["session_id"]
-                groups_bad = ch_data_bad.get("color_groups", {})
-                target_col = next((c for c, chars in groups_bad.items() if args.secret_char in chars), "green")
-                good_dir = LEGEND.get(target_col, "D")
-                wrong_dir = "U" if good_dir != "U" else "D"
-                print(f"      [CHALLENGE BAD] Intentionally submitting wrong direction: {wrong_dir} (correct={good_dir})")
-                http_json(f"{base_url}/api/response", {
-                    "session_id": sid_bad,
-                    "round": ch_data_bad.get("round", 1),
-                    "response": wrong_dir,
-                })
+                total_bad_rounds = ch_data_bad.get("total_rounds", 2)
+                for _round_idx in range(1, total_bad_rounds + 1):
+                    groups_bad = ch_data_bad.get("color_buckets") or ch_data_bad.get("color_groups", {})
+                    target_col = next((c for c, chars in groups_bad.items() if args.secret_char in chars), "green")
+                    good_dir = ch_data_bad.get("legend", LEGEND).get(target_col, "D")
+                    wrong_dir = "U" if good_dir != "U" else "D"
+                    print(f"      [CHALLENGE BAD R{_round_idx}] Submitting wrong direction: {wrong_dir} (correct={good_dir})")
+                    bad_resp = http_json(f"{base_url}/api/response", {
+                        "session_id": sid_bad,
+                        "round": ch_data_bad.get("round", _round_idx),
+                        "response": wrong_dir,
+                    })
+                    if (bad_resp.get("data") or {}).get("status") != "Challenging":
+                        break
+                    ch_res = http_json(f"{base_url}/api/challenge")
+                    ch_data_bad = ch_res.get("data") or {}
             out_bad, err_bad = ssh_p_bad.communicate(timeout=10)
             assert ssh_p_bad.returncode != 0, "SECURITY VIOLATION: SSH succeeded with wrong direction!"
             print(f"      [FAIL-CLOSED PASS] SSH rejected with exit code {ssh_p_bad.returncode}")

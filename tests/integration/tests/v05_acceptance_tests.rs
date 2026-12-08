@@ -192,19 +192,40 @@ fn test_tc04_invalid_visual_plus_valid_totp() {
         })
         .unwrap();
 
-    let chal = signer.get_challenge(&begin.session_id).unwrap();
-    let expected = solve_challenge(&chal, DEFAULT_SECRET_CHAR);
-    let wrong_visual = if expected == "U" { "D" } else { "U" };
-
     let now = now_secs();
     let totp = generate_totp(&raw_seed, now, DEFAULT_TOTP_DIGITS, DEFAULT_TOTP_STEP_SECS).unwrap();
 
-    let sub = signer
-        .submit_response(
-            &SubmitResponsePayload::new(begin.session_id, 1, wrong_visual).with_totp(totp),
-        )
-        .unwrap();
+    let chal = signer.get_challenge(&begin.session_id).unwrap();
+    let mut final_sub = None;
+    for r in 1..=chal.total_rounds {
+        let round_chal = if r == 1 {
+            chal.clone()
+        } else {
+            signer.get_challenge(&begin.session_id).unwrap()
+        };
+        let expected = solve_challenge(&round_chal, DEFAULT_SECRET_CHAR);
+        let move_ans = if r == 1 {
+            if expected == "U" {
+                "D".to_string()
+            } else {
+                "U".to_string()
+            }
+        } else {
+            expected
+        };
+        let res = signer
+            .submit_response(
+                &SubmitResponsePayload::new(begin.session_id.clone(), r, move_ans)
+                    .with_totp(totp.clone()),
+            )
+            .unwrap();
+        if r < chal.total_rounds {
+            assert_eq!(res.status, SessionState::Challenging);
+        }
+        final_sub = Some(res);
+    }
 
+    let sub = final_sub.unwrap();
     assert_eq!(sub.status, SessionState::Failed);
     assert_eq!(sub.code.as_deref(), Some(AUTH_FAILED_CODE));
     assert_eq!(
@@ -241,16 +262,28 @@ fn test_tc05_invalid_visual_plus_invalid_totp() {
         .unwrap();
 
     let chal = signer.get_challenge(&begin.session_id).unwrap();
-    let expected = solve_challenge(&chal, DEFAULT_SECRET_CHAR);
-    let wrong_visual = if expected == "U" { "D" } else { "U" };
+    let mut final_sub = None;
+    for r in 1..=chal.total_rounds {
+        let round_chal = if r == 1 {
+            chal.clone()
+        } else {
+            signer.get_challenge(&begin.session_id).unwrap()
+        };
+        let expected = solve_challenge(&round_chal, DEFAULT_SECRET_CHAR);
+        let wrong_visual = if expected == "U" { "D" } else { "U" };
+        let res = signer
+            .submit_response(
+                &SubmitResponsePayload::new(begin.session_id.clone(), r, wrong_visual)
+                    .with_totp("123456".to_string()),
+            )
+            .unwrap();
+        if r < chal.total_rounds {
+            assert_eq!(res.status, SessionState::Challenging);
+        }
+        final_sub = Some(res);
+    }
 
-    let sub = signer
-        .submit_response(
-            &SubmitResponsePayload::new(begin.session_id, 1, wrong_visual)
-                .with_totp("123456".to_string()),
-        )
-        .unwrap();
-
+    let sub = final_sub.unwrap();
     assert_eq!(sub.status, SessionState::Failed);
     assert_eq!(sub.code.as_deref(), Some(AUTH_FAILED_CODE));
 }

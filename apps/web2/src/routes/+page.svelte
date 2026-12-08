@@ -185,6 +185,7 @@
 		{ href: '/github', label: 'GitHub Repo', sub: 'ideo-org/humbled', icon: 'github' },
 		{ href: '/mission', label: 'Mission & Docs', sub: 'Episode I*', icon: 'folder' },
 		{ href: '/onboarding', label: 'Onboarding.app', sub: 'Setup Key', icon: 'onboarding', isOnboarding: true },
+		{ href: '/terminal', label: 'Terminal.app', sub: 'ssh -vv Test', icon: 'terminal' },
 		{ href: '/sandbox', label: 'Sandbox.app', sub: 'WASM Demo', icon: 'sandbox' },
 		{ href: '/sandbox-bao', label: 'Sandbox-Bao.app', sub: 'Baochip Lab', icon: 'sandbox-bao', isBao: true },
 		{ href: '/activity', label: 'Activity Monitor.app', sub: 'Year Stats', icon: 'activity', isActivity: true }
