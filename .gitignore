@@ -66,3 +66,5 @@ replay_state.json
 !apps/web2/src/lib/wasm/
 !apps/web2/src/lib/wasm/**
 
+
+local.justfile
