@@ -13,6 +13,9 @@
 		bytesToBase64,
 		connectVirtualBleSimulator,
 		DEFAULT_ESP32_SIM_URL,
+		HMBL_OP_BEGIN_SIGNING_REQUEST,
+		HMBL_OP_GET_CHALLENGE,
+		HMBL_OP_SUBMIT_RESPONSE,
 		isWebBluetoothAvailable,
 		parseSignFragment,
 		type BleDeviceSession,
@@ -43,6 +46,7 @@
 	let challengeError = $state<string | null>(null);
 	let challengeSuccess = $state<boolean>(false);
 	let has1pChallenge = $state<boolean>(false);
+	let bleChallengeActive = $state<boolean>(false);
 
 	let pasteFallback = $state<string | null>(null);
 	let deliveredViaHttp = $state<boolean>(false);
@@ -129,6 +133,7 @@
 		dataToSignB64 = '';
 		agentReachable = false;
 		has1pChallenge = false;
+		bleChallengeActive = false;
 		v11Challenge = null;
 		challengeAuthorized = false;
 		challengeSuccess = false;
@@ -266,11 +271,91 @@
 		challengeError = null;
 	}
 
+	async function startOnChipBle1pChallenge(activeSession: BleDeviceSession) {
+		if (!activeSession.callHmbl || !params) {
+			throw new Error('Connected BLE session does not support on-chip 1P* HMBL opcodes');
+		}
+		const rawBytes = dataToSignB64
+			? base64ToBytes(dataToSignB64)
+			: new TextEncoder().encode(payloadDigest || params.reqId);
+		const hashBuf = await crypto.subtle.digest('SHA-256', new Uint8Array(rawBytes));
+		const shaHex = Array.from(new Uint8Array(hashBuf))
+			.map((b) => b.toString(16).padStart(2, '0'))
+			.join('');
+
+		const beginRes = await activeSession.callHmbl(HMBL_OP_BEGIN_SIGNING_REQUEST, {
+			payload_digest: shaHex,
+			payload_len: rawBytes.byteLength,
+			key_type: 'ssh-ed25519',
+			timeout_secs: expirySecs || 60,
+			key_fingerprint:
+				keyFingerprint && keyFingerprint !== 'unknown' ? keyFingerprint : undefined
+		});
+		if (!beginRes.ok || !beginRes.json?.session_id) {
+			throw new Error(
+				(beginRes.json?.error as string) || beginRes.bodyText || 'Baochip rejected 1P* session begin'
+			);
+		}
+		const sid = String(beginRes.json.session_id);
+		const chalRes = await activeSession.callHmbl(HMBL_OP_GET_CHALLENGE, { session_id: sid });
+		if (!chalRes.ok || !chalRes.json) {
+			throw new Error(
+				(chalRes.json?.error as string) || chalRes.bodyText || 'Failed to fetch on-chip 1P* challenge'
+			);
+		}
+		v11Challenge = chalRes.json as unknown as ChallengeData;
+		has1pChallenge = true;
+		bleChallengeActive = true;
+		challengeAuthorized = false;
+		challengeSuccess = false;
+		selectedDirection = null;
+		challengeError = null;
+		statusMessage = 'Complete the on-chip 1P* challenge on Baochip before signing.';
+	}
+
 	async function handleSubmit1pChallenge() {
 		if (!v11Challenge || !selectedDirection || challengeSubmitting) return;
 		challengeSubmitting = true;
 		challengeError = null;
 		try {
+			if (bleChallengeActive && effectiveSession?.callHmbl) {
+				const subRes = await effectiveSession.callHmbl(HMBL_OP_SUBMIT_RESPONSE, {
+					session_id: v11Challenge.session_id,
+					round: v11Challenge.round,
+					response: selectedDirection
+				});
+				if (!subRes.ok || !subRes.json) {
+					challengeError =
+						(subRes.json?.error as string) || subRes.bodyText || 'On-chip 1P* submission failed';
+					return;
+				}
+				const st = String(subRes.json.status || '').toLowerCase();
+				if (st.includes('authoriz') || st.includes('complete')) {
+					challengeAuthorized = true;
+					challengeSuccess = true;
+					bleChallengeActive = false;
+					v11Challenge = null;
+					statusMessage = 'On-chip 1P* challenge authorized. Completing BLE signature...';
+					await approveAndSign();
+				} else if (st.includes('challeng')) {
+					const nextChal = await effectiveSession.callHmbl(HMBL_OP_GET_CHALLENGE, {
+						session_id: v11Challenge.session_id
+					});
+					if (nextChal.ok && nextChal.json) {
+						v11Challenge = nextChal.json as unknown as ChallengeData;
+						selectedDirection = null;
+					} else {
+						challengeError = 'Failed to fetch next on-chip 1P* round';
+					}
+				} else {
+					bleChallengeActive = false;
+					has1pChallenge = false;
+					v11Challenge = null;
+					challengeError =
+						'Authentication failed after full round collapse. Check your memorized passphrase and 4-color legend.';
+				}
+				return;
+			}
 			const res = await submitDirectionResponse(
 				v11Challenge.session_id,
 				v11Challenge.round,
@@ -368,7 +453,19 @@
 			pasteFallback = await buildPasteFallbackString(params.reqId, sigBytes);
 			statusMessage = 'Signed by hardware! Copy the single-use HMBL1: token into your terminal.';
 		} catch (err) {
-			errorMessage = err instanceof Error ? err.message : 'BLE signing failed';
+			const msg = err instanceof Error ? err.message : 'BLE signing failed';
+			if (msg.toLowerCase().includes('authorization required') && activeSession.callHmbl) {
+				try {
+					await startOnChipBle1pChallenge(activeSession);
+					return;
+				} catch (chalErr) {
+					errorMessage =
+						chalErr instanceof Error ? chalErr.message : 'Failed to start on-chip 1P* challenge';
+					statusMessage = 'Failed to initiate on-chip 1P* challenge';
+					return;
+				}
+			}
+			errorMessage = msg;
 			statusMessage = 'Signing failed or was rejected by chip';
 		} finally {
 			isBusy = false;

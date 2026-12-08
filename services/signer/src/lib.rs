@@ -28,18 +28,24 @@ pub use authorization::*;
 pub mod dabao_enclave;
 pub use dabao_enclave::*;
 
-#[cfg(not(target_arch = "wasm32"))]
+pub mod xous_enclave;
+pub use xous_enclave::*;
+
+#[cfg(all(not(target_arch = "wasm32"), not(target_os = "xous")))]
 pub mod dabao_serial;
-#[cfg(not(target_arch = "wasm32"))]
+#[cfg(all(not(target_arch = "wasm32"), not(target_os = "xous")))]
 pub use dabao_serial::*;
 
 pub const SIGNER_NAME: &str = "humbled-signer";
 
 /// Git-describe version (e.g., "v1.4.0-9-g4f083b3") embedded at compile time.
+#[cfg(not(target_os = "xous"))]
 pub const SIGNER_VERSION: &str = git_version::git_version!(
     args = ["--tags", "--always", "--dirty"],
     fallback = "unknown"
 );
+#[cfg(target_os = "xous")]
+pub const SIGNER_VERSION: &str = env!("CARGO_PKG_VERSION");
 
 #[derive(Error, Debug, PartialEq, Eq)]
 pub enum SignerError {
@@ -199,7 +205,7 @@ struct SignerInner {
     throttle_admin: ExponentialThrottle,
     admin_manager: AdminSessionManager,
     enclave: DabaoEnclave,
-    #[cfg(not(target_arch = "wasm32"))]
+    #[cfg(all(not(target_arch = "wasm32"), not(target_os = "xous")))]
     hardware: Option<Arc<DabaoSerialHardware>>,
     hardware_pubkey_raw: Option<[u8; 32]>,
     events: std::collections::VecDeque<EventRecord>,
@@ -540,7 +546,7 @@ impl SignerService {
                 ),
                 admin_manager: AdminSessionManager::new(),
                 enclave: DabaoEnclave::new(),
-                #[cfg(not(target_arch = "wasm32"))]
+                #[cfg(all(not(target_arch = "wasm32"), not(target_os = "xous")))]
                 hardware: None,
                 hardware_pubkey_raw: None,
                 events: std::collections::VecDeque::new(),
@@ -602,7 +608,7 @@ impl SignerService {
                 ),
                 admin_manager: AdminSessionManager::new(),
                 enclave: DabaoEnclave::new(),
-                #[cfg(not(target_arch = "wasm32"))]
+                #[cfg(all(not(target_arch = "wasm32"), not(target_os = "xous")))]
                 hardware: None,
                 hardware_pubkey_raw: None,
                 events: std::collections::VecDeque::new(),
@@ -869,7 +875,7 @@ impl SignerService {
             .inner
             .lock()
             .map_err(|e| SignerError::Internal(e.to_string()))?;
-        #[cfg(not(target_arch = "wasm32"))]
+        #[cfg(all(not(target_arch = "wasm32"), not(target_os = "xous")))]
         {
             lock.hardware = None;
         }
@@ -881,7 +887,7 @@ impl SignerService {
     }
 
     /// Attaches a physical Baochip Dabao hardware enclave over USB CDC-ACM serial.
-    #[cfg(not(target_arch = "wasm32"))]
+    #[cfg(all(not(target_arch = "wasm32"), not(target_os = "xous")))]
     pub fn attach_hardware_serial(
         &self,
         hw: DabaoSerialHardware,
@@ -2331,52 +2337,13 @@ impl SignerService {
             key.pubkey_info.public_key_raw.clone()
         };
 
-        #[cfg(not(target_arch = "wasm32"))]
-        let hw_sig: Option<[u8; 64]> = {
-            let hw_match = lock
-                .hardware
-                .as_ref()
-                .filter(|_| {
-                    lock.hardware_pubkey_raw
-                        .map(|pk| pk.as_slice() == key_pub_raw.as_slice())
-                        .unwrap_or(false)
-                })
-                .cloned();
-            if let Some(hw) = hw_match {
-                let hw_res = hw.sign(payload).map_err(|e| {
-                    SignerError::Internal(format!("Dabao hardware sign error: {e}"))
-                })?;
-                lock.enclave.owc.reset(hw_res.owc);
-                lock.record_event(
-                    &corr_id,
-                    "[REAL HARDWARE EVENT]",
-                    "DABAO_SILICON_SIGN",
-                    &format!(
-                        "Ed25519 signature generated on physical Baochip Dabao ({})",
-                        hw.port_path()
-                    ),
-                    Some(&format!(
-                        "owc={}, trng_sample=0x{}, algorithm={}",
-                        hw_res.owc, hw_res.trng_hex, SSH_KEY_TYPE
-                    )),
-                );
-                Some(hw_res.signature)
-            } else {
-                None
-            }
-        };
-        #[cfg(target_arch = "wasm32")]
-        let hw_sig: Option<[u8; 64]> = None;
-
-        let sig_bytes: [u8; 64] = if let Some(sig) = hw_sig {
-            sig
-        } else if lock
+        let sig_bytes: [u8; 64] = if lock
             .hardware_pubkey_raw
             .map(|pk| pk.as_slice() == key_pub_raw.as_slice())
             .unwrap_or(false)
         {
             return Err(SignerError::Internal(
-                "BLE/public-key-only hardware identity has no local private key or USB serial attached"
+                "Physical Baochip / BLE hardware identity signs exclusively via on-chip 1P* HMBL dispatch"
                     .to_string(),
             ));
         } else {
@@ -2416,7 +2383,20 @@ impl SignerService {
     }
 
     /// Dispatches a high-level Humbled Request and generates a Response.
+    /// When physical Baochip Dabao USB-C hardware is attached, forwards the HMBL request
+    /// directly onto silicon so 1P* challenge generation, superposition, and signing all
+    /// execute inside Baochip Xous OS.
     pub fn dispatch(&self, request: &Request) -> Response {
+        #[cfg(all(not(target_arch = "wasm32"), not(target_os = "xous")))]
+        {
+            let hw_opt = self.inner.lock().ok().and_then(|l| l.hardware.clone());
+            if let Some(hw) = hw_opt {
+                return match hw.dispatch_hmbl(request) {
+                    Ok(resp) => resp,
+                    Err(e) => Response::error(request.req_id, &e),
+                };
+            }
+        }
         match request.op {
             Opcode::Ping => Response::ok(request.req_id, request.payload.clone())
                 .unwrap_or_else(|e| Response::error(request.req_id, &e.to_string())),

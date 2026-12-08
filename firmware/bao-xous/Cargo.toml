@@ -1,0 +1,11 @@
+[package]
+name = "humbled-bao-xous"
+version.workspace = true
+edition.workspace = true
+authors.workspace = true
+license.workspace = true
+description = "Baochip-1x / Dabao Xous OS on-chip 1P* enclave command module"
+
+[dependencies]
+humbled-protocol = { path = "../../crates/protocol" }
+humbled-signer = { path = "../../services/signer" }

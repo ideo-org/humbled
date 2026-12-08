@@ -221,6 +221,104 @@ def main() -> int:
                 assert real_paste.startswith("HMBL1:") and len(real_paste) > 150
                 print(f"[PASS] /sign real ESP32 XX5R69 virtual BLE GATT -> Ed25519 sign succeeded ({len(real_paste)} chars)")
 
+                # Case 4: Protected Baochip mode (NO --unprotected-v01-bypass) -> raw OP_SIGN fails closed,
+                # and /sign drives full on-chip 1P* superposition over ESP32 BLE GATT -> Ed25519 sign
+                kill_proc(esp32_proc)
+                kill_proc(signer_proc)
+
+                signer_port2 = find_free_port()
+                esp32_port2 = find_free_port()
+                signer_proc = subprocess.Popen(
+                    [str(SIGNER_BIN), "--listen", f"127.0.0.1:{signer_port2}", "--dabao", "--secret-char", "1"],
+                    cwd=str(ROOT),
+                    stdout=subprocess.DEVNULL,
+                    stderr=subprocess.DEVNULL,
+                )
+                assert wait_for_port(signer_port2), "protected humbled-signer failed to start"
+                esp32_proc = subprocess.Popen(
+                    [
+                        sys.executable,
+                        str(ESP32_SCRIPT),
+                        "--port",
+                        str(esp32_port2),
+                        "--signer",
+                        f"127.0.0.1:{signer_port2}",
+                    ],
+                    cwd=str(ROOT),
+                    stdout=subprocess.DEVNULL,
+                    stderr=subprocess.DEVNULL,
+                )
+                assert wait_for_port(esp32_port2), "sim/esp32/runner.py (Case 4) failed to start"
+
+                # Verify raw OP_SIGN over simulated ESP32 BLE fails closed without 1P*
+                import base64
+                import struct
+                import urllib.request
+                raw_sign_body = json.dumps({"data": list(b"unauth-ble-probe")}).encode("utf-8")
+                hdr = struct.pack(">4sBBII", b"HMBL", 1, 5, 99, len(raw_sign_body))
+                pkt = struct.pack(">I", len(hdr) + len(raw_sign_body)) + hdr + raw_sign_body
+                rx_req = urllib.request.Request(
+                    f"http://127.0.0.1:{esp32_port2}/api/esp32/ble/rx",
+                    data=json.dumps({
+                        "chunk_b64": base64.b64encode(pkt).decode("ascii"),
+                        "chunk_index": 0,
+                        "total_chunks": 1,
+                    }).encode("utf-8"),
+                    headers={"Content-Type": "application/json"},
+                )
+                with urllib.request.urlopen(rx_req, timeout=5) as rx_resp:
+                    rx_json = json.loads(rx_resp.read().decode("utf-8"))
+                tx_bytes = b"".join(base64.b64decode(c) for c in rx_json.get("tx_chunks_b64", []))
+                # 4-byte len prefix + 14-byte HMBL header; status byte at offset 4+5 = 9 (1 = Error)
+                assert len(tx_bytes) >= 18 and tx_bytes[9] == 1, f"Expected HMBL Error on unauthenticated OP_SIGN, got {tx_bytes!r}"
+                print("[PASS] Unauthenticated OP_SIGN over ESP32 BLE GATT failed closed (1P* required)")
+
+                sim_url2 = f"http://127.0.0.1:{esp32_port2}"
+                page.goto(
+                    f"{origin}/sign#req=req-bao-1pstar&tok=tok-bao-1pstar&port=59998&sim={sim_url2}",
+                    wait_until="networkidle",
+                )
+                page.wait_for_function(
+                    "() => document.querySelector('[data-testid=\"req-id\"]')?.textContent?.trim() === 'req-bao-1pstar'"
+                )
+                page.get_by_test_id("connect-device-btn").click()
+                page.wait_for_function(
+                    "() => document.querySelector('[data-testid=\"status-msg\"]')?.textContent?.includes('Virtual GATT Emulator')"
+                )
+                page.get_by_test_id("approve-ble-btn").click()
+                page.locator('input[placeholder="Pinpoint character..."]').wait_for(state="visible", timeout=8000)
+
+                dir_map = {"U": "Up", "D": "Down", "L": "Left", "R": "Right", "S": "Skip"}
+                for _ in range(5):
+                    # Query current active challenge via HMBL OP_GET_CHALLENGE (7) on signer directly to drive UI clicks
+                    import socket as _sock
+                    get_chal_body = json.dumps({"session_id": ""}).encode("utf-8")
+                    ch_hdr = struct.pack(">4sBBII", b"HMBL", 1, 7, 101, len(get_chal_body))
+                    with _sock.create_connection(("127.0.0.1", signer_port2), timeout=3) as cs:
+                        cs.sendall(ch_hdr + get_chal_body)
+                        rhdr = cs.recv(14)
+                        _, _, _, _, plen = struct.unpack(">4sBBII", rhdr)
+                        rbody = b""
+                        while len(rbody) < plen:
+                            rbody += cs.recv(plen - len(rbody))
+                    chal_data = json.loads(rbody.decode("utf-8"))
+                    buckets = chal_data.get("color_buckets") or chal_data.get("color_groups", {})
+                    legend = chal_data.get("legend", {})
+                    t_color = next((c for c, chars in buckets.items() if "1" in chars), "skip")
+                    ans_code = legend.get(t_color, "S")
+                    btn_name = dir_map.get(ans_code, "Skip")
+
+                    page.locator(f'button[aria-label*="Direction {btn_name}"]').click()
+                    page.locator('button:has-text("Authorize Cryptographic Signature")').click()
+                    time.sleep(0.35)
+                    if page.get_by_test_id("paste-fallback-box").is_visible():
+                        break
+
+                page.get_by_test_id("paste-fallback-box").wait_for(state="visible", timeout=8000)
+                bao_paste = page.get_by_test_id("paste-string").inner_text().strip()
+                assert bao_paste.startswith("HMBL1:") and len(bao_paste) > 150
+                print(f"[PASS] /sign full on-chip 1P* superposition over ESP32 BLE GATT -> Baochip Ed25519 sign succeeded ({len(bao_paste)} chars)")
+
             browser.close()
         return 0
     finally:
