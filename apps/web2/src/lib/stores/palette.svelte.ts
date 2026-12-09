@@ -100,15 +100,23 @@ export interface OnboardingSealRecord {
  * and wipes secret draft choices from memory immediately upon sealing into Baochip.
  */
 class PaletteStore {
-	selectedColors = $state<string[]>(['yellow', 'green', 'blue', 'red']);
-	customColors = $state<ExtendedColorMeta[]>([]);
-	private nextCustomIdx = 1;
-	directionToColor = $state<Record<CardinalDirection, string>>({
+	// Dev mode defaults for easier testing; production requires explicit user selection
+	private readonly DEV_DEFAULT_COLORS = ['yellow', 'green', 'blue', 'red'];
+	private readonly DEV_DEFAULT_MAPPING: Record<CardinalDirection, string> = {
 		U: 'yellow',
 		D: 'green',
 		R: 'blue',
 		L: 'red'
-	});
+	};
+
+	selectedColors = $state<string[]>(import.meta.env.DEV ? ['yellow', 'green', 'blue', 'red'] : []);
+	customColors = $state<ExtendedColorMeta[]>([]);
+	private nextCustomIdx = 1;
+	directionToColor = $state<Record<CardinalDirection, string>>(
+		import.meta.env.DEV
+			? { U: 'yellow', D: 'green', R: 'blue', L: 'red' }
+			: { U: '', D: '', R: '', L: '' }
+	);
 
 	// Non-secret completion metadata (persisted in localStorage ONLY for WASM write-once lock; zero colors or legend)
 	onboardingSeal = $state<OnboardingSealRecord | null>(null);
@@ -293,14 +301,11 @@ class PaletteStore {
 	}
 
 	wipeSecretDraft() {
-		this.selectedColors = ['yellow', 'green', 'blue', 'red'];
+		this.selectedColors = import.meta.env.DEV ? this.DEV_DEFAULT_COLORS : [];
 		this.customColors = [];
-		this.directionToColor = {
-			U: 'yellow',
-			D: 'green',
-			R: 'blue',
-			L: 'red'
-		};
+		this.directionToColor = import.meta.env.DEV
+			? { ...this.DEV_DEFAULT_MAPPING }
+			: { U: '', D: '', R: '', L: '' };
 	}
 }
 
