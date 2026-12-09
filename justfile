@@ -35,36 +35,40 @@ clippy:
 lint: clippy
 
 # =========================================================================
-# Hardware Deployment, Erase & CLI / SSH-Agent Installation
+# Hardware (Baochip) Deployment, Erase & SSH Key Management
 # =========================================================================
 
-# Build custom Xous OS + dabao-console firmware UF2 images for Baochip Dabao
-build-bao:
+# List all Baochip-related commands
+bao:
+    @just --list | grep -E "bao-|ssh-" || true
+
+# Build Xous OS + dabao-console firmware UF2 for Baochip
+bao-build:
     cd .ai/references/xous-core && cargo xtask dabao dabao-console --no-timestamp --kernel-feature debug-proc
 
-# Flash Baochip Dabao UF2 images over USB-C bootloader (preserves Slot 3 dev.key)
+# Flash Baochip over USB-C bootloader (preserves Slot 3 dev.key)
 [unix]
-deploy-bao:
+bao-deploy:
     bash tools/hardware/flash_dabao.sh
 
 [windows]
-deploy-bao:
+bao-deploy:
     powershell.exe -ExecutionPolicy Bypass -File .\tools\hardware\flash_dabao.ps1
 
-# Safely erase/reset Humbled enclave data on Baochip Dabao + host scratch files (never touches Slot 3 dev.key)
+# Erase Humbled enclave data on Baochip (never touches Slot 3 dev.key)
 bao-erase port="" force="":
     uv run --with pyserial python3 tools/hardware/erase_bao.py {{if port != "" { "--port " + port } else { "" }}} {{if force != "" { "--force" } else { "" }}}
 
 # Alias for bao-erase
 bao-reset port="" force="": (bao-erase port force)
 
-# Disable bootwait in Baochip boot1 REPL and boot Xous (enables standalone power-bank boot)
-bao-bootwait-disable port="":
+# Disable bootwait for standalone power-bank boot
+bao-bootwait port="":
     uv run --with pyserial python3 tools/hardware/bao_bootwait_disable.py {{if port != "" { "--port " + port } else { "" }}}
 
-# Authorize the currently sealed Baochip hardware public key on point-llm (humbled-test)
-authorize-point-llm host="point-llm" remote_user="humbled-test":
-    bash tools/hardware/authorize_point_llm.sh "{{host}}" "{{remote_user}}"
+# Add SSH public key to remote host's authorized_keys (default: humbled.pub -> point-llm)
+ssh-add-key host="point-llm" user="humbled-test" pubfile="~/.ssh/humbled.pub":
+    PUB_KEY="$(cat {{pubfile}})" && ssh {{host}} "sudo -u {{user}} bash -lc 'mkdir -p ~/.ssh && chmod 700 ~/.ssh && touch ~/.ssh/authorized_keys && chmod 600 ~/.ssh/authorized_keys && grep -qxF \"$PUB_KEY\" ~/.ssh/authorized_keys || printf \"%s\\n\" \"$PUB_KEY\" >> ~/.ssh/authorized_keys && echo \"[OK] Added key to ~/.ssh/authorized_keys\"'"
 
 # Build and flash the ESP32 BLE GATT <-> Baochip UART2 bridge firmware via PlatformIO
 deploy-esp32 port="":
@@ -115,9 +119,10 @@ info target="127.0.0.1:44555":
 sign challenge="humbled-quick-test" target="127.0.0.1:44555":
     cargo run -q -p humbled-xous-bridge -- --sign "{{challenge}}" --target {{target}}
 
-# Fast cleanup of cargo target build artifacts
+# Fast cleanup of cargo target, web2 build artifacts, and generated files
 clean:
     cargo clean
+    bunx rimraf apps/web2/.svelte-kit apps/web2/build apps/web2/dist apps/web2/node_modules/.vite apps/web2/src/lib/wasm/*.wasm apps/web2/src/lib/wasm/*.js
 
 # Install or sync Lefthook git hooks
 hooks:
