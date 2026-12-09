@@ -473,6 +473,15 @@ impl Default for SignerService {
     }
 }
 
+#[cfg(target_os = "xous")]
+fn current_timestamp_secs() -> u64 {
+    static XOUS_BOOT_ANCHOR: std::sync::OnceLock<std::time::Instant> = std::sync::OnceLock::new();
+    let anchor = XOUS_BOOT_ANCHOR.get_or_init(std::time::Instant::now);
+    // Anchor monotonic uptime onto a non-zero epoch baseline when no wall-clock RTC is synced.
+    1_700_000_000u64.saturating_add(anchor.elapsed().as_secs())
+}
+
+#[cfg(not(target_os = "xous"))]
 fn current_timestamp_secs() -> u64 {
     SystemTime::now()
         .duration_since(UNIX_EPOCH)
