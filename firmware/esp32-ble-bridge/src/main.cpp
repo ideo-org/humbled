@@ -119,20 +119,24 @@ static bool dabao_exchange(const std::string &cmd, const char *expected_prefix, 
       raw_dbg.push_back((c >= 0x20 && c <= 0x7e) ? c : '.');
       if (c == '\r') continue;
       if (c == '\n') {
+        while (!acc.empty() && acc.back() == '\r') acc.pop_back();
         size_t pos = acc.find(expected_prefix);
         if (pos != std::string::npos) {
           out_line = acc.substr(pos);
           return true;
         }
-        if (acc.find("HUMBLED_ERR:") != std::string::npos) {
-          out_line = acc;
+        size_t start = acc.find_first_not_of(" \t\r");
+        if (start != std::string::npos && acc.compare(start, 12, "HUMBLED_ERR:") == 0) {
+          out_line = acc.substr(start);
           return false;
         }
         acc.clear();
       } else {
         acc.push_back(c);
-        if (acc.size() > 1024) {
-          acc.erase(0, 512);
+        // Allow full hex-encoded HMBL responses up to BLE_MAX_FRAME_BYTES * 2 + prefix
+        if (acc.size() > (BLE_MAX_FRAME_BYTES * 2 + 64)) {
+          out_line = "HUMBLED_ERR:UART2_RX_OVERFLOW";
+          return false;
         }
       }
     }

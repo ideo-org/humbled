@@ -33,6 +33,33 @@ function isWasmActive(apiBase?: string): boolean {
 	return !apiBase && deviceStore.mode === 'wasm';
 }
 
+function isBleActive(apiBase?: string): boolean {
+	return !apiBase && deviceStore.mode === 'ble' && Boolean(deviceStore.bleSession?.callHmbl);
+}
+
+async function callBleOpcode<T>(op: number, payload?: unknown): Promise<ApiResponse<T>> {
+	const callHmbl = deviceStore.bleSession?.callHmbl;
+	if (!callHmbl) {
+		return { ok: false, error: 'Web Bluetooth session does not support HMBL control opcodes' };
+	}
+	try {
+		const resp = await callHmbl(op, payload);
+		if (!resp.ok) {
+			const errMsg =
+				(typeof resp.json?.error === 'string' && resp.json.error) ||
+				resp.bodyText ||
+				`HMBL opcode ${op} failed (status ${resp.status})`;
+			return { ok: false, error: errMsg };
+		}
+		return { ok: true, data: (resp.json ?? {}) as T };
+	} catch (err) {
+		return {
+			ok: false,
+			error: err instanceof Error ? err.message : String(err)
+		};
+	}
+}
+
 async function fetchJsonOrNull<T>(url: string, init?: RequestInit): Promise<ApiResponse<T> | null> {
 	try {
 		const res = await fetch(url, init);
@@ -91,6 +118,11 @@ export async function fetchChallenge(
 	apiBase?: string,
 	allowWasmFallback = false
 ): Promise<ApiResponse<ChallengeData>> {
+	if (isBleActive(apiBase)) {
+		return sanitizeChallengeResponse(
+			await callBleOpcode<ChallengeData>(WASM_OP.GET_CHALLENGE, { session_id: sessionId })
+		);
+	}
 	if (isWasmActive(apiBase)) {
 		return sanitizeChallengeResponse(
 			await wasmEnclave.callOpcode<ChallengeData>(WASM_OP.GET_CHALLENGE, { session_id: sessionId })
@@ -141,6 +173,13 @@ export async function submitDirectionResponse(
 	apiBase?: string,
 	allowWasmFallback = false
 ): Promise<ApiResponse<{ status: string }>> {
+	if (isBleActive(apiBase)) {
+		return callBleOpcode<{ status: string }>(WASM_OP.SUBMIT_RESPONSE, {
+			session_id: sessionId,
+			round,
+			response
+		});
+	}
 	if (isWasmActive(apiBase)) {
 		const res = await wasmEnclave.callOpcode<{ status: string }>(WASM_OP.SUBMIT_RESPONSE, {
 			session_id: sessionId,
@@ -195,6 +234,9 @@ export async function cancelSigningRequest(
 	sessionId: string,
 	apiBase?: string
 ): Promise<ApiResponse<void>> {
+	if (isBleActive(apiBase)) {
+		return callBleOpcode<void>(WASM_OP.CANCEL_REQUEST, { session_id: sessionId });
+	}
 	if (isWasmActive(apiBase)) {
 		return wasmEnclave.callOpcode<void>(WASM_OP.CANCEL_REQUEST, { session_id: sessionId });
 	}
@@ -289,6 +331,11 @@ export async function fetchSessionStatus(
 	sessionId: string,
 	apiBase?: string
 ): Promise<ApiResponse<{ status?: string; state?: string }>> {
+	if (isBleActive(apiBase)) {
+		return callBleOpcode<{ status?: string; state?: string }>(WASM_OP.GET_SESSION_STATUS, {
+			session_id: sessionId
+		});
+	}
 	if (isWasmActive(apiBase)) {
 		return wasmEnclave.callOpcode<{ status?: string; state?: string }>(WASM_OP.GET_SESSION_STATUS, {
 			session_id: sessionId
@@ -699,6 +746,11 @@ function sanitizePolicyResponse(res: ApiResponse<AuthPolicyInfo>): ApiResponse<A
 }
 
 export async function fetchAuthPolicy(apiBase?: string): Promise<ApiResponse<AuthPolicyInfo>> {
+	if (isBleActive(apiBase)) {
+		return sanitizePolicyResponse(
+			await callBleOpcode<AuthPolicyInfo>(WASM_OP.GET_AUTH_POLICY)
+		);
+	}
 	if (isWasmActive(apiBase)) {
 		return sanitizePolicyResponse(
 			await wasmEnclave.callOpcode<AuthPolicyInfo>(WASM_OP.GET_AUTH_POLICY)
@@ -732,6 +784,9 @@ export async function updateAuthPolicy(
 	},
 	apiBase?: string
 ): Promise<ApiResponse<AuthPolicyInfo>> {
+	if (isBleActive(apiBase)) {
+		return callBleOpcode<AuthPolicyInfo>(WASM_OP.UPDATE_AUTH_POLICY, payload);
+	}
 	if (isWasmActive(apiBase)) {
 		return wasmEnclave.callOpcode<AuthPolicyInfo>(WASM_OP.UPDATE_AUTH_POLICY, payload);
 	}
@@ -869,6 +924,9 @@ export async function fetchDabaoTelemetry(
 	apiBase?: string,
 	allowWasmFallback = false
 ): Promise<ApiResponse<DabaoSiliconTelemetry>> {
+	if (isBleActive(apiBase)) {
+		return callBleOpcode<DabaoSiliconTelemetry>(WASM_OP.GET_DABAO_TELEMETRY);
+	}
 	if (isWasmActive(apiBase)) {
 		return wasmEnclave.callOpcode<DabaoSiliconTelemetry>(WASM_OP.GET_DABAO_TELEMETRY);
 	}
@@ -889,6 +947,14 @@ export async function triggerTamperSimulation(
 	apiBase?: string,
 	allowWasmFallback = false
 ): Promise<ApiResponse<{ tampered: boolean; message: string }>> {
+	if (isBleActive(apiBase)) {
+		const res = await callBleOpcode<{ tampered: boolean; message: string }>(
+			WASM_OP.TRIGGER_TAMPER,
+			{ reason, token: token || undefined }
+		);
+		if (res.ok) void deviceStore.refresh();
+		return res;
+	}
 	if (isWasmActive(apiBase)) {
 		const res = await wasmEnclave.callOpcode<{ tampered: boolean; message: string }>(
 			WASM_OP.TRIGGER_TAMPER,
@@ -927,6 +993,12 @@ export async function fetchEventLog(
 	apiBase?: string,
 	allowWasmFallback = false
 ): Promise<ApiResponse<GetEventLogResponse>> {
+	if (isBleActive(apiBase)) {
+		return callBleOpcode<GetEventLogResponse>(WASM_OP.GET_EVENT_LOG, {
+			correlation_id: correlationId || undefined,
+			limit
+		});
+	}
 	if (isWasmActive(apiBase)) {
 		return wasmEnclave.callOpcode<GetEventLogResponse>(WASM_OP.GET_EVENT_LOG, {
 			correlation_id: correlationId || undefined,
@@ -956,6 +1028,13 @@ export async function resetEnclave(
 	apiBase?: string,
 	allowWasmFallback = false
 ): Promise<ApiResponse<ResetEnclaveResponse>> {
+	if (isBleActive(apiBase)) {
+		const res = await callBleOpcode<ResetEnclaveResponse>(WASM_OP.RESET_ENCLAVE, {
+			token: token || undefined
+		});
+		if (res.ok) void deviceStore.refresh();
+		return res;
+	}
 	if (isWasmActive(apiBase)) {
 		const res = await wasmEnclave.resetEnclave<ResetEnclaveResponse>();
 		void deviceStore.refreshWasmSnapshot();
@@ -985,6 +1064,12 @@ export async function simulateRollback(
 	apiBase?: string,
 	allowWasmFallback = false
 ): Promise<ApiResponse<SimulateRollbackResponse>> {
+	if (isBleActive(apiBase)) {
+		return callBleOpcode<SimulateRollbackResponse>(WASM_OP.SIMULATE_ROLLBACK, {
+			target_counter: targetCounter,
+			token: token || undefined
+		});
+	}
 	if (isWasmActive(apiBase)) {
 		return wasmEnclave.callOpcode<SimulateRollbackResponse>(WASM_OP.SIMULATE_ROLLBACK, {
 			target_counter: targetCounter,
@@ -1050,6 +1135,13 @@ export async function completeOnboarding(
 	payload: CompleteOnboardingPayload,
 	apiBase?: string
 ): Promise<ApiResponse<CompleteOnboardingResponse>> {
+	if (isBleActive(apiBase)) {
+		const res = await callBleOpcode<CompleteOnboardingResponse>(WASM_OP.COMPLETE_ONBOARDING, payload);
+		if (res.ok) {
+			void deviceStore.refresh();
+		}
+		return res;
+	}
 	if (isWasmActive(apiBase)) {
 		const res = await wasmEnclave.callOpcode<CompleteOnboardingResponse>(
 			WASM_OP.COMPLETE_ONBOARDING,

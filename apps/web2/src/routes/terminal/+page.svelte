@@ -10,7 +10,7 @@
 	import { ChallengeStore } from '#lib/stores/challenge.svelte.js';
 	import { deviceStore } from '#lib/stores/device.svelte.js';
 	import { relayStore } from '#lib/stores/relay.svelte.js';
-	import { wasmEnclave } from '#lib/stores/wasm.svelte.js';
+	import { WASM_OP, wasmEnclave } from '#lib/stores/wasm.svelte.js';
 
 	type LineKind = 'cmd' | 'debug' | 'auth' | 'success' | 'error' | 'info' | 'url';
 
@@ -177,23 +177,52 @@
 					}
 				}
 				if (deviceStore.mode === 'ble') {
+					if (!deviceStore.bleSession?.callHmbl) {
+						pushLine('error', '[HUMBLED AUTH] Connected BLE session does not support on-chip 1P* HMBL control.');
+						running = false;
+						return;
+					}
 					pushLine('url', `  ==> https://app.humbled.ideomind.org/sign#req=${reqId}`);
-					pushLine('info', '[HUMBLED AUTH] Web Bluetooth bridge active — solve 1P* below to authorize BLE sign.');
+					pushLine('info', '[HUMBLED AUTH] Web Bluetooth bridge active — starting on-chip 1P* session on Baochip.');
+					const beginRes = await deviceStore.bleSession.callHmbl(WASM_OP.BEGIN_SIGNING_REQUEST, {
+						payload_digest: digest,
+						payload_len: b64.length,
+						key_type: 'ssh-ed25519',
+						timeout_secs: 60,
+						key_fingerprint: keyFingerprint || undefined,
+						correlation_id: reqId
+					});
+					const sessionId =
+						beginRes.ok && typeof beginRes.json?.session_id === 'string'
+							? beginRes.json.session_id
+							: '';
+					if (!sessionId) {
+						const errMsg =
+							(typeof beginRes.json?.error === 'string' && beginRes.json.error) ||
+							beginRes.bodyText ||
+							'Baochip did not return a valid 1P* session_id.';
+						pushLine('error', `[HUMBLED AUTH] ${errMsg}`);
+						running = false;
+						return;
+					}
+					store.apiBase = undefined;
+					await store.loadSession(sessionId);
+					authActive = true;
 				} else {
 					pushLine('url', `  ==> ${window.location.origin}/sandbox#req=${reqId}`);
+					const res = await wasmEnclave.issueDemoSession<{ session_id: string; device_code?: string }>(
+						digest,
+						60
+					);
+					if (!res.ok || !res.data?.session_id) {
+						pushLine('error', `[HUMBLED AUTH] Enclave error: ${res.error ?? 'Could not issue 1P* session'}`);
+						running = false;
+						return;
+					}
+					store.apiBase = undefined;
+					await store.loadSession(res.data.session_id);
+					authActive = true;
 				}
-				const res = await wasmEnclave.issueDemoSession<{ session_id: string; device_code?: string }>(
-					digest,
-					60
-				);
-				if (!res.ok || !res.data?.session_id) {
-					pushLine('error', `[HUMBLED AUTH] Enclave error: ${res.error ?? 'Could not issue 1P* session'}`);
-					running = false;
-					return;
-				}
-				store.apiBase = undefined;
-				await store.loadSession(res.data.session_id);
-				authActive = true;
 			}
 		} catch (err) {
 			pushLine('error', `[HUMBLED AUTH] Error: ${err instanceof Error ? err.message : String(err)}`);
