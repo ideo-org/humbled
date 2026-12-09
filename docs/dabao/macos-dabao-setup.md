@@ -82,11 +82,11 @@ uv run --with pyserial <script.py>
 4. **Flash firmware images (`loader.uf2`, `xous.uf2`, `apps.uf2`):**
    - **Recommended on macOS (reliable serial UF2 transfer, avoids macOS FAT32 UMS buffering stalls):**
      ```bash
-     REL_DIR=".ai/references/xous-core/target/riscv32imac-unknown-xous-elf/release"
+     REL_DIR="lib/xous-core/target/riscv32imac-unknown-xous-elf/release"
      PORT=$(ls /dev/cu.usbmodem* | head -n1)
      for img in loader.uf2 xous.uf2 apps.uf2; do
        uv run --with pyserial --with progressbar2 \
-         python3 .ai/references/xous-core/bao1x-boot/uf2send.py "$REL_DIR/$img" --port "$PORT"
+         python3 lib/xous-core/bao1x-boot/uf2send.py "$REL_DIR/$img" --port "$PORT"
      done
      ```
    - **Alternative (USB Mass Storage):** Copy one `.uf2` at a time to `/Volumes/BAOCHIP/` and run `sync`.

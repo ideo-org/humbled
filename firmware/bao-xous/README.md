@@ -7,7 +7,7 @@
 1. Ensure the Xous RISC-V target and PlatformIO are installed:
    - Rust target: `rustup target add riscv32imac-unknown-xous-elf`
    - ESP32 bridge: `pio` (PlatformIO Core)
-2. Sync / verify the three `dabao-console` integration points inside `xous-core/apps-dabao/dabao-console/` (stored under `.ai/references/xous-core/` locally, which is gitignored):
+2. Sync / verify the three `dabao-console` integration points inside `lib/xous-core/apps-dabao/dabao-console/` (git submodule):
    - `Cargo.toml`: path dependency `humbled-bao-xous = { path = "../../../../firmware/bao-xous" }`
    - `src/cmds.rs`: `mod humbled;` and `&mut humbled_cmd` registered in the REPL command list
    - `src/cmds/humbled.rs`: `HumbledCmd` wrapping `humbled_bao_xous::DabaoConsoleEnclave`

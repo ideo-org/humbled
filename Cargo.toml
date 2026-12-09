@@ -1,6 +1,6 @@
 [workspace]
 resolver = "2"
-exclude = [".ai"]
+exclude = [".ai", "lib/xous-core"]
 members = [
     "crates/protocol",
     "crates/test-support",
