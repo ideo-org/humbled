@@ -170,191 +170,73 @@ fn find_sibling_bin(name: &str) -> String {
     name.to_string()
 }
 
-/// Auto-start mode for `humbled ssh` when no daemon is running.
-///
-/// Options:
-/// - `off`: Never auto-start, fail if daemon not running
-/// - `simulator`: Auto-start simulator mode (default, dev-friendly)
-/// - `hardware`: Auto-start with hardware (requires USB-C Baochip)
-fn get_auto_start_mode() -> &'static str {
-    std::env::var("HUMBLED_AUTO_START")
-        .map(|v| match v.to_lowercase().as_str() {
-            "off" | "0" | "false" | "no" => "off",
-            "hardware" | "usb" | "dabao" => "hardware",
-            _ => "simulator",
-        })
-        .unwrap_or("simulator")
-}
-
-/// Checks if the SSH agent socket is available.
-#[allow(dead_code)]
-fn is_agent_available(auth_sock: &str) -> bool {
-    if is_unix_sock_alive(auth_sock) {
-        return true;
-    }
-    // On Windows, check if the named pipe has an active listener
-    if cfg!(windows) {
-        // Try a quick health check via HTTP bridge
-        return is_tcp_open("127.0.0.1:9999");
-    }
-    false
-}
-
-/// Start the stack in background mode, returning the child processes.
-fn start_stack_background(allow_simulator: bool) -> Result<OnDemandAgentGuard, String> {
+fn maybe_start_on_demand_agent(auth_sock: &str) -> OnDemandAgentGuard {
     let mut guard = OnDemandAgentGuard {
         agent: None,
         signer: None,
     };
-
-    let signer_addr = "127.0.0.1:44555".to_string();
-    let http_addr = "127.0.0.1:44556".to_string();
-    let auth_sock = default_auth_sock();
-
-    // Start signer
-    let signer_bin = find_sibling_bin("humbled-signer");
-    let mut signer_args = vec![
-        "--listen".to_string(),
-        signer_addr.clone(),
-        "--no-totp".to_string(),
-    ];
-
-    // Handle hardware vs simulator mode
-    if !allow_simulator {
-        // Hardware mode - try to detect Dabao serial port
-        if let Some(port) = detect_dabao_serial_port() {
-            eprintln!("[humbled] Auto-detected Baochip Dabao serial: {}", port);
-            signer_args.push("--serial".to_string());
-            signer_args.push(port);
-        } else {
-            return Err(
-                "No Baochip Dabao detected. Connect USB-C or use HUMBLED_AUTO_START=simulator"
-                    .to_string(),
-            );
-        }
-    } else {
-        // Simulator mode
-        signer_args.push("--hardware".to_string());
-    }
-
-    let signer_child = Command::new(&signer_bin)
-        .args(&signer_args)
-        .stdin(Stdio::null())
-        .stdout(Stdio::null())
-        .stderr(Stdio::null())
-        .spawn()
-        .map_err(|e| format!("Failed to start signer: {}", e))?;
-
-    guard.signer = Some(signer_child);
-
-    // Wait for signer to be ready
-    if !wait_for_tcp(&signer_addr, Duration::from_secs(5)) {
-        return Err("Signer failed to start within 5s".to_string());
-    }
-
-    // Start agent
-    let agent_bin = find_sibling_bin("humbled-agent");
-    let mut agent_args = vec![
-        "--signer".to_string(),
-        signer_addr.clone(),
-        "--http-listen".to_string(),
-        http_addr.clone(),
-        "--web-ui".to_string(),
-        format!("http://{}", http_addr),
-    ];
-    #[cfg(unix)]
-    agent_args.extend(["--socket".to_string(), auth_sock.clone()]);
-
-    if let Ok(web_dir) = env::var("HUMBLED_WEB_DIR") {
-        if !web_dir.trim().is_empty() {
-            agent_args.extend(["--web-dir".to_string(), web_dir]);
-        }
-    } else if std::path::Path::new("apps/web2/build").is_dir() {
-        agent_args.extend(["--web-dir".to_string(), "apps/web2/build".to_string()]);
-    }
-
-    let agent_child = Command::new(&agent_bin)
-        .args(&agent_args)
-        .stdin(Stdio::null())
-        .stdout(Stdio::null())
-        .stderr(Stdio::null())
-        .spawn()
-        .map_err(|e| format!("Failed to start agent: {}", e))?;
-
-    guard.agent = Some(agent_child);
-
-    // Wait for agent socket to be ready
-    let deadline = Instant::now() + Duration::from_secs(5);
-    while Instant::now() < deadline {
-        if is_unix_sock_alive(&auth_sock) {
-            break;
-        }
-        thread::sleep(Duration::from_millis(100));
-    }
-
-    Ok(guard)
-}
-
-fn maybe_start_on_demand_agent(auth_sock: &str) -> OnDemandAgentGuard {
-    let guard = OnDemandAgentGuard {
-        agent: None,
-        signer: None,
-    };
     if is_unix_sock_alive(auth_sock) {
         return guard;
     }
 
-    let auto_start = get_auto_start_mode();
-    if auto_start == "off" {
-        eprintln!("[humbled] No daemon running and HUMBLED_AUTO_START=off.");
-        eprintln!("[humbled] Run `humbled start`, `humbled simulator`, or `humbled daemon` first.");
-        return guard;
-    }
-
-    // Check HTTP bridge as fallback indicator
+    let ble_mode = env::var("HUMBLED_BLE_MODE")
+        .map(|v| v == "1" || v.eq_ignore_ascii_case("true"))
+        .unwrap_or(false);
+    let signer_addr =
+        env::var("HUMBLED_SIGNER_ADDR").unwrap_or_else(|_| "127.0.0.1:44555".to_string());
     let http_addr =
         env::var("HUMBLED_LOCAL_SERVER").unwrap_or_else(|_| "127.0.0.1:9999".to_string());
-    if is_tcp_open(&http_addr) {
-        // HTTP bridge is running but socket might not be ready yet
-        eprintln!(
-            "[humbled] HTTP bridge detected at {}, waiting for agent socket...",
-            http_addr
-        );
-        let deadline = Instant::now() + Duration::from_secs(3);
-        while Instant::now() < deadline && !is_unix_sock_alive(auth_sock) {
-            thread::sleep(Duration::from_millis(200));
-        }
-        if is_unix_sock_alive(auth_sock) {
-            return guard;
+
+    if !ble_mode && !is_tcp_open(&signer_addr) {
+        let signer_bin = find_sibling_bin("humbled-signer");
+        if let Ok(child) = Command::new(&signer_bin)
+            .args(["--listen", &signer_addr, "--hardware", "--no-totp"])
+            .stdin(Stdio::null())
+            .stdout(Stdio::null())
+            .stderr(Stdio::null())
+            .spawn()
+        {
+            guard.signer = Some(child);
+            let deadline = Instant::now() + Duration::from_secs(3);
+            while Instant::now() < deadline && !is_tcp_open(&signer_addr) {
+                thread::sleep(Duration::from_millis(80));
+            }
         }
     }
 
-    eprintln!(
-        "[humbled] No daemon detected. Auto-starting (HUMBLED_AUTO_START={})...",
-        auto_start
-    );
+    let agent_bin = find_sibling_bin("humbled-agent");
+    let mut cmd = Command::new(&agent_bin);
+    if ble_mode {
+        cmd.arg("--ble");
+    } else {
+        cmd.args(["--signer", &signer_addr]);
+    }
+    #[cfg(unix)]
+    cmd.args(["--socket", auth_sock]);
+    cmd.args([
+        "--http-listen",
+        &http_addr,
+        "--web-ui",
+        &format!("http://{http_addr}"),
+    ]);
+    if let Ok(web_dir) = env::var("HUMBLED_WEB_DIR") {
+        if !web_dir.trim().is_empty() {
+            cmd.args(["--web-dir", &web_dir]);
+        }
+    } else if std::path::Path::new("apps/web2/build").is_dir() {
+        cmd.args(["--web-dir", "apps/web2/build"]);
+    }
+    cmd.stdin(Stdio::null())
+        .stdout(Stdio::null())
+        .stderr(Stdio::null());
 
-    let allow_simulator = auto_start == "simulator";
-    match start_stack_background(allow_simulator) {
-        Ok(g) => {
-            if is_unix_sock_alive(auth_sock) {
-                eprintln!(
-                    "[humbled] Auto-started {}. SSH agent ready at: {}",
-                    if allow_simulator {
-                        "simulator"
-                    } else {
-                        "hardware stack"
-                    },
-                    auth_sock
-                );
-                eprintln!("[humbled] Will stop cleanly when SSH exits.");
-                return g;
-            }
+    if let Ok(child) = cmd.spawn() {
+        guard.agent = Some(child);
+        let deadline = Instant::now() + Duration::from_secs(3);
+        while Instant::now() < deadline && !is_unix_sock_alive(auth_sock) {
+            thread::sleep(Duration::from_millis(80));
         }
-        Err(e) => {
-            eprintln!("[humbled] Failed to auto-start: {}", e);
-            eprintln!("[humbled] Run `humbled start` or `humbled simulator` manually.");
-        }
+        eprintln!("[humbled] Started on-demand SSH agent ({auth_sock}); will stop cleanly when SSH exits.");
     }
 
     guard
@@ -997,7 +879,6 @@ fn main() {
             println!("  humbled stop [--daemon]     Stop background Humbled daemon/simulator & clean up SSH socket");
             println!("  humbled status              Show daemon/simulator status and any pending authorization code");
             println!("  humbled ssh <ssh-args...>   Run OpenSSH and print the one-time 6-digit device code inline");
-            println!("                              (auto-starts simulator if HUMBLED_AUTO_START not 'off')");
             println!("  humbled code                Show the active pending 6-digit device code & /oauth/device URL");
             println!("  humbled paste <HMBL1:...>   Submit a fallback paste signature to the local Humbled agent");
             println!("  humbled askpass             SSH_ASKPASS hook to display pending device instructions");
@@ -1014,9 +895,6 @@ fn main() {
             );
             println!("  --pubkey <PATH>             Public-key-only .pub path (for unplugged BLE-only mode)");
             println!("  --skip-1p                   Skip 1P* challenge in BLE dev mode (or SKIP_1P_PROTOCOL=1)");
-            println!();
-            println!("Environment variables:");
-            println!("  HUMBLED_AUTO_START         Auto-start mode for `humbled ssh`: simulator (default), hardware, off");
         }
         Some(_) => {
             // Convenience: `humbled humbled-target` behaves like `humbled ssh humbled-target`

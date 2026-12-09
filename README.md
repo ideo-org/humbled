@@ -155,15 +155,11 @@ open https://app.humbled.ideomind.org/onboarding
 
 # 5. Done! You can now use SSH normally
 ssh humbled-target
-# Or use the helper (auto-starts simulator if no daemon running):
+# Or use the helper:
 humbled ssh humbled-target
 ```
 
 After onboarding, your hardware key is sealed and ready for daily use.
-
-> **Tip:** `humbled ssh` auto-starts the simulator if no daemon is running.
-> Set `HUMBLED_AUTO_START=off` to disable, or `HUMBLED_AUTO_START=hardware`
-> to require USB-C Baochip.
 
 ### No Hardware? Try the Simulator
 

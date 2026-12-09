@@ -189,10 +189,7 @@ impl DabaoConsoleEnclave {
             return format!("HUMBLED_HMBL_CHUNK:{offset}:");
         }
         let end = offset.saturating_add(req_len).min(self.staged_tx.len());
-        format!(
-            "HUMBLED_HMBL_CHUNK:{offset}:{}",
-            &self.staged_tx[offset..end]
-        )
+        format!("HUMBLED_HMBL_CHUNK:{offset}:{}", &self.staged_tx[offset..end])
     }
 }
 
