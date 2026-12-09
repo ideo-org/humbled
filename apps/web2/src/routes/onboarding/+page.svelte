@@ -560,19 +560,20 @@
 								</span>
 								<button
 									type="button"
-									onclick={() => copyText('humbled ssh user@your-server', 'way1')}
+									onclick={() => copyText('humbled daemon\nhumbled ssh user@your-server', 'way1')}
 									class="text-[11px] font-mono text-primary hover:underline cursor-pointer"
 								>
-									{copiedField === 'way1' ? 'Copied!' : 'Copy command'}
+									{copiedField === 'way1' ? 'Copied!' : 'Copy commands'}
 								</button>
 							</div>
 							<p class="text-xs text-on-surface-variant leading-relaxed">
-								No <code class="font-mono text-on-surface">~/.ssh/config</code> edits required. Just run <code class="font-mono text-on-surface">humbled ssh</code> — it auto-starts the simulator if needed, and prints the 6-digit approval code in your terminal:
+								No <code class="font-mono text-on-surface">~/.ssh/config</code> edits required. Start the hardware daemon once, then run <code class="font-mono text-on-surface">humbled ssh</code> — the 6-digit approval code prints right in your terminal:
 							</p>
-							<pre class="p-3 rounded-lg bg-surface-container border border-outline-variant/50 text-[11px] font-mono text-on-surface overflow-x-auto">humbled ssh user@your-server</pre>
+							<pre class="p-3 rounded-lg bg-surface-container border border-outline-variant/50 text-[11px] font-mono text-on-surface overflow-x-auto">humbled daemon
+humbled ssh user@your-server</pre>
 						</div>
 						<p class="text-[11px] font-mono text-on-surface-variant">
-							Auto-starts simulator by default. Use <code class="text-on-surface">humbled start</code> for hardware or <code class="text-on-surface">HUMBLED_AUTO_START=off</code> to disable.
+							Use <code class="text-on-surface">humbled start</code> instead if you prefer foreground logs, and <code class="text-on-surface">humbled stop</code> to stop.
 						</p>
 					</div>
 
