@@ -69,6 +69,12 @@ mod win_pipe {
 
                 if handle == INVALID_HANDLE_VALUE {
                     let err = unsafe { GetLastError() };
+                    // ERROR_PIPE_BUSY = 231, ERROR_ACCESS_DENIED = 5
+                    if err == 231 || err == 5 {
+                        eprintln!("[ERROR] Named pipe '{}' is already in use by another humbled instance.", pipe_name);
+                        eprintln!("[HINT] Run 'humbled stop' first or check if another process is using it.");
+                        std::process::exit(1);
+                    }
                     eprintln!("[ERROR] CreateNamedPipeA failed: error code {}", err);
                     thread::sleep(std::time::Duration::from_millis(500));
                     continue;
@@ -588,7 +594,23 @@ fn main() -> io::Result<()> {
         if let Some(parent) = std::path::Path::new(&sock_path).parent() {
             let _ = std::fs::create_dir_all(parent);
         }
-        let u_listener = std::os::unix::net::UnixListener::bind(&sock_path)?;
+        let u_listener = match std::os::unix::net::UnixListener::bind(&sock_path) {
+            Ok(l) => l,
+            Err(e) if e.kind() == std::io::ErrorKind::AddrInUse => {
+                eprintln!(
+                    "[ERROR] Unix socket '{}' is already in use by another humbled instance.",
+                    sock_path
+                );
+                eprintln!(
+                    "[HINT] Run 'humbled stop' first or check if another process is using it."
+                );
+                std::process::exit(1);
+            }
+            Err(e) => {
+                eprintln!("[ERROR] Failed to bind Unix socket '{}': {}", sock_path, e);
+                return Err(e);
+            }
+        };
         println!("[INFO] Unix domain socket listener active on {}", sock_path);
         println!("[HINT] Point OpenSSH to this agent using:");
         println!("       export SSH_AUTH_SOCK=\"{}\"", sock_path);
