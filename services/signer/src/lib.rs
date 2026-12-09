@@ -950,7 +950,9 @@ impl SignerService {
             .lock()
             .map(|l| l.hardware.is_some())
             .unwrap_or(false);
-        #[cfg(any(target_arch = "wasm32", target_os = "xous"))]
+        #[cfg(target_os = "xous")]
+        let hw_active = true;
+        #[cfg(target_arch = "wasm32")]
         let hw_active = false;
         CapabilitiesInfo {
             algorithms: vec![SSH_KEY_TYPE.to_string()],

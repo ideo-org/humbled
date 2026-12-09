@@ -7,8 +7,8 @@ $ErrorActionPreference = "Stop"
 
 $ScriptDir = Split-Path -Parent $MyInvocation.MyCommand.Path
 $WorkspaceRoot = (Resolve-Path "$ScriptDir\..\..").Path
-$XousRelease = "$WorkspaceRoot\.ai\references\xous-core\target\riscv32imac-unknown-xous-elf\release"
-$Uf2Send = "$WorkspaceRoot\.ai\references\xous-core\bao1x-boot\uf2send.py"
+$XousRelease = "$WorkspaceRoot\lib\xous-core\target\riscv32imac-unknown-xous-elf\release"
+$Uf2Send = "$WorkspaceRoot\lib\xous-core\bao1x-boot\uf2send.py"
 
 Write-Host "================================================================================" -ForegroundColor Cyan
 Write-Host "Humbled Baochip Dabao Hardware Flasher (Dev Silicon Safe)" -ForegroundColor Cyan

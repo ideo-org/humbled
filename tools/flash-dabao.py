@@ -4,7 +4,7 @@ import sys
 import time
 import shutil
 
-UF2_PATH = ".ai/references/xous-core/target/riscv32imac-unknown-xous-elf/release/dabao-humbled-all.uf2"
+UF2_PATH = "lib/xous-core/target/riscv32imac-unknown-xous-elf/release/dabao-humbled-all.uf2"
 MOUNT_PATH = "/Volumes/BAOCHIP"
 
 if not os.path.exists(UF2_PATH):

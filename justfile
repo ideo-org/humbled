@@ -42,9 +42,9 @@ lint: clippy
 bao:
     @just --list | grep -E "bao-|ssh-" || true
 
-# Build Xous OS + dabao-console firmware UF2 for Baochip
+# Build custom Xous OS + dabao-console firmware UF2 images for Baochip Dabao
 bao-build:
-    cd .ai/references/xous-core && cargo xtask dabao dabao-console --no-timestamp --kernel-feature debug-proc
+    cd lib/xous-core && RUSTFLAGS='--cfg curve25519_dalek_backend="u32_backend"' cargo xtask dabao dabao-console --no-timestamp --kernel-feature debug-proc --no-verify
 
 # Flash Baochip over USB-C bootloader (preserves Slot 3 dev.key)
 [unix]

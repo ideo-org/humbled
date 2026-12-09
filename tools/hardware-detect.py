@@ -5,7 +5,7 @@ import time
 import shutil
 import glob
 
-UF2_PATH = ".ai/references/xous-core/target/riscv32imac-unknown-xous-elf/release/dabao-humbled-all.uf2"
+UF2_PATH = "lib/xous-core/target/riscv32imac-unknown-xous-elf/release/dabao-humbled-all.uf2"
 MOUNT_PATH = "/Volumes/BAOCHIP"
 
 print("Hardware monitor started. Listening for Dabao (UF2/serial) and ESP32...")

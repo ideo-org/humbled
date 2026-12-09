@@ -8,8 +8,8 @@ set -euo pipefail
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 WORKSPACE_ROOT="$(cd "$SCRIPT_DIR/../.." && pwd)"
-XOUS_RELEASE="$WORKSPACE_ROOT/.ai/references/xous-core/target/riscv32imac-unknown-xous-elf/release"
-UF2SEND="$WORKSPACE_ROOT/.ai/references/xous-core/bao1x-boot/uf2send.py"
+XOUS_RELEASE="$WORKSPACE_ROOT/lib/xous-core/target/riscv32imac-unknown-xous-elf/release"
+UF2SEND="$WORKSPACE_ROOT/lib/xous-core/bao1x-boot/uf2send.py"
 
 echo "================================================================================"
 echo "Humbled Baochip Dabao Hardware Flasher (Dev Silicon Safe)"
@@ -39,7 +39,7 @@ echo "[INFO] Detected Baochip serial port: $PORT"
 for f in loader.uf2 xous.uf2 apps.uf2; do
     if [[ ! -f "$XOUS_RELEASE/$f" ]]; then
         echo "[ERROR] Missing firmware artifact: $XOUS_RELEASE/$f"
-        echo "[HINT] Build firmware first: cd .ai/references/xous-core && cargo xtask dabao dabao-console --no-timestamp --kernel-feature debug-proc"
+        echo "[HINT] Build firmware first: cd lib/xous-core && just build-bao"
         exit 1
     fi
 done
