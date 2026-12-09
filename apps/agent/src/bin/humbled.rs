@@ -738,6 +738,24 @@ fn start_stack(args: &[String], daemonize: bool, allow_simulator: bool) -> i32 {
         // Wait briefly for Unix SSH socket and HTTP bridge to accept connections
         let deadline = Instant::now() + Duration::from_secs(6);
         while Instant::now() < deadline {
+            // Check if agent died early (e.g., socket already in use)
+            match agent_child.try_wait() {
+                Ok(Some(status)) => {
+                    eprintln!("[humbled] Agent process exited unexpectedly: {}", status);
+                    eprintln!("[humbled] Check if socket {} is already in use.", sock_path);
+                    eprintln!(
+                        "[humbled] Run 'humbled stop' first or check logs at {}.",
+                        log_dir.display()
+                    );
+                    let _ = signer_child.kill();
+                    return 1;
+                }
+                Ok(None) => {} // Still running
+                Err(e) => {
+                    eprintln!("[humbled] Failed to check agent status: {e}");
+                }
+            }
+
             #[cfg(unix)]
             let sock_ready = UnixStream::connect(&sock_path).is_ok();
             #[cfg(not(unix))]
