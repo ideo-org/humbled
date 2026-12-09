@@ -944,13 +944,13 @@ impl SignerService {
 
     /// Service capabilities metadata.
     pub fn get_capabilities(&self) -> CapabilitiesInfo {
-        #[cfg(not(target_arch = "wasm32"))]
+        #[cfg(all(not(target_arch = "wasm32"), not(target_os = "xous")))]
         let hw_active = self
             .inner
             .lock()
             .map(|l| l.hardware.is_some())
             .unwrap_or(false);
-        #[cfg(target_arch = "wasm32")]
+        #[cfg(any(target_arch = "wasm32", target_os = "xous"))]
         let hw_active = false;
         CapabilitiesInfo {
             algorithms: vec![SSH_KEY_TYPE.to_string()],
@@ -3017,7 +3017,7 @@ impl SignerService {
     /// Retrieves live Dabao hardware telemetry snapshot.
     pub fn dabao_telemetry(&self) -> DabaoSiliconTelemetry {
         if let Ok(lock) = self.inner.lock() {
-            #[cfg(not(target_arch = "wasm32"))]
+            #[cfg(all(not(target_arch = "wasm32"), not(target_os = "xous")))]
             if let Some(ref hw) = lock.hardware {
                 let port = hw.port_path().to_string();
                 if let Ok(info) = hw.query_info() {
@@ -3042,7 +3042,7 @@ impl SignerService {
     /// Simulates hardware tamper (active mesh breach, glitch attack) triggering instant zeroization.
     pub fn trigger_hardware_tamper(&self, reason: &str) {
         if let Ok(mut lock) = self.inner.lock() {
-            #[cfg(not(target_arch = "wasm32"))]
+            #[cfg(all(not(target_arch = "wasm32"), not(target_os = "xous")))]
             if let Some(ref hw) = lock.hardware {
                 let _ = hw.trigger_tamper();
             }
@@ -3075,7 +3075,7 @@ impl SignerService {
             .inner
             .lock()
             .map_err(|e| SignerError::Internal(e.to_string()))?;
-        #[cfg(not(target_arch = "wasm32"))]
+        #[cfg(all(not(target_arch = "wasm32"), not(target_os = "xous")))]
         let had_hardware = if let Some(ref hw) = lock.hardware {
             let _ = hw.reset_enclave();
             if let Ok(info) = hw.query_info() {
@@ -3115,7 +3115,7 @@ impl SignerService {
         } else {
             false
         };
-        #[cfg(target_arch = "wasm32")]
+        #[cfg(any(target_arch = "wasm32", target_os = "xous"))]
         let had_hardware = false;
 
         if !had_hardware {

@@ -14,8 +14,49 @@ use humbled_protocol::DabaoSiliconTelemetry;
 use rand_core::{CryptoRng, RngCore};
 use sha2::{Digest, Sha256};
 use std::collections::HashSet;
-use std::sync::atomic::{AtomicBool, AtomicU32, AtomicU64, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
 use std::sync::Mutex;
+
+#[cfg(target_has_atomic = "64")]
+struct Counter64(std::sync::atomic::AtomicU64);
+
+#[cfg(target_has_atomic = "64")]
+impl Counter64 {
+    fn new(v: u64) -> Self {
+        Self(std::sync::atomic::AtomicU64::new(v))
+    }
+    fn load(&self, ord: Ordering) -> u64 {
+        self.0.load(ord)
+    }
+    fn store(&self, v: u64, ord: Ordering) {
+        self.0.store(v, ord)
+    }
+    fn fetch_add(&self, v: u64, ord: Ordering) -> u64 {
+        self.0.fetch_add(v, ord)
+    }
+}
+
+#[cfg(not(target_has_atomic = "64"))]
+struct Counter64(Mutex<u64>);
+
+#[cfg(not(target_has_atomic = "64"))]
+impl Counter64 {
+    fn new(v: u64) -> Self {
+        Self(Mutex::new(v))
+    }
+    fn load(&self, _ord: Ordering) -> u64 {
+        *self.0.lock().unwrap()
+    }
+    fn store(&self, v: u64, _ord: Ordering) {
+        *self.0.lock().unwrap() = v;
+    }
+    fn fetch_add(&self, v: u64, _ord: Ordering) -> u64 {
+        let mut g = self.0.lock().unwrap();
+        let prev = *g;
+        *g = prev.wrapping_add(v);
+        prev
+    }
+}
 
 /// Number of words before the TRNG must reseed from raw entropy pool (matching Dabao hardware).
 pub const RESEED_INTERVAL: u32 = 128;
@@ -37,12 +78,12 @@ pub const NUISANCE_KEY_SLOTS: usize = 8;
 
 pub struct DabaoTrng {
     reseed_counter: AtomicU32,
-    total_reseed_count: AtomicU64,
-    total_bytes_drawn: AtomicU64,
+    total_reseed_count: Counter64,
+    total_bytes_drawn: Counter64,
     rct_last_sample: AtomicU32,
     rct_repeat_count: AtomicU32,
-    rct_failures: AtomicU64,
-    apt_failures: AtomicU64,
+    rct_failures: Counter64,
+    apt_failures: Counter64,
     apt_window: Mutex<Vec<u16>>,
     state_pool: Mutex<[u8; 32]>,
 }
@@ -55,12 +96,12 @@ impl DabaoTrng {
 
         Self {
             reseed_counter: AtomicU32::new(0),
-            total_reseed_count: AtomicU64::new(0),
-            total_bytes_drawn: AtomicU64::new(0),
+            total_reseed_count: Counter64::new(0),
+            total_bytes_drawn: Counter64::new(0),
             rct_last_sample: AtomicU32::new(0),
             rct_repeat_count: AtomicU32::new(0),
-            rct_failures: AtomicU64::new(0),
-            apt_failures: AtomicU64::new(0),
+            rct_failures: Counter64::new(0),
+            apt_failures: Counter64::new(0),
             apt_window: Mutex::new(Vec::with_capacity(APT_WINDOW_SIZE)),
             state_pool: Mutex::new(initial_seed),
         }
@@ -216,7 +257,7 @@ impl CryptoRng for DabaoTrng {}
 pub struct DabaoRram {
     chaff_slots: Mutex<[[u8; 32]; CHAFF_KEY_SLOTS]>,
     nuisance_slots: Mutex<[[u8; 32]; NUISANCE_KEY_SLOTS]>,
-    dpa_passes_executed: AtomicU64,
+    dpa_passes_executed: Counter64,
 }
 
 impl DabaoRram {
@@ -234,7 +275,7 @@ impl DabaoRram {
         Self {
             chaff_slots: Mutex::new(chaff),
             nuisance_slots: Mutex::new(nuisance),
-            dpa_passes_executed: AtomicU64::new(0),
+            dpa_passes_executed: Counter64::new(0),
         }
     }
 
@@ -281,14 +322,14 @@ impl DabaoRram {
 // ---------------------------------------------------------------------------
 
 pub struct DabaoOwc {
-    current_counter: AtomicU64,
+    current_counter: Counter64,
     consumed_tokens: Mutex<HashSet<String>>,
 }
 
 impl DabaoOwc {
     pub fn new(initial_step: u64) -> Self {
         Self {
-            current_counter: AtomicU64::new(initial_step),
+            current_counter: Counter64::new(initial_step),
             consumed_tokens: Mutex::new(HashSet::new()),
         }
     }
@@ -344,7 +385,7 @@ impl DabaoOwc {
 
 pub struct DabaoTamper {
     tampered: AtomicBool,
-    tamper_event_count: AtomicU64,
+    tamper_event_count: Counter64,
     last_reason: Mutex<Option<String>>,
 }
 
@@ -358,7 +399,7 @@ impl DabaoTamper {
     pub fn new() -> Self {
         Self {
             tampered: AtomicBool::new(false),
-            tamper_event_count: AtomicU64::new(0),
+            tamper_event_count: Counter64::new(0),
             last_reason: Mutex::new(None),
         }
     }

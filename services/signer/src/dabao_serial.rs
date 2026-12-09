@@ -37,6 +37,7 @@ pub struct DabaoHardwareSignResult {
 pub struct DabaoSerialHardware {
     port_path: String,
     file: Mutex<File>,
+    hmbl_lock: Mutex<()>,
 }
 
 impl DabaoSerialHardware {
@@ -73,6 +74,7 @@ impl DabaoSerialHardware {
         let hw = Self {
             port_path: port_path.to_string(),
             file: Mutex::new(file),
+            hmbl_lock: Mutex::new(()),
         };
 
         match hw.query_info() {
@@ -180,10 +182,16 @@ impl DabaoSerialHardware {
                 Ok(n) => {
                     let chunk_str = String::from_utf8_lossy(&buf[..n]);
                     acc.push_str(&chunk_str);
-                    // Check complete lines for matching prefix first
+                    // Only inspect complete newline-terminated lines so multi-packet
+                    // responses (e.g. long `HUMBLED_HMBL:` hex payloads) are never
+                    // returned truncated mid-frame.
+                    let Some(nl_pos) = acc.rfind('\n') else {
+                        continue;
+                    };
+                    let complete = &acc[..nl_pos];
                     let mut saw_stock_help = false;
                     let mut saw_boot1_help = false;
-                    for line in acc.lines() {
+                    for line in complete.lines() {
                         let clean = line.trim();
                         for prefix in expected_prefixes {
                             if let Some(pos) = clean.find(prefix) {
@@ -279,6 +287,10 @@ impl DabaoSerialHardware {
         &self,
         req: &humbled_protocol::Request,
     ) -> Result<humbled_protocol::Response, String> {
+        let _hmbl_guard = self
+            .hmbl_lock
+            .lock()
+            .map_err(|e| format!("HMBL mutex poisoned: {e}"))?;
         let mut raw_frame = Vec::new();
         req.write_to(&mut raw_frame)
             .map_err(|e| format!("Failed to encode HMBL frame: {e}"))?;
@@ -290,9 +302,43 @@ impl DabaoSerialHardware {
             let cmd = format!("humbled hmbl_rx {chunk_str}");
             let _ = self.exchange(&cmd, &["HUMBLED_OK:"], 2000)?;
         }
-        let line = self.exchange("humbled hmbl_exec", &["HUMBLED_HMBL:"], 6000)?;
-        let hex_resp = line.trim_start_matches("HUMBLED_HMBL:").trim();
-        let resp_bytes = hex::decode(hex_resp)
+        let line = self.exchange(
+            "humbled hmbl_exec",
+            &["HUMBLED_HMBL:", "HUMBLED_HMBL_CHUNKED:"],
+            6000,
+        )?;
+        let hex_resp = if let Some(inline) = line.strip_prefix("HUMBLED_HMBL:") {
+            inline.trim().to_string()
+        } else if let Some(len_str) = line.strip_prefix("HUMBLED_HMBL_CHUNKED:") {
+            let total_len: usize = len_str
+                .trim()
+                .parse()
+                .map_err(|e| format!("Invalid HUMBLED_HMBL_CHUNKED length from Dabao: {e}"))?;
+            let mut assembled = String::with_capacity(total_len);
+            while assembled.len() < total_len {
+                let offset = assembled.len();
+                let chunk_line = self.exchange(
+                    &format!("humbled hmbl_tx {offset}"),
+                    &["HUMBLED_HMBL_CHUNK:"],
+                    3000,
+                )?;
+                let expected_prefix = format!("HUMBLED_HMBL_CHUNK:{offset}:");
+                let chunk = chunk_line
+                    .strip_prefix(&expected_prefix)
+                    .ok_or_else(|| format!("Unexpected HMBL TX chunk header: {chunk_line}"))?
+                    .trim();
+                if chunk.is_empty() {
+                    return Err(format!(
+                        "Truncated HMBL TX stream from Dabao at offset {offset}/{total_len}"
+                    ));
+                }
+                assembled.push_str(chunk);
+            }
+            assembled
+        } else {
+            return Err(format!("Unexpected HMBL exec response from Dabao: {line}"));
+        };
+        let resp_bytes = hex::decode(hex_resp.trim())
             .map_err(|e| format!("Invalid HUMBLED_HMBL response hex from Dabao: {e}"))?;
         let mut cursor = std::io::Cursor::new(&resp_bytes);
         humbled_protocol::Response::read_from(&mut cursor)
