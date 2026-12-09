@@ -16,11 +16,15 @@ use crate::{SignerService, DABAO_STATIC_SEED};
 
 /// Maximum hex-staged HMBL frame size (14-byte HMBL header + 64 KB payload).
 pub const MAX_STAGED_HMBL_FRAME_BYTES: usize = MAX_PAYLOAD_LEN + 14;
+/// Maximum hex characters returned inline in a single Xous console line
+/// (Xous `log-server` / `println!` truncates lines around 1024 bytes).
+pub const MAX_INLINE_HMBL_HEX: usize = 512;
 
 /// Stateful on-chip REPL enclave wrapper for Baochip `dabao-console`.
 pub struct DabaoConsoleEnclave {
     signer: SignerService,
     staged_rx: Vec<u8>,
+    staged_tx: String,
 }
 
 impl Default for DabaoConsoleEnclave {
@@ -46,6 +50,7 @@ impl DabaoConsoleEnclave {
         Self {
             signer,
             staged_rx: Vec::new(),
+            staged_tx: String::new(),
         }
     }
 
@@ -56,6 +61,7 @@ impl DabaoConsoleEnclave {
         Self {
             signer,
             staged_rx: Vec::new(),
+            staged_tx: String::new(),
         }
     }
 
@@ -83,10 +89,12 @@ impl DabaoConsoleEnclave {
             "info" | "" => self.format_info(),
             "hmbl_clear" => {
                 self.staged_rx.clear();
+                self.staged_tx.clear();
                 "HUMBLED_OK:cleared".to_string()
             }
             "hmbl_rx" => self.handle_hmbl_rx(rest),
             "hmbl_exec" => self.handle_hmbl_exec(),
+            "hmbl_tx" => self.handle_hmbl_tx(rest),
             "tamper" => {
                 let reason = if rest.is_empty() {
                     "xous-active-mesh"
@@ -158,7 +166,30 @@ impl DabaoConsoleEnclave {
         if let Err(e) = resp.write_to(&mut out) {
             return format!("HUMBLED_ERR:encode_hmbl:{e}");
         }
-        format!("HUMBLED_HMBL:{}", hex::encode(out))
+        let hex_out = hex::encode(out);
+        if hex_out.len() <= MAX_INLINE_HMBL_HEX {
+            self.staged_tx.clear();
+            format!("HUMBLED_HMBL:{hex_out}")
+        } else {
+            let total = hex_out.len();
+            self.staged_tx = hex_out;
+            format!("HUMBLED_HMBL_CHUNKED:{total}")
+        }
+    }
+
+    fn handle_hmbl_tx(&self, rest: &str) -> String {
+        let mut parts = rest.split_whitespace();
+        let offset: usize = parts.next().and_then(|s| s.parse().ok()).unwrap_or(0);
+        let req_len: usize = parts
+            .next()
+            .and_then(|s| s.parse().ok())
+            .unwrap_or(MAX_INLINE_HMBL_HEX)
+            .min(MAX_INLINE_HMBL_HEX);
+        if offset >= self.staged_tx.len() {
+            return format!("HUMBLED_HMBL_CHUNK:{offset}:");
+        }
+        let end = offset.saturating_add(req_len).min(self.staged_tx.len());
+        format!("HUMBLED_HMBL_CHUNK:{offset}:{}", &self.staged_tx[offset..end])
     }
 }
 
@@ -188,10 +219,26 @@ mod tests {
             assert!(rx_out.starts_with("HUMBLED_OK:"), "unexpected rx: {rx_out}");
         }
         let exec_out = enclave.process_command("hmbl_exec");
-        let resp_hex = exec_out
-            .strip_prefix("HUMBLED_HMBL:")
-            .expect("expected HUMBLED_HMBL prefix");
-        let resp_bytes = hex::decode(resp_hex).unwrap();
+        let resp_hex = if let Some(inline) = exec_out.strip_prefix("HUMBLED_HMBL:") {
+            inline.to_string()
+        } else if let Some(len_str) = exec_out.strip_prefix("HUMBLED_HMBL_CHUNKED:") {
+            let total_len: usize = len_str.parse().unwrap();
+            let mut assembled = String::with_capacity(total_len);
+            while assembled.len() < total_len {
+                let offset = assembled.len();
+                let chunk_out = enclave.process_command(&format!("hmbl_tx {offset}"));
+                let prefix = format!("HUMBLED_HMBL_CHUNK:{offset}:");
+                let chunk = chunk_out
+                    .strip_prefix(&prefix)
+                    .expect("expected HUMBLED_HMBL_CHUNK prefix");
+                assert!(!chunk.is_empty());
+                assembled.push_str(chunk);
+            }
+            assembled
+        } else {
+            panic!("unexpected hmbl_exec output: {exec_out}");
+        };
+        let resp_bytes = hex::decode(&resp_hex).unwrap();
         humbled_protocol::Response::read_from(&mut Cursor::new(&resp_bytes)).unwrap()
     }
 

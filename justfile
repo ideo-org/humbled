@@ -52,11 +52,11 @@ deploy-bao:
     powershell.exe -ExecutionPolicy Bypass -File .\tools\hardware\flash_dabao.ps1
 
 # Safely erase/reset Humbled enclave data on Baochip Dabao + host scratch files (never touches Slot 3 dev.key)
-erase-bao port="" force="":
+bao-erase port="" force="":
     uv run --with pyserial python3 tools/hardware/erase_bao.py {{if port != "" { "--port " + port } else { "" }}} {{if force != "" { "--force" } else { "" }}}
 
-# Alias for erase-bao
-reset-bao port="" force="": (erase-bao port force)
+# Alias for bao-erase
+bao-reset port="" force="": (bao-erase port force)
 
 # Disable bootwait in Baochip boot1 REPL and boot Xous (enables standalone power-bank boot)
 bao-bootwait-disable port="":
