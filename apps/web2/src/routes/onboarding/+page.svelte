@@ -58,7 +58,7 @@
 	let legendSpinCount = $state<number>(0);
 
 	// Step 3: Password + Single Key Identity
-	let passwordInput = $state<string>('ha');
+	let passwordInput = $state<string>(import.meta.env.DEV ? '1' : '');
 	let showPassword = $state<boolean>(false);
 	let sshMinRounds = $state<number>(2);
 	let roundTimeoutSecs = $state<number>(30);

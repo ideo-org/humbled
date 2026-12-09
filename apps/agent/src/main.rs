@@ -571,7 +571,18 @@ fn main() -> io::Result<()> {
             pending_registry: pending_registry.clone(),
         };
         if let Err(e) = humbled_agent::http_bridge::start_http_bridge(bridge_cfg) {
+            if e.kind() == std::io::ErrorKind::AddrInUse {
+                eprintln!(
+                    "[ERROR] HTTP bridge port '{}' is already in use by another humbled instance.",
+                    http_addr
+                );
+                eprintln!(
+                    "[HINT] Run 'humbled stop' first or check if another process is using it."
+                );
+                std::process::exit(1);
+            }
             eprintln!("[ERROR] Failed to start built-in web2 HTTP bridge on {http_addr}: {e}");
+            std::process::exit(1);
         }
     }
 
