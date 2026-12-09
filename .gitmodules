@@ -1,0 +1,4 @@
+[submodule "lib/xous-core"]
+	path = lib/xous-core
+	url = git@github.com:ideo-org/xous-core.git
+	branch = dev
