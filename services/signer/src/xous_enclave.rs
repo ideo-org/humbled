@@ -12,9 +12,11 @@ use std::collections::HashMap;
 use std::io::Cursor;
 
 use ed25519_dalek::SigningKey;
-use humbled_protocol::{Opcode, Request, MAX_PAYLOAD_LEN};
+use humbled_protocol::{Opcode, Request, Response, MAX_PAYLOAD_LEN};
 use serde::{Deserialize, Serialize};
+use zeroize::Zeroize;
 
+use crate::kdf_vault::{seal_seed, unseal_seed, SealedSeedVault};
 use crate::{SignerService, DABAO_STATIC_SEED};
 
 /// Persisted key material + metadata stored in Baochip RRAM slots.
@@ -53,18 +55,49 @@ pub const MAX_STAGED_HMBL_FRAME_BYTES: usize = MAX_PAYLOAD_LEN + 14;
 /// (Xous `log-server` / `println!` truncates lines around 1024 bytes).
 pub const MAX_INLINE_HMBL_HEX: usize = 512;
 
-/// Stateful on-chip REPL enclave wrapper for Baochip `dabao-console`.
+/// Stateful on-chip enclave wrapper for Baochip Dabao (`humbled-enclave` / `dabao-console`).
 pub struct DabaoConsoleEnclave {
     signer: SignerService,
     staged_rx: Vec<u8>,
     staged_tx: String,
     dirty: bool,
+    chip_unique_salt: [u8; 16],
+    sealed_vault: Option<SealedSeedVault>,
+    volatile_locked: bool,
+    public_key_bytes: [u8; 32],
+    key_comment: String,
 }
 
 impl Default for DabaoConsoleEnclave {
     fn default() -> Self {
         Self::new()
     }
+}
+
+fn fill_trng_bytes(trng: &crate::dabao_enclave::DabaoTrng, out: &mut [u8]) {
+    for chunk in out.chunks_mut(4) {
+        let w = trng.next_u32_hardware().to_le_bytes();
+        chunk.copy_from_slice(&w[..chunk.len()]);
+    }
+}
+
+fn draw_trng_bytes(signer: &SignerService, out: &mut [u8]) {
+    if let Ok(lock) = signer.inner.lock() {
+        fill_trng_bytes(&lock.enclave.trng, out);
+    }
+}
+
+fn extract_active_pub_and_comment(signer: &SignerService) -> ([u8; 32], String) {
+    if let Ok(lock) = signer.inner.lock() {
+        if let Some(k) = lock
+            .keys
+            .get(lock.active_key_index)
+            .or_else(|| lock.keys.first())
+        {
+            return (k.signing_key.verifying_key().to_bytes(), k.comment.clone());
+        }
+    }
+    ([0u8; 32], "dabao@humbled-chip".to_string())
 }
 
 impl DabaoConsoleEnclave {
@@ -81,11 +114,19 @@ impl DabaoConsoleEnclave {
             }
         }
         signer.set_1p_star_credentials("ha", Some(2), None, true);
+        let mut chip_unique_salt = [0u8; 16];
+        draw_trng_bytes(&signer, &mut chip_unique_salt);
+        let (public_key_bytes, key_comment) = extract_active_pub_and_comment(&signer);
         Self {
             signer,
             staged_rx: Vec::new(),
             staged_tx: String::new(),
             dirty: false,
+            chip_unique_salt,
+            sealed_vault: None,
+            volatile_locked: false,
+            public_key_bytes,
+            key_comment,
         }
     }
 
@@ -93,12 +134,61 @@ impl DabaoConsoleEnclave {
     pub fn new() -> Self {
         let signer = SignerService::with_seed(DABAO_STATIC_SEED, "dabao@humbled-chip");
         signer.set_1p_star_credentials("ha", Some(2), None, true);
+        let mut chip_unique_salt = [0u8; 16];
+        draw_trng_bytes(&signer, &mut chip_unique_salt);
+        let (public_key_bytes, key_comment) = extract_active_pub_and_comment(&signer);
         Self {
             signer,
             staged_rx: Vec::new(),
             staged_tx: String::new(),
             dirty: false,
+            chip_unique_salt,
+            sealed_vault: None,
+            volatile_locked: false,
+            public_key_bytes,
+            key_comment,
         }
+    }
+
+    /// Returns `true` when the Ed25519 `SigningKey` is sealed in RRAM and absent from volatile SRAM.
+    pub fn is_vault_locked(&self) -> bool {
+        self.volatile_locked
+    }
+
+    /// Zeroizes volatile SRAM working keys and locks the enclave until unlocked with `passphrase`.
+    pub fn lock_vault(&mut self) {
+        if let Ok(mut lock) = self.signer.inner.lock() {
+            for k in lock.keys.iter_mut() {
+                let mut zero_bytes = [0u8; 32];
+                k.signing_key = SigningKey::from_bytes(&zero_bytes);
+                zero_bytes.zeroize();
+            }
+            lock.keys.clear();
+            lock.active_session = None;
+            for ch in lock.password.iter_mut() {
+                *ch = '\0';
+            }
+            lock.password.clear();
+        }
+        self.volatile_locked = true;
+    }
+
+    /// Derives `Key_wrap = KDF(passphrase, chip_unique_salt)` and decrypts the RRAM-sealed
+    /// Ed25519 `SigningKey` strictly into volatile SRAM.
+    pub fn unlock_vault(&mut self, passphrase: &str) -> Result<(), String> {
+        let sealed = self
+            .sealed_vault
+            .as_ref()
+            .ok_or_else(|| "VAULT_UNLOCK_FAILED: no sealed RRAM vault present".to_string())?;
+        let seed = unseal_seed(sealed, passphrase)?;
+        self.signer
+            .load_from_seed(*seed, &self.key_comment)
+            .map_err(|e| format!("VAULT_UNLOCK_FAILED: {e}"))?;
+        if let Ok(mut lock) = self.signer.inner.lock() {
+            lock.password = passphrase.chars().collect();
+        }
+        self.volatile_locked = false;
+        Ok(())
     }
 
     /// Returns `true` if enclave state mutated since the last persistence flush, clearing the flag.
@@ -106,11 +196,12 @@ impl DabaoConsoleEnclave {
         std::mem::replace(&mut self.dirty, false)
     }
 
-    /// Exports a compact binary snapshot (no `serde_json` heap churn) for Baochip RRAM slots.
+    /// Exports an AES-256-GCM sealed compact binary snapshot (`HB02`) for Baochip RRAM slots.
+    /// Never writes the plaintext Ed25519 seed or user passphrase.
     pub fn export_compact_state(&self) -> Vec<u8> {
         let mut lock = self.signer.inner.lock().expect("signer mutex poisoned");
-        let mut out = Vec::with_capacity(192);
-        out.extend_from_slice(b"HB01");
+        let mut out = Vec::with_capacity(256);
+        out.extend_from_slice(b"HB02");
         out.push(u8::from(lock.onboarded));
         out.push(u8::from(lock.enclave.tamper.is_tampered()));
         out.push(u8::from(lock.decoy_rounds_enabled));
@@ -130,23 +221,45 @@ impl DabaoConsoleEnclave {
             .keys
             .get(lock.active_key_index)
             .or_else(|| lock.keys.first());
-        let seed = active_key
-            .map(|k| k.signing_key.to_bytes())
-            .unwrap_or([0u8; 32]);
-        out.extend_from_slice(&seed);
 
-        let comment = active_key
-            .map(|k| k.comment.as_bytes())
-            .unwrap_or(b"dabao@humbled-chip");
+        let (pub_bytes, comment_str, sealed) = if let Some(k) = active_key {
+            let mut seed = zeroize::Zeroizing::new(k.signing_key.to_bytes());
+            let pw: String = lock.password.iter().collect();
+            let mut nonce = [0u8; 12];
+            fill_trng_bytes(&lock.enclave.trng, &mut nonce);
+            let sealed = seal_seed(&seed, &pw, &self.chip_unique_salt, &nonce)
+                .expect("AES-256-GCM vault seal");
+            seed.zeroize();
+            (
+                k.signing_key.verifying_key().to_bytes(),
+                k.comment.clone(),
+                sealed,
+            )
+        } else if let Some(ref existing_sealed) = self.sealed_vault {
+            (
+                self.public_key_bytes,
+                self.key_comment.clone(),
+                existing_sealed.clone(),
+            )
+        } else {
+            let mut nonce = [0u8; 12];
+            fill_trng_bytes(&lock.enclave.trng, &mut nonce);
+            let zero_seed = [0u8; 32];
+            let sealed = seal_seed(&zero_seed, "tampered", &self.chip_unique_salt, &nonce)
+                .expect("AES-256-GCM vault seal");
+            (self.public_key_bytes, self.key_comment.clone(), sealed)
+        };
+
+        out.extend_from_slice(&pub_bytes);
+        out.extend_from_slice(&sealed.salt);
+        out.extend_from_slice(&sealed.nonce);
+        out.extend_from_slice(&sealed.pw_verifier);
+        out.extend_from_slice(&sealed.ciphertext_and_tag);
+
+        let comment = comment_str.as_bytes();
         let comment_len = comment.len().min(64);
         out.push(comment_len as u8);
         out.extend_from_slice(&comment[..comment_len]);
-
-        let pw: String = lock.password.iter().collect();
-        let pw_bytes = pw.as_bytes();
-        let pw_len = pw_bytes.len().min(64);
-        out.push(pw_len as u8);
-        out.extend_from_slice(&pw_bytes[..pw_len]);
 
         let legend_entries: Vec<(&String, &String)> =
             lock.direction_legend.iter().take(4).collect();
@@ -161,8 +274,147 @@ impl DabaoConsoleEnclave {
         out
     }
 
-    /// Restores `DabaoConsoleEnclave` from a compact binary RRAM snapshot.
+    /// Restores `DabaoConsoleEnclave` from a compact binary RRAM snapshot (`HB02` sealed or legacy `HB01`).
     pub fn from_compact_state(bytes: &[u8], hw_entropy_words: &[u32]) -> Result<Self, String> {
+        if bytes.len() >= 4 && &bytes[0..4] == b"HB02" {
+            return Self::from_compact_state_hb02(bytes, hw_entropy_words);
+        }
+        Self::from_compact_state_hb01(bytes, hw_entropy_words)
+    }
+
+    fn from_compact_state_hb02(bytes: &[u8], hw_entropy_words: &[u32]) -> Result<Self, String> {
+        // 4 ("HB02") + 19 (policy/owc) + 32 (pub) + 16 (salt) + 12 (nonce) + 32 (verifier) + 48 (ct) + 2 (lens)
+        if bytes.len() < 4 + 19 + 32 + 16 + 12 + 32 + 48 + 2 {
+            return Err("Invalid HB02 compact state length".to_string());
+        }
+        let mut pos = 4;
+        let onboarded = bytes[pos] != 0;
+        let tampered = bytes[pos + 1] != 0;
+        let decoy_rounds_enabled = bytes[pos + 2] != 0;
+        let ssh_min_rounds = (bytes[pos + 3] as u32).clamp(2, 30);
+        let admin_min_rounds = (bytes[pos + 4] as u32).clamp(6, 30);
+        let custom_rounds = if bytes[pos + 5] == 0 {
+            None
+        } else {
+            Some((bytes[pos + 5] as u32).clamp(1, 30))
+        };
+        let round_timeout_secs = (bytes[pos + 6] as u64).clamp(10, 60);
+        pos += 7;
+
+        let ssh_recent_failures = u16::from_le_bytes([bytes[pos], bytes[pos + 1]]) as u32;
+        let admin_recent_failures = u16::from_le_bytes([bytes[pos + 2], bytes[pos + 3]]) as u32;
+        pos += 4;
+
+        let owc = u64::from_le_bytes(bytes[pos..pos + 8].try_into().map_err(|_| "bad owc")?);
+        pos += 8;
+
+        let mut public_key_bytes = [0u8; 32];
+        public_key_bytes.copy_from_slice(&bytes[pos..pos + 32]);
+        pos += 32;
+
+        let mut salt = [0u8; 16];
+        salt.copy_from_slice(&bytes[pos..pos + 16]);
+        pos += 16;
+
+        let mut nonce = [0u8; 12];
+        nonce.copy_from_slice(&bytes[pos..pos + 12]);
+        pos += 12;
+
+        let mut pw_verifier = [0u8; 32];
+        pw_verifier.copy_from_slice(&bytes[pos..pos + 32]);
+        pos += 32;
+
+        let mut ciphertext_and_tag = [0u8; 48];
+        ciphertext_and_tag.copy_from_slice(&bytes[pos..pos + 48]);
+        pos += 48;
+
+        let comment_len = bytes[pos] as usize;
+        pos += 1;
+        if pos + comment_len > bytes.len() {
+            return Err("Truncated HB02 comment".to_string());
+        }
+        let comment = std::str::from_utf8(&bytes[pos..pos + comment_len])
+            .unwrap_or("dabao@humbled-chip")
+            .to_string();
+        pos += comment_len;
+
+        if pos >= bytes.len() {
+            return Err("Truncated HB02 legend".to_string());
+        }
+        let legend_count = bytes[pos] as usize;
+        pos += 1;
+        let mut legend = HashMap::new();
+        for _ in 0..legend_count {
+            if pos >= bytes.len() {
+                return Err("Truncated HB02 legend entry".to_string());
+            }
+            let cl = bytes[pos] as usize;
+            pos += 1;
+            if pos + cl + 1 > bytes.len() {
+                return Err("Truncated HB02 legend color".to_string());
+            }
+            let color = std::str::from_utf8(&bytes[pos..pos + cl])
+                .unwrap_or("CRIMSON")
+                .to_string();
+            pos += cl;
+            let dir = (bytes[pos] as char).to_string();
+            pos += 1;
+            legend.insert(color, dir);
+        }
+
+        // Start with volatile SRAM locked: SigningKey is NOT loaded into RAM until unlock_vault().
+        let signer = SignerService::empty();
+        {
+            let mut lock = signer.inner.lock().map_err(|e| e.to_string())?;
+            if !hw_entropy_words.is_empty() {
+                lock.enclave.trng.mix_hardware_entropy(hw_entropy_words);
+            }
+            lock.onboarded = onboarded;
+            if !legend.is_empty() {
+                lock.direction_legend = legend;
+            }
+            lock.ssh_profile.min_rounds = ssh_min_rounds;
+            lock.admin_profile.min_rounds = admin_min_rounds;
+            lock.custom_rounds = custom_rounds;
+            lock.round_timeout_secs = round_timeout_secs;
+            lock.decoy_rounds_enabled = decoy_rounds_enabled;
+            lock.throttle_ssh.set_recent_failures(ssh_recent_failures);
+            lock.throttle_admin
+                .set_recent_failures(admin_recent_failures);
+            lock.enclave.owc.reset(owc);
+            if tampered {
+                lock.enclave
+                    .tamper
+                    .trigger_tamper("Restored tampered latch from RRAM");
+                lock.keys.clear();
+            }
+        }
+
+        let sealed_vault = if tampered {
+            None
+        } else {
+            Some(SealedSeedVault {
+                salt,
+                nonce,
+                pw_verifier,
+                ciphertext_and_tag,
+            })
+        };
+
+        Ok(Self {
+            signer,
+            staged_rx: Vec::new(),
+            staged_tx: String::new(),
+            dirty: false,
+            chip_unique_salt: salt,
+            sealed_vault,
+            volatile_locked: true,
+            public_key_bytes,
+            key_comment: comment,
+        })
+    }
+
+    fn from_compact_state_hb01(bytes: &[u8], hw_entropy_words: &[u32]) -> Result<Self, String> {
         if bytes.len() < 4 + 19 + 32 + 3 || &bytes[0..4] != b"HB01" {
             return Err("Invalid compact state header".to_string());
         }
@@ -265,15 +517,21 @@ impl DabaoConsoleEnclave {
                 lock.keys.clear();
             }
         }
+        let mut chip_unique_salt = [0u8; 16];
+        draw_trng_bytes(&signer, &mut chip_unique_salt);
+        let (public_key_bytes, key_comment) = extract_active_pub_and_comment(&signer);
         Ok(Self {
             signer,
             staged_rx: Vec::new(),
             staged_tx: String::new(),
             dirty: false,
+            chip_unique_salt,
+            sealed_vault: None,
+            volatile_locked: false,
+            public_key_bytes,
+            key_comment,
         })
     }
-
-    /// Exports the current `1P*` enclave policy, legend, escalation, OWC, and keys as JSON bytes.
     pub fn export_persistent_state(&self) -> Vec<u8> {
         let mut lock = self.signer.inner.lock().expect("signer mutex poisoned");
         let ssh_recent_failures = lock.throttle_ssh.recent_failures();
@@ -367,11 +625,19 @@ impl DabaoConsoleEnclave {
                     .min(lock.keys.len().saturating_sub(1));
             }
         }
+        let mut chip_unique_salt = [0u8; 16];
+        draw_trng_bytes(&signer, &mut chip_unique_salt);
+        let (public_key_bytes, key_comment) = extract_active_pub_and_comment(&signer);
         Ok(Self {
             signer,
             staged_rx: Vec::new(),
             staged_tx: String::new(),
             dirty: false,
+            chip_unique_salt,
+            sealed_vault: None,
+            volatile_locked: false,
+            public_key_bytes,
+            key_comment,
         })
     }
 
@@ -472,7 +738,70 @@ impl DabaoConsoleEnclave {
         let mut cursor = Cursor::new(frame);
         let req = Request::read_from(&mut cursor).map_err(|e| format!("invalid_hmbl:{e}"))?;
         let op = req.op;
+
+        // If booted from HB02 in sealed/locked state:
+        // - GetPublicKey returns the non-secret public key without decrypting SigningKey into SRAM.
+        // - Un-onboarded dev mode auto-unlocks with default "ha" on BeginSigningRequest.
+        // - Onboarded mode fails closed on BeginSigningRequest/Sign until unlock_vault(passphrase) succeeds.
+        if self.volatile_locked {
+            match op {
+                Opcode::GetPublicKey => {
+                    if let Ok((pub_info, _)) = SignerService::build_external_pubkey_entry(
+                        self.public_key_bytes,
+                        &self.key_comment,
+                    ) {
+                        let payload = serde_json::to_vec(&pub_info).unwrap_or_default();
+                        let resp = Response::ok(req.req_id, payload)
+                            .unwrap_or_else(|e| Response::error(req.req_id, &e.to_string()));
+                        let mut out = Vec::new();
+                        resp.write_to(&mut out)
+                            .map_err(|e| format!("encode_hmbl:{e}"))?;
+                        return Ok(out);
+                    }
+                }
+                Opcode::BeginSigningRequest => {
+                    let is_onboarded = self
+                        .signer
+                        .inner
+                        .lock()
+                        .map(|l| l.onboarded)
+                        .unwrap_or(true);
+                    if !is_onboarded {
+                        let _ = self.unlock_vault("ha");
+                    } else {
+                        let resp = Response::error(req.req_id, "VAULT_LOCKED_PASS_REQUIRED");
+                        let mut out = Vec::new();
+                        resp.write_to(&mut out)
+                            .map_err(|e| format!("encode_hmbl:{e}"))?;
+                        return Ok(out);
+                    }
+                }
+                Opcode::Sign => {
+                    let resp = Response::error(req.req_id, "VAULT_LOCKED_PASS_REQUIRED");
+                    let mut out = Vec::new();
+                    resp.write_to(&mut out)
+                        .map_err(|e| format!("encode_hmbl:{e}"))?;
+                    return Ok(out);
+                }
+                _ => {}
+            }
+        }
+
         let resp = self.signer.dispatch(&req);
+        if op == Opcode::TriggerTamper {
+            self.lock_vault();
+            self.sealed_vault = None;
+            self.chip_unique_salt.zeroize();
+        } else if matches!(
+            op,
+            Opcode::CompleteOnboarding | Opcode::GenerateKey | Opcode::ResetEnclave
+        ) {
+            let (pub_bytes, comment) = extract_active_pub_and_comment(&self.signer);
+            if pub_bytes != [0u8; 32] {
+                self.public_key_bytes = pub_bytes;
+                self.key_comment = comment;
+            }
+        }
         if matches!(
             op,
             Opcode::CompleteOnboarding
@@ -668,5 +997,77 @@ mod tests {
         assert_eq!(signed.status, StatusCode::Ok);
         let sig_resp: SignResponsePayload = serde_json::from_slice(&signed.payload).unwrap();
         assert_eq!(sig_resp.signature_raw.len(), 64);
+    }
+
+    #[test]
+    fn test_hb02_at_rest_rram_encryption_and_volatile_sram_zeroization() {
+        let secret_seed = [0x99u8; 32];
+        let enclave =
+            DabaoConsoleEnclave::with_seed_or_ephemeral(Some(secret_seed), &[0x1234_5678]);
+        enclave
+            .signer()
+            .set_1p_star_credentials("kdfvault", Some(2), None, true);
+        {
+            let mut lock = enclave.signer().inner.lock().unwrap();
+            lock.onboarded = true;
+        }
+
+        let snapshot = enclave.export_compact_state();
+        assert_eq!(&snapshot[0..4], b"HB02");
+        // Plaintext Ed25519 seed and user passphrase MUST NOT appear anywhere in RRAM snapshot
+        assert!(!snapshot.windows(32).any(|w| w == secret_seed));
+        assert!(!snapshot.windows(8).any(|w| w == b"kdfvault"));
+
+        // Restoring from HB02 starts with SigningKey locked / absent from volatile SRAM
+        let mut restored =
+            DabaoConsoleEnclave::from_compact_state(&snapshot, &[0xCAFE_BABE]).unwrap();
+        assert!(restored.is_vault_locked());
+        assert!(restored.signer().inner.lock().unwrap().keys.is_empty());
+
+        // GetPublicKey still works while locked
+        let mut pub_req = Vec::new();
+        Request::new(Opcode::GetPublicKey, 1, vec![])
+            .unwrap()
+            .write_to(&mut pub_req)
+            .unwrap();
+        let pub_resp_bytes = restored.dispatch_raw_hmbl(&pub_req).unwrap();
+        let pub_resp =
+            humbled_protocol::Response::read_from(&mut Cursor::new(&pub_resp_bytes)).unwrap();
+        assert_eq!(pub_resp.status, StatusCode::Ok);
+
+        // Sign fails closed while locked
+        let mut sign_req = Vec::new();
+        Request::new(Opcode::Sign, 2, vec![])
+            .unwrap()
+            .write_to(&mut sign_req)
+            .unwrap();
+        let locked_sign_bytes = restored.dispatch_raw_hmbl(&sign_req).unwrap();
+        let locked_sign =
+            humbled_protocol::Response::read_from(&mut Cursor::new(&locked_sign_bytes)).unwrap();
+        assert_eq!(locked_sign.status, StatusCode::Error);
+
+        // Wrong passphrase fails closed
+        assert!(restored.unlock_vault("wrong-pass").is_err());
+        assert!(restored.is_vault_locked());
+
+        // Correct passphrase decrypts SigningKey into volatile SRAM
+        restored.unlock_vault("kdfvault").unwrap();
+        assert!(!restored.is_vault_locked());
+        assert_eq!(
+            restored.signer().inner.lock().unwrap().keys[0]
+                .signing_key
+                .to_bytes(),
+            secret_seed
+        );
+
+        // TriggerTamper wipes volatile SRAM and zeroizes vault
+        let mut tamper_req = Vec::new();
+        Request::new(Opcode::TriggerTamper, 3, vec![])
+            .unwrap()
+            .write_to(&mut tamper_req)
+            .unwrap();
+        let _ = restored.dispatch_raw_hmbl(&tamper_req).unwrap();
+        assert!(restored.is_vault_locked());
+        assert!(restored.signer().inner.lock().unwrap().keys.is_empty());
     }
 }
