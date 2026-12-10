@@ -105,6 +105,10 @@ impl ExponentialThrottle {
         self.recent_failures
     }
 
+    pub fn set_recent_failures(&mut self, count: u32) {
+        self.recent_failures = count;
+    }
+
     /// Returns remaining lockout seconds if currently locked out, else 0.
     pub fn lockout_remaining_secs(&mut self) -> u64 {
         if let Some(until) = self.lockout_until {

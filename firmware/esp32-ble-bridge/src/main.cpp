@@ -361,14 +361,50 @@ static void handle_hmbl_frame(const std::vector<uint8_t> &frame) {
         return;
       }
     }
-    if (!dabao_exchange("humbled hmbl_exec", "HUMBLED_HMBL:", line, 6000)) {
+    if (!dabao_exchange("humbled hmbl_exec", "HUMBLED_HMBL", line, 6000)) {
       update_status_char("ERR_AUTH");
       send_ble_hmbl_response(STATUS_ERROR, req_id, "{\"ok\":false,\"error\":\"Dabao UART hmbl_exec failed\"}");
       return;
     }
-    std::string resp_hex = line.substr(strlen("HUMBLED_HMBL:"));
-    while (!resp_hex.empty() && (resp_hex.back() == '\r' || resp_hex.back() == '\n' || resp_hex.back() == ' ')) {
-      resp_hex.pop_back();
+    std::string resp_hex;
+    if (line.rfind("HUMBLED_HMBL:", 0) == 0) {
+      resp_hex = line.substr(strlen("HUMBLED_HMBL:"));
+      while (!resp_hex.empty() && (resp_hex.back() == '\r' || resp_hex.back() == '\n' || resp_hex.back() == ' ')) {
+        resp_hex.pop_back();
+      }
+    } else if (line.rfind("HUMBLED_HMBL_CHUNKED:", 0) == 0) {
+      size_t total_len = (size_t)strtoul(line.c_str() + strlen("HUMBLED_HMBL_CHUNKED:"), nullptr, 10);
+      resp_hex.reserve(total_len);
+      while (resp_hex.size() < total_len) {
+        size_t offset = resp_hex.size();
+        std::string chunk_line;
+        std::string tx_cmd = "humbled hmbl_tx " + std::to_string(offset);
+        if (!dabao_exchange(tx_cmd, "HUMBLED_HMBL_CHUNK:", chunk_line, 3000)) {
+          update_status_char("ERR_AUTH");
+          send_ble_hmbl_response(STATUS_ERROR, req_id, "{\"ok\":false,\"error\":\"Dabao UART hmbl_tx failed\"}");
+          return;
+        }
+        std::string expected = "HUMBLED_HMBL_CHUNK:" + std::to_string(offset) + ":";
+        if (chunk_line.rfind(expected, 0) != 0) {
+          update_status_char("ERR_AUTH");
+          send_ble_hmbl_response(STATUS_ERROR, req_id, "{\"ok\":false,\"error\":\"Unexpected HMBL_CHUNK header\"}");
+          return;
+        }
+        std::string chunk = chunk_line.substr(expected.size());
+        while (!chunk.empty() && (chunk.back() == '\r' || chunk.back() == '\n' || chunk.back() == ' ')) {
+          chunk.pop_back();
+        }
+        if (chunk.empty()) {
+          update_status_char("ERR_AUTH");
+          send_ble_hmbl_response(STATUS_ERROR, req_id, "{\"ok\":false,\"error\":\"Empty HMBL_CHUNK from Dabao\"}");
+          return;
+        }
+        resp_hex += chunk;
+      }
+    } else {
+      update_status_char("ERR_AUTH");
+      send_ble_hmbl_response(STATUS_ERROR, req_id, "{\"ok\":false,\"error\":\"Unexpected HMBL exec reply from Dabao\"}");
+      return;
     }
     std::vector<uint8_t> resp_frame;
     if (!from_hex(resp_hex, resp_frame)) {

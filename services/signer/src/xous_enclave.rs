@@ -8,11 +8,44 @@
 //! permanently disabled here: signatures are ONLY released after a full `1P*` challenge session
 //! collapses to `Authorized` inside `SignerService::dispatch`.
 
+use std::collections::HashMap;
 use std::io::Cursor;
 
-use humbled_protocol::{Request, MAX_PAYLOAD_LEN};
+use ed25519_dalek::SigningKey;
+use humbled_protocol::{Opcode, Request, MAX_PAYLOAD_LEN};
+use serde::{Deserialize, Serialize};
 
 use crate::{SignerService, DABAO_STATIC_SEED};
+
+/// Persisted key material + metadata stored in Baochip RRAM slots.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct PersistentKeyRecord {
+    pub seed: [u8; 32],
+    pub comment: String,
+    pub is_hardcoded: bool,
+    pub created_at: u64,
+}
+
+/// Complete on-chip `1P*` enclave state persisted across Baochip reboots.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct PersistentEnclaveState {
+    pub version: u32,
+    pub onboarded: bool,
+    pub password: String,
+    pub direction_legend: HashMap<String, String>,
+    pub palette_colors: HashMap<String, String>,
+    pub ssh_min_rounds: u32,
+    pub admin_min_rounds: u32,
+    pub custom_rounds: Option<u32>,
+    pub round_timeout_secs: u64,
+    pub decoy_rounds_enabled: bool,
+    pub ssh_recent_failures: u32,
+    pub admin_recent_failures: u32,
+    pub owc: u64,
+    pub tampered: bool,
+    pub keys: Vec<PersistentKeyRecord>,
+    pub active_key_index: usize,
+}
 
 /// Maximum hex-staged HMBL frame size (14-byte HMBL header + 64 KB payload).
 pub const MAX_STAGED_HMBL_FRAME_BYTES: usize = MAX_PAYLOAD_LEN + 14;
@@ -25,6 +58,7 @@ pub struct DabaoConsoleEnclave {
     signer: SignerService,
     staged_rx: Vec<u8>,
     staged_tx: String,
+    dirty: bool,
 }
 
 impl Default for DabaoConsoleEnclave {
@@ -51,6 +85,7 @@ impl DabaoConsoleEnclave {
             signer,
             staged_rx: Vec::new(),
             staged_tx: String::new(),
+            dirty: false,
         }
     }
 
@@ -62,7 +97,257 @@ impl DabaoConsoleEnclave {
             signer,
             staged_rx: Vec::new(),
             staged_tx: String::new(),
+            dirty: false,
         }
+    }
+
+    /// Returns `true` if enclave state mutated since the last persistence flush, clearing the flag.
+    pub fn take_dirty(&mut self) -> bool {
+        std::mem::replace(&mut self.dirty, false)
+    }
+
+    /// Exports a compact binary snapshot (no `serde_json` heap churn) for Baochip RRAM slots.
+    pub fn export_compact_state(&self) -> Vec<u8> {
+        let mut lock = self.signer.inner.lock().expect("signer mutex poisoned");
+        let mut out = Vec::with_capacity(192);
+        out.extend_from_slice(b"HB01");
+        out.push(u8::from(lock.onboarded));
+        out.push(u8::from(lock.enclave.tamper.is_tampered()));
+        out.push(u8::from(lock.decoy_rounds_enabled));
+        out.push(lock.ssh_profile.min_rounds.min(30) as u8);
+        out.push(lock.admin_profile.min_rounds.min(30) as u8);
+        out.push(lock.custom_rounds.unwrap_or(0).min(30) as u8);
+        out.push(lock.round_timeout_secs.clamp(10, 60) as u8);
+        out.extend_from_slice(&(lock.throttle_ssh.recent_failures().min(u16::MAX as u32) as u16).to_le_bytes());
+        out.extend_from_slice(&(lock.throttle_admin.recent_failures().min(u16::MAX as u32) as u16).to_le_bytes());
+        out.extend_from_slice(&lock.enclave.owc.get().to_le_bytes());
+
+        let active_key = lock.keys.get(lock.active_key_index).or_else(|| lock.keys.first());
+        let seed = active_key.map(|k| k.signing_key.to_bytes()).unwrap_or([0u8; 32]);
+        out.extend_from_slice(&seed);
+
+        let comment = active_key.map(|k| k.comment.as_bytes()).unwrap_or(b"dabao@humbled-chip");
+        let comment_len = comment.len().min(64);
+        out.push(comment_len as u8);
+        out.extend_from_slice(&comment[..comment_len]);
+
+        let pw: String = lock.password.iter().collect();
+        let pw_bytes = pw.as_bytes();
+        let pw_len = pw_bytes.len().min(64);
+        out.push(pw_len as u8);
+        out.extend_from_slice(&pw_bytes[..pw_len]);
+
+        let legend_entries: Vec<(&String, &String)> = lock.direction_legend.iter().take(4).collect();
+        out.push(legend_entries.len() as u8);
+        for (color, dir) in legend_entries {
+            let cb = color.as_bytes();
+            let cl = cb.len().min(32);
+            out.push(cl as u8);
+            out.extend_from_slice(&cb[..cl]);
+            out.push(dir.as_bytes().first().copied().unwrap_or(b'U'));
+        }
+        out
+    }
+
+    /// Restores `DabaoConsoleEnclave` from a compact binary RRAM snapshot.
+    pub fn from_compact_state(bytes: &[u8], hw_entropy_words: &[u32]) -> Result<Self, String> {
+        if bytes.len() < 4 + 19 + 32 + 3 || &bytes[0..4] != b"HB01" {
+            return Err("Invalid compact state header".to_string());
+        }
+        let mut pos = 4;
+        let onboarded = bytes[pos] != 0;
+        let tampered = bytes[pos + 1] != 0;
+        let decoy_rounds_enabled = bytes[pos + 2] != 0;
+        let ssh_min_rounds = (bytes[pos + 3] as u32).clamp(2, 30);
+        let admin_min_rounds = (bytes[pos + 4] as u32).clamp(6, 30);
+        let custom_rounds = if bytes[pos + 5] == 0 {
+            None
+        } else {
+            Some((bytes[pos + 5] as u32).clamp(1, 30))
+        };
+        let round_timeout_secs = (bytes[pos + 6] as u64).clamp(10, 60);
+        pos += 7;
+
+        let ssh_recent_failures = u16::from_le_bytes([bytes[pos], bytes[pos + 1]]) as u32;
+        let admin_recent_failures = u16::from_le_bytes([bytes[pos + 2], bytes[pos + 3]]) as u32;
+        pos += 4;
+
+        let owc = u64::from_le_bytes(bytes[pos..pos + 8].try_into().map_err(|_| "bad owc")?);
+        pos += 8;
+
+        let mut seed = [0u8; 32];
+        seed.copy_from_slice(&bytes[pos..pos + 32]);
+        pos += 32;
+
+        let comment_len = bytes[pos] as usize;
+        pos += 1;
+        if pos + comment_len > bytes.len() {
+            return Err("Truncated comment".to_string());
+        }
+        let comment = std::str::from_utf8(&bytes[pos..pos + comment_len])
+            .unwrap_or("dabao@humbled-chip")
+            .to_string();
+        pos += comment_len;
+
+        if pos >= bytes.len() {
+            return Err("Truncated password".to_string());
+        }
+        let pw_len = bytes[pos] as usize;
+        pos += 1;
+        if pos + pw_len > bytes.len() {
+            return Err("Truncated password body".to_string());
+        }
+        let password = std::str::from_utf8(&bytes[pos..pos + pw_len])
+            .unwrap_or("ha")
+            .to_string();
+        pos += pw_len;
+
+        if pos >= bytes.len() {
+            return Err("Truncated legend".to_string());
+        }
+        let legend_count = bytes[pos] as usize;
+        pos += 1;
+        let mut legend = HashMap::new();
+        for _ in 0..legend_count {
+            if pos >= bytes.len() {
+                return Err("Truncated legend entry".to_string());
+            }
+            let cl = bytes[pos] as usize;
+            pos += 1;
+            if pos + cl + 1 > bytes.len() {
+                return Err("Truncated legend color".to_string());
+            }
+            let color = std::str::from_utf8(&bytes[pos..pos + cl])
+                .unwrap_or("CRIMSON")
+                .to_string();
+            pos += cl;
+            let dir = (bytes[pos] as char).to_string();
+            pos += 1;
+            legend.insert(color, dir);
+        }
+
+        let signer = SignerService::with_seed(seed, &comment);
+        {
+            let mut lock = signer.inner.lock().map_err(|e| e.to_string())?;
+            if !hw_entropy_words.is_empty() {
+                lock.enclave.trng.mix_hardware_entropy(hw_entropy_words);
+            }
+            lock.onboarded = onboarded;
+            lock.password = password.chars().collect();
+            if !legend.is_empty() {
+                lock.direction_legend = legend;
+            }
+            lock.ssh_profile.min_rounds = ssh_min_rounds;
+            lock.admin_profile.min_rounds = admin_min_rounds;
+            lock.custom_rounds = custom_rounds;
+            lock.round_timeout_secs = round_timeout_secs;
+            lock.decoy_rounds_enabled = decoy_rounds_enabled;
+            lock.throttle_ssh.set_recent_failures(ssh_recent_failures);
+            lock.throttle_admin.set_recent_failures(admin_recent_failures);
+            lock.enclave.owc.reset(owc);
+            if tampered {
+                lock.enclave.tamper.trigger_tamper("Restored tampered latch from RRAM");
+                lock.keys.clear();
+            }
+        }
+        Ok(Self {
+            signer,
+            staged_rx: Vec::new(),
+            staged_tx: String::new(),
+            dirty: false,
+        })
+    }
+
+    /// Exports the current `1P*` enclave policy, legend, escalation, OWC, and keys as JSON bytes.
+    pub fn export_persistent_state(&self) -> Vec<u8> {
+        let mut lock = self.signer.inner.lock().expect("signer mutex poisoned");
+        let ssh_recent_failures = lock.throttle_ssh.recent_failures();
+        let admin_recent_failures = lock.throttle_admin.recent_failures();
+        let keys = lock
+            .keys
+            .iter()
+            .map(|k| PersistentKeyRecord {
+                seed: k.signing_key.to_bytes(),
+                comment: k.comment.clone(),
+                is_hardcoded: k.is_hardcoded,
+                created_at: k.created_at,
+            })
+            .collect();
+        let state = PersistentEnclaveState {
+            version: 1,
+            onboarded: lock.onboarded,
+            password: lock.password.iter().collect(),
+            direction_legend: lock.direction_legend.clone(),
+            palette_colors: lock.palette_colors.clone(),
+            ssh_min_rounds: lock.ssh_profile.min_rounds,
+            admin_min_rounds: lock.admin_profile.min_rounds,
+            custom_rounds: lock.custom_rounds,
+            round_timeout_secs: lock.round_timeout_secs,
+            decoy_rounds_enabled: lock.decoy_rounds_enabled,
+            ssh_recent_failures,
+            admin_recent_failures,
+            owc: lock.enclave.owc.get(),
+            tampered: lock.enclave.tamper.is_tampered(),
+            keys,
+            active_key_index: lock.active_key_index,
+        };
+        serde_json::to_vec(&state).unwrap_or_default()
+    }
+
+    /// Restores a previously persisted `1P*` enclave state from RRAM bytes.
+    pub fn from_persistent_state(bytes: &[u8], hw_entropy_words: &[u32]) -> Result<Self, String> {
+        let state: PersistentEnclaveState =
+            serde_json::from_slice(bytes).map_err(|e| format!("Invalid persisted state: {e}"))?;
+        if state.version != 1 {
+            return Err(format!("Unsupported persisted state version: {}", state.version));
+        }
+        let seed = state.keys.first().map(|k| k.seed);
+        let comment = state
+            .keys
+            .first()
+            .map(|k| k.comment.as_str())
+            .unwrap_or("dabao@humbled-chip");
+        let signer = match seed {
+            Some(s) => SignerService::with_seed(s, comment),
+            None => SignerService::with_ephemeral_identity(comment),
+        };
+        {
+            let mut lock = signer.inner.lock().map_err(|e| e.to_string())?;
+            if !hw_entropy_words.is_empty() {
+                lock.enclave.trng.mix_hardware_entropy(hw_entropy_words);
+            }
+            lock.onboarded = state.onboarded;
+            lock.password = state.password.chars().collect();
+            lock.direction_legend = state.direction_legend;
+            lock.palette_colors = state.palette_colors;
+            lock.ssh_profile.min_rounds = state.ssh_min_rounds.clamp(2, 30);
+            lock.admin_profile.min_rounds = state.admin_min_rounds.clamp(6, 30);
+            lock.custom_rounds = state.custom_rounds;
+            lock.round_timeout_secs = state.round_timeout_secs.clamp(10, 60);
+            lock.decoy_rounds_enabled = state.decoy_rounds_enabled;
+            lock.throttle_ssh.set_recent_failures(state.ssh_recent_failures);
+            lock.throttle_admin.set_recent_failures(state.admin_recent_failures);
+            lock.enclave.owc.reset(state.owc);
+            if state.tampered {
+                lock.enclave.tamper.trigger_tamper("Restored tampered latch from RRAM");
+                lock.keys.clear();
+            } else if !state.keys.is_empty() {
+                lock.keys.clear();
+                for rec in state.keys {
+                    let sk = SigningKey::from_bytes(&rec.seed);
+                    let mut mk = SignerService::create_managed_key(sk, &rec.comment, rec.is_hardcoded);
+                    mk.created_at = rec.created_at;
+                    lock.keys.push(mk);
+                }
+                lock.active_key_index = state.active_key_index.min(lock.keys.len().saturating_sub(1));
+            }
+        }
+        Ok(Self {
+            signer,
+            staged_rx: Vec::new(),
+            staged_tx: String::new(),
+            dirty: false,
+        })
     }
 
     /// Mixes fresh hardware TRNG words into the enclave entropy pool.
@@ -102,11 +387,14 @@ impl DabaoConsoleEnclave {
                     rest
                 };
                 self.signer.trigger_hardware_tamper(reason);
+                self.dirty = true;
                 "HUMBLED_TAMPER:zeroized".to_string()
             }
             "reset" => match self.signer.reset_enclave() {
                 Ok(_) => {
                     self.staged_rx.clear();
+                    self.staged_tx.clear();
+                    self.dirty = true;
                     "HUMBLED_RESET:ok".to_string()
                 }
                 Err(e) => format!("HUMBLED_ERR:{e}"),
@@ -161,7 +449,22 @@ impl DabaoConsoleEnclave {
             Ok(r) => r,
             Err(e) => return format!("HUMBLED_ERR:invalid_hmbl:{e}"),
         };
+        let op = req.op;
         let resp = self.signer.dispatch(&req);
+        if matches!(
+            op,
+            Opcode::CompleteOnboarding
+                | Opcode::SubmitResponse
+                | Opcode::UpdateAuthPolicy
+                | Opcode::GenerateKey
+                | Opcode::SetActiveKey
+                | Opcode::DeleteKey
+                | Opcode::ResetEnclave
+                | Opcode::TriggerTamper
+                | Opcode::Sign
+        ) {
+            self.dirty = true;
+        }
         let mut out = Vec::new();
         if let Err(e) = resp.write_to(&mut out) {
             return format!("HUMBLED_ERR:encode_hmbl:{e}");
