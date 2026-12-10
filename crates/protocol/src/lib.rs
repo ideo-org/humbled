@@ -7,6 +7,9 @@ pub use totp::*;
 pub mod config;
 pub use config::*;
 
+pub mod hid;
+pub use hid::*;
+
 pub const MAGIC: [u8; 4] = *b"HMBL";
 pub const PROTOCOL_VERSION: u8 = 1;
 pub const MAX_PAYLOAD_LEN: usize = 65536;

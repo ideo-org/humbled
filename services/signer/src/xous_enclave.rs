@@ -118,15 +118,26 @@ impl DabaoConsoleEnclave {
         out.push(lock.admin_profile.min_rounds.min(30) as u8);
         out.push(lock.custom_rounds.unwrap_or(0).min(30) as u8);
         out.push(lock.round_timeout_secs.clamp(10, 60) as u8);
-        out.extend_from_slice(&(lock.throttle_ssh.recent_failures().min(u16::MAX as u32) as u16).to_le_bytes());
-        out.extend_from_slice(&(lock.throttle_admin.recent_failures().min(u16::MAX as u32) as u16).to_le_bytes());
+        out.extend_from_slice(
+            &(lock.throttle_ssh.recent_failures().min(u16::MAX as u32) as u16).to_le_bytes(),
+        );
+        out.extend_from_slice(
+            &(lock.throttle_admin.recent_failures().min(u16::MAX as u32) as u16).to_le_bytes(),
+        );
         out.extend_from_slice(&lock.enclave.owc.get().to_le_bytes());
 
-        let active_key = lock.keys.get(lock.active_key_index).or_else(|| lock.keys.first());
-        let seed = active_key.map(|k| k.signing_key.to_bytes()).unwrap_or([0u8; 32]);
+        let active_key = lock
+            .keys
+            .get(lock.active_key_index)
+            .or_else(|| lock.keys.first());
+        let seed = active_key
+            .map(|k| k.signing_key.to_bytes())
+            .unwrap_or([0u8; 32]);
         out.extend_from_slice(&seed);
 
-        let comment = active_key.map(|k| k.comment.as_bytes()).unwrap_or(b"dabao@humbled-chip");
+        let comment = active_key
+            .map(|k| k.comment.as_bytes())
+            .unwrap_or(b"dabao@humbled-chip");
         let comment_len = comment.len().min(64);
         out.push(comment_len as u8);
         out.extend_from_slice(&comment[..comment_len]);
@@ -137,7 +148,8 @@ impl DabaoConsoleEnclave {
         out.push(pw_len as u8);
         out.extend_from_slice(&pw_bytes[..pw_len]);
 
-        let legend_entries: Vec<(&String, &String)> = lock.direction_legend.iter().take(4).collect();
+        let legend_entries: Vec<(&String, &String)> =
+            lock.direction_legend.iter().take(4).collect();
         out.push(legend_entries.len() as u8);
         for (color, dir) in legend_entries {
             let cb = color.as_bytes();
@@ -243,10 +255,13 @@ impl DabaoConsoleEnclave {
             lock.round_timeout_secs = round_timeout_secs;
             lock.decoy_rounds_enabled = decoy_rounds_enabled;
             lock.throttle_ssh.set_recent_failures(ssh_recent_failures);
-            lock.throttle_admin.set_recent_failures(admin_recent_failures);
+            lock.throttle_admin
+                .set_recent_failures(admin_recent_failures);
             lock.enclave.owc.reset(owc);
             if tampered {
-                lock.enclave.tamper.trigger_tamper("Restored tampered latch from RRAM");
+                lock.enclave
+                    .tamper
+                    .trigger_tamper("Restored tampered latch from RRAM");
                 lock.keys.clear();
             }
         }
@@ -299,7 +314,10 @@ impl DabaoConsoleEnclave {
         let state: PersistentEnclaveState =
             serde_json::from_slice(bytes).map_err(|e| format!("Invalid persisted state: {e}"))?;
         if state.version != 1 {
-            return Err(format!("Unsupported persisted state version: {}", state.version));
+            return Err(format!(
+                "Unsupported persisted state version: {}",
+                state.version
+            ));
         }
         let seed = state.keys.first().map(|k| k.seed);
         let comment = state
@@ -325,21 +343,28 @@ impl DabaoConsoleEnclave {
             lock.custom_rounds = state.custom_rounds;
             lock.round_timeout_secs = state.round_timeout_secs.clamp(10, 60);
             lock.decoy_rounds_enabled = state.decoy_rounds_enabled;
-            lock.throttle_ssh.set_recent_failures(state.ssh_recent_failures);
-            lock.throttle_admin.set_recent_failures(state.admin_recent_failures);
+            lock.throttle_ssh
+                .set_recent_failures(state.ssh_recent_failures);
+            lock.throttle_admin
+                .set_recent_failures(state.admin_recent_failures);
             lock.enclave.owc.reset(state.owc);
             if state.tampered {
-                lock.enclave.tamper.trigger_tamper("Restored tampered latch from RRAM");
+                lock.enclave
+                    .tamper
+                    .trigger_tamper("Restored tampered latch from RRAM");
                 lock.keys.clear();
             } else if !state.keys.is_empty() {
                 lock.keys.clear();
                 for rec in state.keys {
                     let sk = SigningKey::from_bytes(&rec.seed);
-                    let mut mk = SignerService::create_managed_key(sk, &rec.comment, rec.is_hardcoded);
+                    let mut mk =
+                        SignerService::create_managed_key(sk, &rec.comment, rec.is_hardcoded);
                     mk.created_at = rec.created_at;
                     lock.keys.push(mk);
                 }
-                lock.active_key_index = state.active_key_index.min(lock.keys.len().saturating_sub(1));
+                lock.active_key_index = state
+                    .active_key_index
+                    .min(lock.keys.len().saturating_sub(1));
             }
         }
         Ok(Self {
@@ -442,13 +467,10 @@ impl DabaoConsoleEnclave {
         format!("HUMBLED_OK:{}", self.staged_rx.len())
     }
 
-    fn handle_hmbl_exec(&mut self) -> String {
-        let frame = std::mem::take(&mut self.staged_rx);
-        let mut cursor = Cursor::new(&frame);
-        let req = match Request::read_from(&mut cursor) {
-            Ok(r) => r,
-            Err(e) => return format!("HUMBLED_ERR:invalid_hmbl:{e}"),
-        };
+    /// Dispatches a complete binary `HMBL` request frame and returns the encoded `HMBL` response bytes.
+    pub fn dispatch_raw_hmbl(&mut self, frame: &[u8]) -> Result<Vec<u8>, String> {
+        let mut cursor = Cursor::new(frame);
+        let req = Request::read_from(&mut cursor).map_err(|e| format!("invalid_hmbl:{e}"))?;
         let op = req.op;
         let resp = self.signer.dispatch(&req);
         if matches!(
@@ -466,9 +488,17 @@ impl DabaoConsoleEnclave {
             self.dirty = true;
         }
         let mut out = Vec::new();
-        if let Err(e) = resp.write_to(&mut out) {
-            return format!("HUMBLED_ERR:encode_hmbl:{e}");
-        }
+        resp.write_to(&mut out)
+            .map_err(|e| format!("encode_hmbl:{e}"))?;
+        Ok(out)
+    }
+
+    fn handle_hmbl_exec(&mut self) -> String {
+        let frame = std::mem::take(&mut self.staged_rx);
+        let out = match self.dispatch_raw_hmbl(&frame) {
+            Ok(bytes) => bytes,
+            Err(e) => return format!("HUMBLED_ERR:{e}"),
+        };
         let hex_out = hex::encode(out);
         if hex_out.len() <= MAX_INLINE_HMBL_HEX {
             self.staged_tx.clear();

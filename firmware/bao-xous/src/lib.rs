@@ -5,6 +5,7 @@
 //! every `1P*` round and enforcing that no signature leaves silicon without full superposition
 //! challenge collapse.
 
+pub use humbled_protocol::{encode_hid_packets, HidFrameAssembler, HidFrameError, HID_PACKET_SIZE};
 pub use humbled_signer::{DabaoConsoleEnclave, SignerService};
 
 /// Executes a single `humbled <subcommand>` line inside Baochip Xous OS after mixing
@@ -16,6 +17,17 @@ pub fn dispatch_humbled_line(
 ) -> String {
     enclave.mix_trng_words(hw_trng_words);
     enclave.process_command(args)
+}
+
+/// Executes a raw binary `HMBL` request frame inside Baochip Xous OS after mixing
+/// fresh hardware ring-oscillator TRNG words into the enclave pool.
+pub fn dispatch_hmbl_bytes(
+    enclave: &mut DabaoConsoleEnclave,
+    frame: &[u8],
+    hw_trng_words: &[u32],
+) -> Result<Vec<u8>, String> {
+    enclave.mix_trng_words(hw_trng_words);
+    enclave.dispatch_raw_hmbl(frame)
 }
 
 #[cfg(test)]

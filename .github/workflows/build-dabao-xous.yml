@@ -1,0 +1,109 @@
+name: build:dabao-xous
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - 'crates/protocol/**'
+      - 'services/signer/**'
+      - 'firmware/bao-xous/**'
+      - 'lib/xous-core/**'
+      - '.github/workflows/build-dabao-xous.yml'
+  pull_request:
+    branches: [main]
+    paths:
+      - 'crates/protocol/**'
+      - 'services/signer/**'
+      - 'firmware/bao-xous/**'
+      - 'lib/xous-core/**'
+      - '.github/workflows/build-dabao-xous.yml'
+  workflow_dispatch:
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build-dabao-uf2:
+    name: Build Baochip Dabao Xous UF2 (humbled-enclave)
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository with xous-core submodule
+        uses: actions/checkout@v4
+        with:
+          submodules: recursive
+          fetch-depth: 0
+
+      - name: Install Rust toolchain
+        uses: dtolnay/rust-toolchain@stable
+
+      - name: Cache Cargo & Xous target artifacts
+        uses: actions/cache@v4
+        with:
+          path: |
+            ~/.cargo/bin/
+            ~/.cargo/registry/index/
+            ~/.cargo/registry/cache/
+            ~/.cargo/git/db/
+            lib/xous-core/target
+          key: ${{ runner.os }}-dabao-xous-${{ hashFiles('Cargo.lock', 'lib/xous-core/Cargo.lock', 'lib/xous-core/apps-dabao/humbled-enclave/Cargo.toml') }}
+          restore-keys: |
+            ${{ runner.os }}-dabao-xous-
+
+      - name: Setup RISC-V Xous toolchains & SemVer tag
+        run: |
+          cd lib/xous-core
+          cargo xtask install-toolkit
+          if ! git describe --tags --match "v[0-9]*" >/dev/null 2>&1; then
+            git config user.name "ci"
+            git config user.email "ci@humbled.local"
+            git tag -a v0.10.0 -m "ci dabao build"
+          fi
+
+      - name: Build signed Dabao UF2 images (loader, xous, humbled-enclave)
+        run: |
+          cd lib/xous-core
+          cargo xtask dabao humbled-enclave --no-timestamp --no-verify
+          ls -lh target/riscv32imac-unknown-xous-elf/release/*.uf2
+
+      - name: Upload Dabao Xous UF2 firmware artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: dabao-xous-firmware
+          path: |
+            lib/xous-core/target/riscv32imac-unknown-xous-elf/release/loader.uf2
+            lib/xous-core/target/riscv32imac-unknown-xous-elf/release/xous.uf2
+            lib/xous-core/target/riscv32imac-unknown-xous-elf/release/apps.uf2
+          if-no-files-found: error
+          retention-days: 14
+
+  test-dabao-emu:
+    name: Xous Hosted Mode (dabao-emu) HMBL-HID E2E
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository with xous-core submodule
+        uses: actions/checkout@v4
+        with:
+          submodules: recursive
+
+      - name: Install Rust toolchain & Linux HID dev headers
+        uses: dtolnay/rust-toolchain@stable
+
+      - name: Install libudev / libusb for hidapi
+        run: sudo apt-get update && sudo apt-get install -y libudev-dev libusb-1.0-0-dev
+
+      - name: Boot dabao-emu and run live 1P* HMBL-HID E2E test
+        run: |
+          (cd lib/xous-core && cargo xtask dabao-emu --no-verify) > /tmp/dabao-emu.log 2>&1 &
+          EMU_PID=$!
+          trap "kill $EMU_PID 2>/dev/null || true" EXIT
+
+          for i in $(seq 1 90); do
+            if nc -z 127.0.0.1 6197 2>/dev/null; then
+              echo "dabao-emu HID TCP bridge ready on 127.0.0.1:6197"
+              break
+            fi
+            sleep 2
+          done
+
+          HUMBLED_DABAO_EMU=127.0.0.1:6197 cargo test -p humbled-signer test_hosted_dabao_emu_hid_roundtrip -- --nocapture
