@@ -35,6 +35,8 @@ pre-commit:
 post-commit:
   parallel: false
   commands:
+    autopush-submodules:
+      run: git submodule foreach --quiet 'branch=$(git symbolic-ref --short HEAD 2>/dev/null || true); if [ -n "$branch" ]; then git push origin "$branch"; fi'
     autopush:
       run: git push origin HEAD
 
