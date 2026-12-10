@@ -31,6 +31,9 @@ pub use dabao_enclave::*;
 pub mod xous_enclave;
 pub use xous_enclave::*;
 
+pub mod kdf_vault;
+pub use kdf_vault::*;
+
 #[cfg(all(not(target_arch = "wasm32"), not(target_os = "xous")))]
 pub mod dabao_serial;
 #[cfg(all(not(target_arch = "wasm32"), not(target_os = "xous")))]
