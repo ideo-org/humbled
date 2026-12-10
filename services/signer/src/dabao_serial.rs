@@ -161,12 +161,12 @@ impl DabaoSerialHardware {
 
         let full_cmd = format!("{cmd}\r");
         let bytes = full_cmd.as_bytes();
-        for chunk in bytes.chunks(8) {
+        for chunk in bytes.chunks(4) {
             guard
                 .write_all(chunk)
                 .map_err(|e| format!("Serial write failed on {}: {e}", self.port_path))?;
             let _ = guard.flush();
-            std::thread::sleep(Duration::from_millis(10));
+            std::thread::sleep(Duration::from_millis(15));
         }
 
         let deadline = Instant::now() + Duration::from_millis(timeout_ms);
