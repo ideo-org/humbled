@@ -1,5 +1,7 @@
 import {
 	connectPhysicalBleBridge,
+	connectVirtualBleSimulator,
+	DEFAULT_ESP32_SIM_URL,
 	isWebBluetoothAvailable,
 	type BleDeviceSession,
 	type BleTelemetryInfo
@@ -317,6 +319,43 @@ class DeviceStore {
 					transport: 'ble',
 					lastSeenAt: new Date().toISOString()
 				});
+			}
+			this.savePreferredMode('ble');
+			return true;
+		} catch (err) {
+			this.error = err instanceof Error ? err.message : String(err);
+			return false;
+		} finally {
+			this.connecting = false;
+			this.connectingTarget = null;
+		}
+	}
+
+	async connectBleSimulator(simUrl = DEFAULT_ESP32_SIM_URL): Promise<boolean> {
+		this.error = null;
+		this.connecting = true;
+		this.connectingTarget = 'ble';
+		try {
+			this.cleanupBleOnly();
+			relayStore.setRelayUrl('');
+			const session = await connectVirtualBleSimulator(simUrl);
+			if (!session.dabaoOnline && session.statusText === 'SIM_HOOK_READY') {
+				throw new Error(
+					`ESP32 BLE simulator not reachable at ${simUrl}. Start it with: python sim/esp32/runner.py --port 8080 --signer 127.0.0.1:44555`
+				);
+			}
+			this.bleSession = session;
+			this.mode = 'ble';
+			this.deviceName = session.deviceName;
+			this.firmwareVersion = session.firmwareVersion || 'esp32-ble-sim v1.1.0';
+			this.dabaoOnline = Boolean(session.dabaoOnline);
+			this.statusText = session.dabaoOnline ? 'READY' : session.statusText || 'DEVICE_ABSENT';
+			this.hardwareAttached = Boolean(session.dabaoOnline);
+			this.totpAugmented = false;
+			if (session.publicKeyInfo) {
+				this.fingerprint = session.publicKeyInfo.fingerprint;
+				this.authorizedKeysLine = session.publicKeyInfo.authorizedKeysLine;
+				this.owcCounter = session.publicKeyInfo.owc;
 			}
 			this.savePreferredMode('ble');
 			return true;

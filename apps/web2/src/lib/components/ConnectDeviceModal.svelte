@@ -43,6 +43,14 @@
 		}
 	}
 
+	async function handleConnectBleSim() {
+		const ok = await deviceStore.connectBleSimulator();
+		if (ok) {
+			showSwitchOptions = false;
+			deviceStore.closeConnectModal();
+		}
+	}
+
 	async function handleConnectLocal(url?: string) {
 		const ok = await deviceStore.connectLocal(url);
 		if (ok) {
@@ -246,11 +254,8 @@
 					<!-- 3 Transport Options (dApp Wallet Picker Style) -->
 					<div class="space-y-3">
 						<!-- Option 1: Wireless BLE -->
-						<button
-							type="button"
-							disabled={!deviceStore.webBluetoothSupported || deviceStore.connecting}
-							onclick={handleConnectBle}
-							class="w-full p-4 rounded-xl border text-left transition-all cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed group {deviceStore.mode === 'ble'
+						<div
+							class="w-full p-4 rounded-xl border text-left transition-all {deviceStore.mode === 'ble'
 								? 'border-primary bg-primary/10'
 								: 'border-primary/40 bg-surface-container-lowest hover:border-primary hover:bg-surface-container'}"
 						>
@@ -261,7 +266,7 @@
 									</div>
 									<div class="space-y-1">
 										<div class="flex items-center gap-2">
-											<span class="font-semibold text-sm text-on-surface group-hover:text-primary transition-colors">
+											<span class="font-semibold text-sm text-on-surface">
 												Wireless BLE (ESP32 Bridge)
 											</span>
 											<span class="px-2 py-0.5 rounded-full bg-primary/15 border border-primary/35 text-primary font-mono text-[10px] font-bold uppercase">
@@ -270,16 +275,31 @@
 										</div>
 										<p class="text-xs text-on-surface-variant leading-relaxed">
 											{deviceStore.webBluetoothSupported
-												? 'Pair wirelessly via Chrome Web Bluetooth to Humbled-ESP32-BLE -> Baochip Dabao.'
-												: 'Requires Chrome / Edge over HTTPS or localhost for Web Bluetooth.'}
+												? 'Pair wirelessly via Chrome Web Bluetooth to Humbled-ESP32-BLE, or use ESP32 BLE Simulator.'
+												: 'Use ESP32 BLE Simulator on localhost:8080, or Chrome / Edge for Web Bluetooth.'}
 										</p>
 									</div>
 								</div>
-								<span class="font-mono text-xs text-primary font-semibold shrink-0 self-center">
-									{deviceStore.connectingTarget === 'ble' ? 'Pairing...' : 'Pair →'}
-								</span>
+								<div class="flex items-center gap-2 shrink-0 self-center">
+									<button
+										type="button"
+										disabled={deviceStore.connecting}
+										onclick={handleConnectBleSim}
+										class="px-2.5 py-1.5 rounded-lg border border-primary/40 bg-primary/10 hover:bg-primary/20 font-mono text-xs font-semibold text-primary cursor-pointer transition-colors"
+									>
+										BLE Sim
+									</button>
+									<button
+										type="button"
+										disabled={!deviceStore.webBluetoothSupported || deviceStore.connecting}
+										onclick={handleConnectBle}
+										class="px-3 py-1.5 rounded-lg bg-primary text-on-primary font-mono text-xs font-semibold cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed transition-colors"
+									>
+										{deviceStore.connectingTarget === 'ble' ? 'Pairing...' : 'Pair →'}
+									</button>
+								</div>
 							</div>
-						</button>
+						</div>
 
 						<!-- Option 2: USB-C Hardware (Strict Physical Baochip Only) -->
 						<div class="p-4 rounded-xl border border-outline-variant/60 bg-surface-container-lowest space-y-3">
