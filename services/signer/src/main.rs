@@ -6,7 +6,7 @@ use std::sync::Arc;
 use std::thread;
 
 use humbled_protocol::*;
-use humbled_signer::{DabaoSerialHardware, SignerService};
+use humbled_signer::{DabaoHidHardware, DabaoSerialHardware, SignerService};
 
 fn handle_client(stream: TcpStream, signer: Arc<SignerService>) -> io::Result<()> {
     let peer = stream
@@ -434,46 +434,78 @@ fn main() -> io::Result<()> {
     }
 
     if let Some(ref port_spec) = serial_port {
-        let resolved_port = if port_spec == "auto" {
-            DabaoSerialHardware::autodetect_port().ok_or_else(|| {
-                io::Error::new(
-                    io::ErrorKind::NotFound,
-                    "No physical Baochip Dabao USB serial device found under /dev/cu.usbmodem* or /dev/ttyACM*",
-                )
-            })?
-        } else {
-            port_spec.clone()
-        };
-
-        println!(
-            "[INFO] Connecting to physical Baochip Dabao silicon on {}...",
-            resolved_port
-        );
-        match DabaoSerialHardware::connect(&resolved_port) {
-            Ok((hw, info)) => match signer.attach_hardware_serial(hw, &info) {
-                Ok(pubkey) => {
-                    println!(
-                        "[REAL HARDWARE SILICON] Physical Baochip Dabao attached ({}, {})!",
-                        info.chip, info.os
-                    );
-                    println!(
-                        "       OWC Counter: {} | TRNG Sample: 0x{}",
-                        info.owc, info.trng_hex
-                    );
-                    println!("       Fingerprint: {}", pubkey.fingerprint);
-                    println!(
-                        "       Authorized Keys Line:\n       {}",
-                        pubkey.authorized_keys_line
-                    );
+        let mut hid_attached = false;
+        if port_spec == "auto" || port_spec == "hid" {
+            if let Ok((hid_hw, info)) = DabaoHidHardware::connect_auto() {
+                match signer.attach_hardware_hid(hid_hw, &info) {
+                    Ok(pubkey) => {
+                        hid_attached = true;
+                        println!(
+                            "[REAL HARDWARE SILICON] Physical Baochip Dabao attached over USB HID ({}, {})!",
+                            info.chip, info.os
+                        );
+                        println!(
+                            "       OWC Counter: {} | TRNG Sample: 0x{}",
+                            info.owc, info.trng_hex
+                        );
+                        println!("       Fingerprint: {}", pubkey.fingerprint);
+                        println!(
+                            "       Authorized Keys Line:\n       {}",
+                            pubkey.authorized_keys_line
+                        );
+                    }
+                    Err(e) => {
+                        eprintln!("[ERROR] Failed to attach Dabao HID identity: {e}");
+                        std::process::exit(1);
+                    }
                 }
+            } else if port_spec == "hid" {
+                eprintln!("[ERROR] No physical Baochip Dabao USB HID device found (VID=0x1d50, PID=0x6197)");
+                std::process::exit(1);
+            }
+        }
+        if !hid_attached && port_spec != "hid" {
+            let resolved_port = if port_spec == "auto" {
+                DabaoSerialHardware::autodetect_port().ok_or_else(|| {
+                    io::Error::new(
+                        io::ErrorKind::NotFound,
+                        "No physical Baochip Dabao USB HID or serial device found",
+                    )
+                })?
+            } else {
+                port_spec.clone()
+            };
+
+            println!(
+                "[INFO] Connecting to physical Baochip Dabao silicon on {}...",
+                resolved_port
+            );
+            match DabaoSerialHardware::connect(&resolved_port) {
+                Ok((hw, info)) => match signer.attach_hardware_serial(hw, &info) {
+                    Ok(pubkey) => {
+                        println!(
+                            "[REAL HARDWARE SILICON] Physical Baochip Dabao attached ({}, {})!",
+                            info.chip, info.os
+                        );
+                        println!(
+                            "       OWC Counter: {} | TRNG Sample: 0x{}",
+                            info.owc, info.trng_hex
+                        );
+                        println!("       Fingerprint: {}", pubkey.fingerprint);
+                        println!(
+                            "       Authorized Keys Line:\n       {}",
+                            pubkey.authorized_keys_line
+                        );
+                    }
+                    Err(e) => {
+                        eprintln!("[ERROR] Failed to attach Dabao hardware identity: {e}");
+                        std::process::exit(1);
+                    }
+                },
                 Err(e) => {
-                    eprintln!("[ERROR] Failed to attach Dabao hardware identity: {e}");
+                    eprintln!("[ERROR] Failed to connect to physical Dabao hardware: {e}");
                     std::process::exit(1);
                 }
-            },
-            Err(e) => {
-                eprintln!("[ERROR] Failed to connect to physical Dabao hardware: {e}");
-                std::process::exit(1);
             }
         }
     }

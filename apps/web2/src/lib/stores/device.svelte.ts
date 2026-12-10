@@ -4,11 +4,16 @@ import {
 	type BleDeviceSession,
 	type BleTelemetryInfo
 } from '../ble/transport.js';
+import {
+	connectPhysicalWebHid,
+	isWebHidAvailable,
+	type WebHidSession
+} from '../hid/transport.js';
 import type { DabaoSiliconTelemetry, SignerInfo } from '../types/protocol.js';
 import { relayStore } from './relay.svelte.js';
 import { WASM_OP, wasmEnclave } from './wasm.svelte.js';
 
-export type DeviceConnectionMode = 'disconnected' | 'ble' | 'local' | 'simulator' | 'wasm';
+export type DeviceConnectionMode = 'disconnected' | 'ble' | 'webhid' | 'local' | 'simulator' | 'wasm';
 
 export interface RememberedHardwareDevice {
 	deviceName: string;
@@ -55,7 +60,7 @@ function loadRememberedHardware(): RememberedHardwareDevice | null {
 class DeviceStore {
 	mode = $state<DeviceConnectionMode>('disconnected');
 	connecting = $state(false);
-	connectingTarget = $state<'ble' | 'local' | 'simulator' | 'wasm' | null>(null);
+	connectingTarget = $state<'ble' | 'webhid' | 'local' | 'simulator' | 'wasm' | null>(null);
 	modalOpen = $state(false);
 	assistantOpen = $state(false);
 	simulatorAssistantOpen = $state(false);
@@ -78,6 +83,7 @@ class DeviceStore {
 	rememberedHardware = $state<RememberedHardwareDevice | null>(loadRememberedHardware());
 
 	bleSession = $state<BleDeviceSession | null>(null);
+	hidSession = $state<WebHidSession | null>(null);
 	private detachBleDisconnect: (() => void) | null = null;
 	private startupPromise: Promise<void> | null = null;
 
@@ -94,7 +100,7 @@ class DeviceStore {
 	}
 
 	get isHardwareOrSimulator(): boolean {
-		return this.mode === 'ble' || this.mode === 'local' || this.mode === 'simulator';
+		return this.mode === 'ble' || this.mode === 'webhid' || this.mode === 'local' || this.mode === 'simulator';
 	}
 
 	get shortFingerprint(): string {
@@ -108,6 +114,8 @@ class DeviceStore {
 		switch (this.mode) {
 			case 'ble':
 				return 'BLE GATT';
+			case 'webhid':
+				return 'USB HID';
 			case 'local':
 				return 'USB-C';
 			case 'simulator':
@@ -121,6 +129,10 @@ class DeviceStore {
 
 	get webBluetoothSupported(): boolean {
 		return isWebBluetoothAvailable();
+	}
+
+	get webHidSupported(): boolean {
+		return isWebHidAvailable();
 	}
 
 	openConnectModal() {
@@ -213,6 +225,60 @@ class DeviceStore {
 			} catch {
 				// Ignore storage restrictions
 			}
+		}
+	}
+
+	async connectWebHid(): Promise<boolean> {
+		this.error = null;
+		this.connecting = true;
+		this.connectingTarget = 'webhid';
+		try {
+			this.cleanupBleOnly();
+			if (this.hidSession) {
+				await this.hidSession.close().catch(() => {});
+				this.hidSession = null;
+			}
+			relayStore.setRelayUrl('');
+			const session = await connectPhysicalWebHid();
+			this.hidSession = session;
+
+			const summary = await session.queryDeviceSummary();
+			const pub = summary.publicKey as {
+				fingerprint?: string;
+				authorized_keys_line?: string;
+			};
+			const telem = summary.telemetry as {
+				owc_monotonic_counter?: number;
+				tamper_mesh_status?: string;
+			};
+			const ver = summary.version as { version?: string; signer?: string };
+
+			this.mode = 'webhid';
+			this.deviceName = session.deviceName;
+			this.firmwareVersion = ver?.version ? `humbled-enclave ${ver.version}` : 'xous-hid';
+			this.dabaoOnline = true;
+			this.statusText = telem?.tamper_mesh_status?.includes('BREACHED') ? 'TAMPERED' : 'READY';
+			this.hardwareAttached = true;
+			this.totpAugmented = false;
+			if (pub?.fingerprint && pub?.authorized_keys_line) {
+				this.fingerprint = pub.fingerprint;
+				this.authorizedKeysLine = pub.authorized_keys_line;
+				this.owcCounter = telem?.owc_monotonic_counter ?? null;
+				this.saveRememberedHardware({
+					deviceName: this.deviceName,
+					fingerprint: pub.fingerprint,
+					authorizedKeysLine: pub.authorized_keys_line,
+					transport: 'local',
+					lastSeenAt: new Date().toISOString()
+				});
+			}
+			return true;
+		} catch (err) {
+			this.error = err instanceof Error ? err.message : String(err);
+			return false;
+		} finally {
+			this.connecting = false;
+			this.connectingTarget = null;
 		}
 	}
 

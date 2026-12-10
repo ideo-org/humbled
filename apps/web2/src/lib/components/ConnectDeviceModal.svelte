@@ -27,6 +27,14 @@
 		}
 	}
 
+	async function handleConnectWebHid() {
+		const ok = await deviceStore.connectWebHid();
+		if (ok) {
+			showSwitchOptions = false;
+			deviceStore.closeConnectModal();
+		}
+	}
+
 	async function handleConnectBle() {
 		const ok = await deviceStore.connectBle();
 		if (ok) {
@@ -294,14 +302,26 @@
 										</p>
 									</div>
 								</div>
-								<button
-									type="button"
-									disabled={deviceStore.connecting}
-									onclick={() => handleConnectLocal(undefined)}
-									class="px-3 py-1.5 rounded-lg bg-surface-container hover:bg-primary-container hover:text-on-primary-container border border-outline-variant/70 font-mono text-xs font-semibold text-on-surface cursor-pointer transition-colors shrink-0 self-center"
-								>
-									{deviceStore.connectingTarget === 'local' ? 'Probing...' : 'Connect USB-C'}
-								</button>
+								<div class="flex items-center gap-2 shrink-0 self-center">
+									{#if deviceStore.webHidSupported}
+										<button
+											type="button"
+											disabled={deviceStore.connecting}
+											onclick={handleConnectWebHid}
+											class="px-3 py-1.5 rounded-lg bg-primary/15 hover:bg-primary/25 border border-primary/50 font-mono text-xs font-semibold text-primary cursor-pointer transition-colors"
+										>
+											{deviceStore.connectingTarget === 'webhid' ? 'Pairing HID...' : 'WebHID'}
+										</button>
+									{/if}
+									<button
+										type="button"
+										disabled={deviceStore.connecting}
+										onclick={() => handleConnectLocal(undefined)}
+										class="px-3 py-1.5 rounded-lg bg-surface-container hover:bg-primary-container hover:text-on-primary-container border border-outline-variant/70 font-mono text-xs font-semibold text-on-surface cursor-pointer transition-colors"
+									>
+										{deviceStore.connectingTarget === 'local' ? 'Probing...' : 'Connect USB-C'}
+									</button>
+								</div>
 							</div>
 
 							<form

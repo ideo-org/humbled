@@ -36,6 +36,19 @@ pub mod dabao_serial;
 #[cfg(all(not(target_arch = "wasm32"), not(target_os = "xous")))]
 pub use dabao_serial::*;
 
+#[cfg(all(
+    feature = "host-hid",
+    not(target_arch = "wasm32"),
+    not(target_os = "xous")
+))]
+pub mod dabao_hid;
+#[cfg(all(
+    feature = "host-hid",
+    not(target_arch = "wasm32"),
+    not(target_os = "xous")
+))]
+pub use dabao_hid::*;
+
 pub const SIGNER_NAME: &str = "humbled-signer";
 
 /// Git-describe version (e.g., "v1.4.0-9-g4f083b3") embedded at compile time.
@@ -205,7 +218,17 @@ struct SignerInner {
     throttle_admin: ExponentialThrottle,
     admin_manager: AdminSessionManager,
     enclave: DabaoEnclave,
-    #[cfg(all(not(target_arch = "wasm32"), not(target_os = "xous")))]
+    #[cfg(all(
+        feature = "host-hid",
+        not(target_arch = "wasm32"),
+        not(target_os = "xous")
+    ))]
+    hardware: Option<Arc<DabaoHardwareTransport>>,
+    #[cfg(all(
+        not(feature = "host-hid"),
+        not(target_arch = "wasm32"),
+        not(target_os = "xous")
+    ))]
     hardware: Option<Arc<DabaoSerialHardware>>,
     hardware_pubkey_raw: Option<[u8; 32]>,
     events: std::collections::VecDeque<EventRecord>,
@@ -895,11 +918,83 @@ impl SignerService {
         Ok(pubkey_info)
     }
 
+    /// Attaches a physical Baochip Dabao hardware enclave over USB HID (`RailBao` architecture).
+    #[cfg(all(
+        feature = "host-hid",
+        not(target_arch = "wasm32"),
+        not(target_os = "xous")
+    ))]
+    pub fn attach_hardware_hid(
+        &self,
+        hw: DabaoHidHardware,
+        info: &DabaoHardwareInfo,
+    ) -> Result<PublicKeyInfo, SignerError> {
+        self.attach_hardware_transport(DabaoHardwareTransport::Hid(hw), info)
+    }
+
     /// Attaches a physical Baochip Dabao hardware enclave over USB CDC-ACM serial.
-    #[cfg(all(not(target_arch = "wasm32"), not(target_os = "xous")))]
+    #[cfg(all(
+        feature = "host-hid",
+        not(target_arch = "wasm32"),
+        not(target_os = "xous")
+    ))]
     pub fn attach_hardware_serial(
         &self,
         hw: DabaoSerialHardware,
+        info: &DabaoHardwareInfo,
+    ) -> Result<PublicKeyInfo, SignerError> {
+        self.attach_hardware_transport(DabaoHardwareTransport::Serial(hw), info)
+    }
+
+    /// Attaches a physical Baochip Dabao hardware enclave over USB CDC-ACM serial (no-HID build).
+    #[cfg(all(
+        not(feature = "host-hid"),
+        not(target_arch = "wasm32"),
+        not(target_os = "xous")
+    ))]
+    pub fn attach_hardware_serial(
+        &self,
+        hw: DabaoSerialHardware,
+        info: &DabaoHardwareInfo,
+    ) -> Result<PublicKeyInfo, SignerError> {
+        let (pubkey_info, hw_managed) =
+            Self::build_external_pubkey_entry(info.public_key, "dabao@humbled-chip")?;
+
+        let mut lock = self
+            .inner
+            .lock()
+            .map_err(|e| SignerError::Internal(e.to_string()))?;
+        let port = hw.port_path().to_string();
+        lock.hardware = Some(Arc::new(hw));
+        lock.hardware_pubkey_raw = Some(info.public_key);
+        lock.keys.clear();
+        lock.keys.push(hw_managed);
+        lock.active_key_index = 0;
+        lock.enclave.owc.reset(info.owc);
+        lock.record_event(
+            "hw-init",
+            "[REAL HARDWARE EVENT]",
+            "DABAO_SILICON_ATTACHED",
+            &format!(
+                "Attached physical Baochip Dabao ({}, {}) on {}",
+                info.chip, info.os, port
+            ),
+            Some(&format!(
+                "owc={}, trng_sample=0x{}, fp={}",
+                info.owc, info.trng_hex, pubkey_info.fingerprint
+            )),
+        );
+        Ok(pubkey_info)
+    }
+
+    #[cfg(all(
+        feature = "host-hid",
+        not(target_arch = "wasm32"),
+        not(target_os = "xous")
+    ))]
+    fn attach_hardware_transport(
+        &self,
+        hw: DabaoHardwareTransport,
         info: &DabaoHardwareInfo,
     ) -> Result<PublicKeyInfo, SignerError> {
         let (pubkey_info, hw_managed) =

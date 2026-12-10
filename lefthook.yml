@@ -12,6 +12,9 @@ pre-commit:
     cargo-clippy:
       glob: "**/*.rs"
       run: cargo clippy --workspace --all-targets -- -D warnings
+    dabao-enclave-check:
+      glob: "{firmware/bao-xous/**,services/signer/**,crates/protocol/**,lib/xous-core/apps-dabao/humbled-enclave/**}"
+      run: cargo check --manifest-path lib/xous-core/Cargo.toml --features hosted-baosec -p humbled-enclave -p modals && cargo test -p humbled-bao-xous
 
     # SvelteKit (apps/web2) checks & build verification
     web-check:
@@ -40,3 +43,6 @@ pre-push:
   commands:
     test:
       run: cargo test --workspace
+    dabao-firmware-check:
+      glob: "{firmware/bao-xous/**,services/signer/**,crates/protocol/**,lib/xous-core/apps-dabao/humbled-enclave/**}"
+      run: cargo check --manifest-path lib/xous-core/Cargo.toml --target riscv32imac-unknown-xous-elf --features "board-dabao,bao1x,utralib/bao1x" -p humbled-enclave

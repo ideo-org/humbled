@@ -23,11 +23,15 @@ toml = { workspace = true }
 git-version = { workspace = true }
 
 [features]
-default = []
+default = ["host-hid"]
 hardware = []
+host-hid = ["dep:hidapi"]
 
 [target.'cfg(target_arch = "wasm32")'.dependencies]
 web-time = "1.1"
+
+[target.'cfg(all(not(target_arch = "wasm32"), not(target_os = "xous")))'.dependencies]
+hidapi = { version = "2.6", optional = true }
 
 [dev-dependencies]
 humbled-test-support = { path = "../../crates/test-support" }

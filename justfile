@@ -42,9 +42,26 @@ lint: clippy
 bao:
     @just --list | grep -E "bao-|ssh-" || true
 
-# Build custom Xous OS + dabao-console firmware UF2 images for Baochip Dabao
+# Setup RISC-V Xous toolchains (`riscv32imac-unknown-xous-elf` + kernel) and SemVer tag (assumes `cargo` is installed)
+[unix]
+setup-riscv:
+    cd lib/xous-core && cargo xtask install-toolkit
+    git -C lib/xous-core describe --tags --match "v[0-9]*" >/dev/null 2>&1 || git -C lib/xous-core tag -a v0.10.0 -m "humbled dabao build"
+    rustup target add wasm32-unknown-unknown || true
+
+[windows]
+setup-riscv:
+    cd lib/xous-core; cargo xtask install-toolkit
+    pwsh.exe -NoLogo -Command "git -C lib/xous-core describe --tags --match 'v[0-9]*' 2>\$null; if (\$LASTEXITCODE -ne 0) { git -C lib/xous-core tag -a v0.10.0 -m 'humbled dabao build' }"
+    rustup target add wasm32-unknown-unknown
+
+# Build custom Xous OS + standalone humbled-enclave firmware UF2 images for Baochip Dabao
 bao-build:
-    cd lib/xous-core && RUSTFLAGS='--cfg curve25519_dalek_backend="u32_backend"' cargo xtask dabao dabao-console --no-timestamp --kernel-feature debug-proc --no-verify
+    cd lib/xous-core && cargo xtask dabao humbled-enclave --no-timestamp --no-verify
+
+# Boot Xous hosted-mode Dabao emulator (`dabao-emu`) with HID TCP bridge on 127.0.0.1:6197
+bao-emu:
+    cd lib/xous-core && cargo xtask dabao-emu --no-verify
 
 # Flash Baochip over USB-C bootloader (preserves Slot 3 dev.key)
 [unix]
