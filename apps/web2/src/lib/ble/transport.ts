@@ -564,10 +564,12 @@ export async function connectPhysicalBleBridge(): Promise<BleDeviceSession> {
 		const frame = encodeHmblFrame(HMBL_OP_PING, reqId, new Uint8Array(0));
 		const respFrame = await sendHmblFrame(reqId, frame, 5000);
 		const resp = decodeHmblResponsePacket(respFrame);
-		if (resp.status !== 0 || !resp.json?.ok) {
+		if (resp.status !== 0) {
 			throw new Error((resp.json?.error as string) || 'ESP32 BLE bridge ping failed');
 		}
-		return { ok: true, dabao_online: Boolean(resp.json.dabao_online) };
+		const dabaoOnline =
+			resp.json && 'dabao_online' in resp.json ? Boolean(resp.json.dabao_online) : true;
+		return { ok: true, dabao_online: dabaoOnline };
 	};
 
 	const getVersion = async (): Promise<{
@@ -780,10 +782,104 @@ export async function connectVirtualBleSimulator(simBaseUrl: string): Promise<Bl
 
 	let simNextReqId = 1;
 
+	const simPing = async (): Promise<{ ok: boolean; dabao_online: boolean }> => {
+		const reqId = simNextReqId++;
+		const frame = encodeHmblFrame(HMBL_OP_PING, reqId, new Uint8Array(0));
+		const respFrame = await sendVirtualHmbl(frame);
+		const resp = decodeHmblResponsePacket(respFrame);
+		if (resp.status !== 0) {
+			throw new Error((resp.json?.error as string) || 'Virtual ESP32 BLE ping failed');
+		}
+		return { ok: true, dabao_online: true };
+	};
+
+	const simGetVersion = async () => {
+		const reqId = simNextReqId++;
+		const frame = encodeHmblFrame(HMBL_OP_GET_VERSION, reqId, new Uint8Array(0));
+		const respFrame = await sendVirtualHmbl(frame);
+		const resp = decodeHmblResponsePacket(respFrame);
+		if (resp.status !== 0 || !resp.json) {
+			throw new Error((resp.json?.error as string) || 'Failed to read virtual BLE version');
+		}
+		return {
+			name: String(resp.json.name || 'humbled-esp32-ble-sim'),
+			version: String(resp.json.version || '1.1.0'),
+			dabao_online: true
+		};
+	};
+
+	const simGetPublicKey = async (): Promise<BlePublicKeyInfo> => {
+		const reqId = simNextReqId++;
+		const frame = encodeHmblFrame(HMBL_OP_GET_PUBLIC_KEY, reqId, new Uint8Array(0));
+		const respFrame = await sendVirtualHmbl(frame);
+		const resp = decodeHmblResponsePacket(respFrame);
+		if (resp.status !== 0 || !resp.json) {
+			throw new Error((resp.json?.error as string) || 'Dabao public key unavailable over virtual BLE');
+		}
+		if (typeof resp.json.authorized_keys_line === 'string') {
+			const rawArr = Array.isArray(resp.json.public_key_raw)
+				? (resp.json.public_key_raw as number[])
+				: [];
+			const derivedHex = rawArr
+				.map((b) => (Number(b) & 0xff).toString(16).padStart(2, '0'))
+				.join('');
+			return {
+				owc: Number(resp.json.owc ?? 0),
+				pubHex: derivedHex,
+				fingerprint: String(resp.json.fingerprint || ''),
+				authorizedKeysLine: resp.json.authorized_keys_line
+			};
+		}
+		throw new Error('Dabao public key missing in virtual BLE response');
+	};
+
+	const simGetTelemetry = async (): Promise<BleTelemetryInfo> => {
+		const reqId = simNextReqId++;
+		const frame = encodeHmblFrame(HMBL_OP_GET_DABAO_TELEMETRY, reqId, new Uint8Array(0));
+		const respFrame = await sendVirtualHmbl(frame);
+		const resp = decodeHmblResponsePacket(respFrame);
+		if (resp.status !== 0 || !resp.json) {
+			throw new Error((resp.json?.error as string) || 'Telemetry unavailable over virtual BLE');
+		}
+		return {
+			ok: true,
+			status: String(resp.json.tamper_mesh_status || resp.json.status || 'READY'),
+			owc: Number(resp.json.owc_monotonic_counter ?? 0),
+			pubHex: String(resp.json.pub_hex || ''),
+			raw: JSON.stringify(resp.json)
+		};
+	};
+
+	let simDabaoOnline = false;
+	let simFirmwareVersion = 'esp32-ble-sim v1.1.0';
+	let simPublicKeyInfo: BlePublicKeyInfo | null = null;
+	if (bridgeReachable && statusText === 'READY') {
+		try {
+			await simPing();
+			simDabaoOnline = true;
+			const ver = await simGetVersion().catch(() => null);
+			if (ver) simFirmwareVersion = `${ver.name} v${ver.version}`;
+			simPublicKeyInfo = await simGetPublicKey().catch(() => null);
+			const telem = await simGetTelemetry().catch(() => null);
+			if (telem && simPublicKeyInfo) {
+				simPublicKeyInfo.owc = telem.owc;
+			}
+		} catch {
+			// Virtual bridge reachable, signer offline
+		}
+	}
+
 	return {
 		mode: 'simulator',
 		deviceName: deviceLabel,
 		statusText,
+		dabaoOnline: simDabaoOnline,
+		firmwareVersion: simFirmwareVersion,
+		publicKeyInfo: simPublicKeyInfo,
+		ping: simPing,
+		getVersion: simGetVersion,
+		getPublicKey: simGetPublicKey,
+		getTelemetry: simGetTelemetry,
 		callHmbl: async (op: number, payload?: unknown) => {
 			if (!bridgeReachable) {
 				throw new Error(
