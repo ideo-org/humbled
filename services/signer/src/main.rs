@@ -436,8 +436,8 @@ fn main() -> io::Result<()> {
     if let Some(ref port_spec) = serial_port {
         let mut hid_attached = false;
         if port_spec == "auto" || port_spec == "hid" {
-            if let Ok((hid_hw, info)) = DabaoHidHardware::connect_auto() {
-                match signer.attach_hardware_hid(hid_hw, &info) {
+            match DabaoHidHardware::connect_auto() {
+                Ok((hid_hw, info)) => match signer.attach_hardware_hid(hid_hw, &info) {
                     Ok(pubkey) => {
                         hid_attached = true;
                         println!(
@@ -458,10 +458,13 @@ fn main() -> io::Result<()> {
                         eprintln!("[ERROR] Failed to attach Dabao HID identity: {e}");
                         std::process::exit(1);
                     }
+                },
+                Err(e) => {
+                    eprintln!("[WARN] USB HID probe failed: {e}");
+                    if port_spec == "hid" {
+                        std::process::exit(1);
+                    }
                 }
-            } else if port_spec == "hid" {
-                eprintln!("[ERROR] No physical Baochip Dabao USB HID device found (VID=0x1d50, PID=0x6197)");
-                std::process::exit(1);
             }
         }
         if !hid_attached && port_spec != "hid" {
