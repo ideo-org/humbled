@@ -591,10 +591,17 @@ fn start_stack(args: &[String], daemonize: bool, allow_simulator: bool) -> i32 {
     } else if let Some(ref port) = serial_override {
         signer_args.push("--serial".to_string());
         signer_args.push(port.clone());
-    } else if let Some(auto_port) = detect_dabao_serial_port() {
-        println!("[humbled] Detected Baochip Dabao serial: {}", auto_port);
+    } else if env::var("HUMBLED_DABAO_EMU").is_ok() {
+        println!("[humbled] Using Xous hosted-mode Dabao HID bridge (HUMBLED_DABAO_EMU)");
         signer_args.push("--serial".to_string());
-        signer_args.push(auto_port);
+        signer_args.push("hid".to_string());
+    } else if let Some(auto_port) = detect_dabao_serial_port() {
+        println!(
+            "[humbled] Detected Baochip Dabao ({}) — preferring USB HID with serial fallback",
+            auto_port
+        );
+        signer_args.push("--serial".to_string());
+        signer_args.push("auto".to_string());
     } else if ble_mode {
         let mut discovered_pub: Option<String> = None;
         if let Ok(home) = env::var("USERPROFILE").or_else(|_| env::var("HOME")) {
