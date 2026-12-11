@@ -35,7 +35,7 @@
 		class="rounded-xl border border-primary/40 bg-surface-container-low p-7 sm:p-8 text-center space-y-5 shadow-2xl"
 		role="alert"
 	>
-		<div class="inline-flex h-14 w-14 items-center justify-center rounded-xl bg-primary/10 text-primary border border-primary/30 shadow-[0_0_20px_rgba(34,229,139,0.15)]">
+		<div class="inline-flex h-14 w-14 items-center justify-center rounded-xl bg-primary/20 text-primary border border-primary/40 shadow-[0_0_20px_rgba(34,229,139,0.15)]">
 			<Icon name="verified" class="w-7 h-7" />
 		</div>
 
@@ -72,7 +72,7 @@
 				</div>
 			</div>
 		{:else}
-			<div class="inline-flex items-center gap-2 px-3 py-1 rounded border border-primary/30 bg-primary/10 text-xs font-mono text-primary">
+			<div class="inline-flex items-center gap-2 px-3 py-1 rounded border border-primary/40 bg-primary/20 text-xs font-mono text-primary">
 				<Icon name="check" class="w-3.5 h-3.5" />
 				<span>Single-Use Authorization Token Consumed</span>
 			</div>
@@ -95,7 +95,7 @@
 		class="rounded-xl border border-error/40 bg-surface-container-low p-7 sm:p-8 text-center space-y-5 shadow-2xl"
 		role="alert"
 	>
-		<div class="inline-flex h-14 w-14 items-center justify-center rounded-xl bg-error/10 text-error border border-error/30">
+		<div class="inline-flex h-14 w-14 items-center justify-center rounded-xl bg-error/20 text-error border border-error/40">
 			<Icon name="close" class="w-7 h-7" />
 		</div>
 
@@ -116,7 +116,7 @@
 			{/if}
 		</div>
 
-		<div class="inline-flex items-center gap-2 px-3 py-1 rounded border border-error/30 bg-error/10 text-xs font-mono text-error">
+		<div class="inline-flex items-center gap-2 px-3 py-1 rounded border border-error/40 bg-error/20 text-xs font-mono text-error">
 			<span>Signature Request Denied • One-Time Code Burned</span>
 		</div>
 

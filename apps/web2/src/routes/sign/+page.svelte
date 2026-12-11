@@ -559,7 +559,7 @@
 			data-testid="mode-badge"
 			class="inline-flex items-center gap-2 rounded-full border px-2.5 py-1 font-mono text-[10px] uppercase tracking-wider shrink-0
 			{mode === 'device'
-				? 'border-primary/40 bg-primary/10 text-primary'
+				? 'border-primary/40 bg-primary/20 text-primary'
 				: 'border-[var(--color-wasm-border)] bg-[var(--color-wasm-bg)] text-[var(--color-wasm)]'}"
 		>
 			<span class="h-1.5 w-1.5 rounded-full {mode === 'device' ? 'bg-primary animate-pulse' : 'bg-[var(--color-wasm)]'}"></span>
@@ -573,7 +573,7 @@
 			in:fly={{ y: 8, duration: 220, easing: cubicOut }}
 		>
 			<div class="flex items-start gap-4">
-				<div class="flex h-12 w-12 shrink-0 items-center justify-center rounded-xl border border-primary/30 bg-primary/10 text-primary">
+				<div class="flex h-12 w-12 shrink-0 items-center justify-center rounded-xl border border-primary/30 bg-primary/20 text-primary">
 					<Icon name="bluetooth" class="w-6 h-6" />
 				</div>
 				<div class="space-y-2">

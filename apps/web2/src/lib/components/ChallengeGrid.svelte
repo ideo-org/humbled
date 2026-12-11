@@ -236,7 +236,7 @@
 		{#if activeView === 'honeycomb'}
 			<div class="w-full flex flex-col items-center justify-center space-y-2 select-none py-1">
 				<div class="text-[10px] uppercase font-mono tracking-[0.2em] text-slate-500 mb-2 text-center">
-					Multi-Hue Hex Lattice • 12 Visual Colors • Light Canvas
+					Multi-Hue Hex Lattice • 16 High-Contrast Colors • Light Canvas
 				</div>
 
 				<div class="flex flex-col items-center mx-auto px-0.5 sm:px-4">

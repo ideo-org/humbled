@@ -278,7 +278,7 @@
 				</div>
 
 				<div class="space-y-2">
-					<div class="inline-flex items-center gap-1.5 rounded-full border border-error/30 bg-error/10 px-3 py-1 text-[11px] font-mono text-error">
+					<div class="inline-flex items-center gap-1.5 rounded-full border border-error/30 bg-error/20 px-3 py-1 text-[11px] font-mono text-error">
 						<Icon name="lock" class="w-3.5 h-3.5" />
 						<span>{isSimulation ? '⊘ DISABLED IN WASM SIMULATION' : '⊘ HARDWARE REQUIRED'}</span>
 					</div>
@@ -350,7 +350,7 @@
 			</div>
 
 			{#if error}
-				<div class="rounded-xl border border-amber-500/40 bg-amber-500/10 px-4 py-3 text-xs text-amber-900 flex flex-wrap items-center justify-between gap-3">
+				<div class="rounded-xl border border-amber-500/50 bg-amber-500/20 px-4 py-3 text-xs text-amber-100 flex flex-wrap items-center justify-between gap-3">
 					<div class="flex items-start gap-2.5">
 						<Icon name="warning" class="w-4 h-4 text-amber-600 shrink-0 mt-0.5" />
 						<div class="space-y-1">
@@ -369,7 +369,7 @@
 					<button
 						type="button"
 						onclick={() => deviceStore.openDaemonAssistant()}
-						class="px-3.5 py-1.5 rounded-lg border border-amber-600/45 bg-amber-500/20 hover:bg-amber-500/35 text-amber-950 font-mono text-[11px] font-semibold cursor-pointer transition-colors whitespace-nowrap"
+						class="px-3.5 py-1.5 rounded-lg border border-amber-600/45 bg-amber-500/20 hover:bg-amber-500/35 text-amber-200 font-mono text-[11px] font-semibold cursor-pointer transition-colors whitespace-nowrap"
 					>
 						Turn On humbled daemon →
 					</button>

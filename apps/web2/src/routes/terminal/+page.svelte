@@ -528,7 +528,7 @@
 						<p class="text-xs font-mono text-error">{store.errorMessage}</p>
 					{/if}
 				{:else if store.status === 'Authorized'}
-					<div class="rounded-xl border border-emerald-500/40 bg-emerald-500/10 p-6 text-center space-y-3">
+					<div class="rounded-xl border border-emerald-500/50 bg-emerald-500/20 p-6 text-center space-y-3">
 						<p class="text-base font-semibold text-emerald-400">
 							{bleSigning ? 'Signing over Web Bluetooth…' : 'SSH Session Authorized'}
 						</p>
@@ -555,7 +555,7 @@
 						</div>
 					</div>
 				{:else}
-					<div class="rounded-xl border border-error/40 bg-error/10 p-6 text-center space-y-3">
+					<div class="rounded-xl border border-error/50 bg-error/20 p-6 text-center space-y-3">
 						<p class="text-base font-semibold text-error">Challenge {store.status}</p>
 						<div class="flex flex-wrap items-center justify-center gap-2 pt-1">
 							<button
