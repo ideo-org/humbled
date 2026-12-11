@@ -81,16 +81,15 @@
 
 	function getStrengthLevel(entropyBits: number, passphraseLength: number): { level: string; color: string; bgColor: string; percent: number; rating: number; oddsDesc: string } {
 		// Based on entropy bits (each char = 2 bits in 1P*)
-		// Rating is 1-5 stars, but even 1-char has protection due to rate limiting
-		// 1P* protocol: 2s throttle, 10-attempt lockout for 15min
+		// Key protection: 1 failure = +1 round, 10 fails lockout for 15min
+		// Even 1-char has substantial protection via exponential round scaling
 		if (entropyBits === 0) return { level: 'None', color: 'text-gray-500', bgColor: 'bg-gray-500', percent: 0, rating: 0, oddsDesc: '—' };
-		// 1 char (2 bits): 4 combinations, but rate-limited to ~30 attempts/15min
-		if (entropyBits <= 2) return { level: 'Weak+Rate-Limit', color: 'text-orange-500', bgColor: 'bg-orange-500', percent: 20, rating: 2, oddsDesc: 'rate-limited (10 fails → 15min lockout)' };
-		// 2 chars (4 bits): 16 combinations
-		if (entropyBits < 10) return { level: 'Moderate', color: 'text-yellow-500', bgColor: 'bg-yellow-500', percent: 35, rating: 3, oddsDesc: 'protected by rate limiting' };
-		if (entropyBits < 20) return { level: 'Strong', color: 'text-green-500', bgColor: 'bg-green-500', percent: 60, rating: 4, oddsDesc: 'brute-force infeasible' };
-		if (entropyBits < 30) return { level: 'Very Strong', color: 'text-emerald-500', bgColor: 'bg-emerald-500', percent: 85, rating: 5, oddsDesc: 'practically unbreakable' };
-		return { level: 'Maximum', color: 'text-emerald-600', bgColor: 'bg-emerald-600', percent: 100, rating: 5, oddsDesc: 'cryptographically secure' };
+		// 1 char (2 bits): base 2 rounds, +1 round per failure → 12 rounds at lockout
+		if (entropyBits <= 2) return { level: 'Protected', color: 'text-yellow-500', bgColor: 'bg-yellow-500', percent: 30, rating: 3, oddsDesc: '2→12 rounds after 10 fails' };
+		// 2-4 chars: base rounds = chars, scales with failures
+		if (entropyBits < 10) return { level: 'Strong', color: 'text-green-500', bgColor: 'bg-green-500', percent: 55, rating: 4, oddsDesc: 'scaling rounds on failure' };
+		if (entropyBits < 20) return { level: 'Very Strong', color: 'text-emerald-500', bgColor: 'bg-emerald-500', percent: 80, rating: 5, oddsDesc: 'high round counts' };
+		return { level: 'Maximum', color: 'text-emerald-600', bgColor: 'bg-emerald-600', percent: 100, rating: 5, oddsDesc: 'max 30 rounds' };
 	}
 
 	function formatOdds(combinations: number): string {
@@ -113,6 +112,12 @@
 		return `${(n / 1e12).toFixed(1)}T`;
 	}
 
+	// Compute rounds after N failures (1P* exponential scaling)
+	function computeRoundsAfterFailures(passphraseLen: number, failures: number): number {
+		const base = Math.max(2, passphraseLen); // min 2 rounds, or passphrase length
+		return Math.min(30, base + failures); // cap at 30 rounds max
+	}
+
 	const bruteForceEstimate = $derived(estimateBruteForceTime(passphrase));
 	const onePEntropyBits = $derived(2 * passphrase.length);
 	const strengthInfo = $derived(getStrengthLevel(onePEntropyBits, passphrase.length));
@@ -123,6 +128,11 @@
 
 	// Star rating display
 	const starRating = $derived('★'.repeat(strengthInfo.rating) + '☆'.repeat(5 - strengthInfo.rating));
+
+	// Rounds after various failure counts
+	const roundsAfter1Fail = $derived(computeRoundsAfterFailures(passphrase.length, 1));
+	const roundsAfter5Fails = $derived(computeRoundsAfterFailures(passphrase.length, 5));
+	const roundsAtLockout = $derived(computeRoundsAfterFailures(passphrase.length, 10));
 
 	const samplePassphrases = [
 		{ value: 'ha', label: '2-Char' },
@@ -448,12 +458,11 @@
 					</div>
 				</div>
 
-				<!-- Math Explanation -->
+				<!-- Math Explanation with Failure Scaling -->
 				<div class="text-[10px] font-mono text-on-surface-variant bg-surface-container/30 rounded-lg px-3 py-2">
-					<strong>Why {onePEntropyBits} bits?</strong> Each character maps to 1 of 4 directions (U/D/L/R) = 2 bits per char.
-					So <code class="bg-surface-container px-1 rounded">{passphrase.length || 'N'} chars × 2 bits = {onePEntropyBits} bits</code>,
-					giving <code class="bg-surface-container px-1 rounded">4^{passphrase.length || 'N'} = {combinations > 0 ? formatNumber(combinations) : '?'}</code> combinations.
-					<span class="text-primary">+ Rate-limited: 2s/attempt, 10 fails → 15min lockout.</span>
+					<strong>Why strong?</strong> Base {minRounds} rounds = {minRounds} × 2s = {minRounds * 2}s per attempt.
+					Each failure: <code class="bg-surface-container px-1 rounded">+1 round</code> (exponential).
+					At 10 fails: <code class="bg-surface-container px-1 rounded">{roundsAtLockout} rounds × 2s = {roundsAtLockout * 2}s per attempt</code> + 15min lockout.
 				</div>
 
 				<!-- Make It Harder Suggestions -->
