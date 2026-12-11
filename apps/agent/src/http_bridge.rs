@@ -808,7 +808,36 @@ fn handle_api_request(
                 );
                 send_rpc_result(stream, res, 400, allowed_origin)
             }
+            "/api/unlock" => {
+                let password = body
+                    .get("password")
+                    .and_then(|v| v.as_str())
+                    .unwrap_or("")
+                    .to_string();
+                let res = call_signer_json(
+                    &cfg.signer_addr,
+                    Opcode::UnlockVault,
+                    &serde_json::json!({ "password": password }),
+                );
+                send_rpc_result(stream, res, 400, allowed_origin)
+            }
             "/api/admin/login" => {
+                if let Some(password) = body.get("password").and_then(|v| v.as_str()) {
+                    if !password.is_empty() {
+                        if let Err(e) = call_signer_json(
+                            &cfg.signer_addr,
+                            Opcode::UnlockVault,
+                            &serde_json::json!({ "password": password }),
+                        ) {
+                            return write_json(
+                                stream,
+                                401,
+                                &json!({ "ok": false, "error": e }),
+                                allowed_origin,
+                            );
+                        }
+                    }
+                }
                 let timeout_secs = body
                     .get("timeout_secs")
                     .and_then(|v| v.as_u64())

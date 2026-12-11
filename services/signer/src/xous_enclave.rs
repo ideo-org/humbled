@@ -739,6 +739,25 @@ impl DabaoConsoleEnclave {
         let req = Request::read_from(&mut cursor).map_err(|e| format!("invalid_hmbl:{e}"))?;
         let op = req.op;
 
+        if op == Opcode::UnlockVault {
+            #[derive(serde::Deserialize)]
+            struct UnlockReq {
+                password: String,
+            }
+            let resp = match serde_json::from_slice::<UnlockReq>(&req.payload) {
+                Ok(p) => match self.unlock_vault(&p.password) {
+                    Ok(()) => Response::ok(req.req_id, br#"{"unlocked":true}"#.to_vec())
+                        .unwrap_or_else(|e| Response::error(req.req_id, &e.to_string())),
+                    Err(e) => Response::error(req.req_id, &e),
+                },
+                Err(e) => Response::error(req.req_id, &format!("Invalid unlock json: {e}")),
+            };
+            let mut out = Vec::new();
+            resp.write_to(&mut out)
+                .map_err(|e| format!("encode_hmbl:{e}"))?;
+            return Ok(out);
+        }
+
         // If booted from HB02 in sealed/locked state:
         // - GetPublicKey returns the non-secret public key without decrypting SigningKey into SRAM.
         // - Un-onboarded dev mode auto-unlocks with default "ha" on BeginSigningRequest.

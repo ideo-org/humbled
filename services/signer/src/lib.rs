@@ -2892,6 +2892,10 @@ impl SignerService {
                 Response::ok(request.req_id, payload)
                     .unwrap_or_else(|e| Response::error(request.req_id, &e.to_string()))
             }
+            Opcode::UnlockVault => {
+                Response::ok(request.req_id, br#"{"unlocked":true}"#.to_vec())
+                    .unwrap_or_else(|e| Response::error(request.req_id, &e.to_string()))
+            }
         }
     }
 
