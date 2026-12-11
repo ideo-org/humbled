@@ -79,21 +79,46 @@
 		return `${millennia.toFixed(1)}k years`;
 	}
 
-	function getStrengthLevel(entropyBits: number): { level: string; color: string; bgColor: string; percent: number } {
+	function getStrengthLevel(entropyBits: number): { level: string; color: string; bgColor: string; percent: number; rating: number; oddsDesc: string } {
 		// Based on entropy bits (each char = 2 bits in 1P*)
-		if (entropyBits === 0) return { level: 'None', color: 'text-gray-500', bgColor: 'bg-gray-500', percent: 0 };
-		if (entropyBits < 10) return { level: 'Very Weak', color: 'text-red-500', bgColor: 'bg-red-500', percent: 10 };
-		if (entropyBits < 20) return { level: 'Weak', color: 'text-orange-500', bgColor: 'bg-orange-500', percent: 25 };
-		if (entropyBits < 30) return { level: 'Moderate', color: 'text-yellow-500', bgColor: 'bg-yellow-500', percent: 50 };
-		if (entropyBits < 40) return { level: 'Strong', color: 'text-green-500', bgColor: 'bg-green-500', percent: 75 };
-		return { level: 'Very Strong', color: 'text-emerald-500', bgColor: 'bg-emerald-500', percent: 100 };
+		// Rating is 1-5 stars
+		if (entropyBits === 0) return { level: 'None', color: 'text-gray-500', bgColor: 'bg-gray-500', percent: 0, rating: 0, oddsDesc: '—' };
+		if (entropyBits < 10) return { level: 'Very Weak', color: 'text-red-500', bgColor: 'bg-red-500', percent: 10, rating: 1, oddsDesc: 'breakable in seconds' };
+		if (entropyBits < 20) return { level: 'Weak', color: 'text-orange-500', bgColor: 'bg-orange-500', percent: 25, rating: 2, oddsDesc: 'breakable in minutes' };
+		if (entropyBits < 30) return { level: 'Moderate', color: 'text-yellow-500', bgColor: 'bg-yellow-500', percent: 50, rating: 3, oddsDesc: 'breakable in hours' };
+		if (entropyBits < 40) return { level: 'Strong', color: 'text-green-500', bgColor: 'bg-green-500', percent: 75, rating: 4, oddsDesc: 'breakable in years' };
+		return { level: 'Very Strong', color: 'text-emerald-500', bgColor: 'bg-emerald-500', percent: 100, rating: 5, oddsDesc: 'practically unbreakable' };
+	}
+
+	function formatOdds(combinations: number): string {
+		// Show "1 in N" odds
+		if (combinations <= 1) return '—';
+		if (combinations < 100) return `1 in ${combinations}`;
+		if (combinations < 1000) return `1 in ${combinations.toFixed(0)}`;
+		if (combinations < 1e6) return `1 in ${(combinations / 1e3).toFixed(1)}K`;
+		if (combinations < 1e9) return `1 in ${(combinations / 1e6).toFixed(1)}M`;
+		if (combinations < 1e12) return `1 in ${(combinations / 1e9).toFixed(1)}B`;
+		if (combinations < 1e15) return `1 in ${(combinations / 1e12).toFixed(1)}T`;
+		return `1 in ${(combinations / 1e15).toFixed(1)} quadrillion`;
+	}
+
+	function formatNumber(n: number): string {
+		if (n < 1000) return n.toString();
+		if (n < 1e6) return `${(n / 1e3).toFixed(1)}K`;
+		if (n < 1e9) return `${(n / 1e6).toFixed(1)}M`;
+		if (n < 1e12) return `${(n / 1e9).toFixed(1)}B`;
+		return `${(n / 1e12).toFixed(1)}T`;
 	}
 
 	const bruteForceEstimate = $derived(estimateBruteForceTime(passphrase));
-	const entropyBitsDerived = $derived(calculateEntropy(passphrase));
 	const onePEntropyBits = $derived(2 * passphrase.length);
 	const strengthInfo = $derived(getStrengthLevel(onePEntropyBits));
 	const combinations = $derived(passphrase.length > 0 ? Math.pow(DIRECTIONS, passphrase.length) : 0);
+	const oddsDisplay = $derived(formatOdds(combinations));
+	const minRounds = $derived(passphrase.length); // Each char = 1 round minimum
+
+	// Star rating display
+	const starRating = $derived('★'.repeat(strengthInfo.rating) + '☆'.repeat(5 - strengthInfo.rating));
 
 	const samplePassphrases = [
 		{ value: 'ha', label: '2-Char' },
@@ -369,14 +394,18 @@
 		<!-- Brute-Force Security Visualization -->
 		{#if passphrase.length > 0}
 			<div class="rounded-xl border border-outline-variant/50 bg-surface-container-lowest px-4 py-3 space-y-3">
+				<!-- Header with Star Rating -->
 				<div class="flex items-center justify-between">
 					<div class="flex items-center gap-2 text-xs font-mono text-on-surface-variant">
 						<Icon name="lock" class="w-4 h-4" />
-						<span class="uppercase tracking-wider">Brute-Force Resistance Analysis</span>
+						<span class="uppercase tracking-wider">Brute-Force Resistance</span>
 					</div>
-					<span class="text-[10px] font-mono {strengthInfo.color} font-semibold">
-						{strengthInfo.level}
-					</span>
+					<div class="flex items-center gap-2">
+						<span class="text-sm">{starRating}</span>
+						<span class="text-[10px] font-mono {strengthInfo.color} font-semibold">
+							{strengthInfo.level}
+						</span>
+					</div>
 				</div>
 
 				<!-- Strength Bar -->
@@ -387,29 +416,39 @@
 					></div>
 				</div>
 
+				<!-- Main Metrics Grid -->
 				<div class="grid grid-cols-2 sm:grid-cols-4 gap-3 text-xs font-mono">
+					<!-- Odds (1 in N) - THE KEY METRIC -->
+					<div class="space-y-0.5">
+						<span class="block text-[10px] text-on-surface-variant uppercase">Odds to Crack</span>
+						<span class="block text-on-surface font-bold text-sm">{oddsDisplay}</span>
+						<span class="block text-[10px] text-on-surface-variant">{strengthInfo.oddsDesc}</span>
+					</div>
+					<!-- Entropy -->
 					<div class="space-y-0.5">
 						<span class="block text-[10px] text-on-surface-variant uppercase">Entropy</span>
 						<span class="block text-on-surface font-semibold">{onePEntropyBits} bits</span>
-						<span class="block text-[10px] text-on-surface-variant">({passphrase.length} chars × 2 bits)</span>
+						<span class="block text-[10px] text-on-surface-variant">{passphrase.length} chars × 2 bits/char</span>
 					</div>
+					<!-- Min Rounds -->
 					<div class="space-y-0.5">
-						<span class="block text-[10px] text-on-surface-variant uppercase">Combinations</span>
-						<span class="block text-on-surface font-semibold">
-							{combinations >= 1e9 ? `${(combinations / 1e9).toFixed(1)}B` : combinations >= 1e6 ? `${(combinations / 1e6).toFixed(1)}M` : combinations >= 1e3 ? `${(combinations / 1e3).toFixed(1)}K` : combinations}
-						</span>
-						<span class="block text-[10px] text-on-surface-variant">4^{passphrase.length}</span>
+						<span class="block text-[10px] text-on-surface-variant uppercase">Min. Rounds</span>
+						<span class="block text-on-surface font-semibold">{minRounds}</span>
+						<span class="block text-[10px] text-on-surface-variant">1 round per char</span>
 					</div>
+					<!-- Time to Crack -->
 					<div class="space-y-0.5">
 						<span class="block text-[10px] text-on-surface-variant uppercase">Avg. Time</span>
 						<span class="block text-on-surface font-semibold">{formatTime(bruteForceEstimate.avg)}</span>
-						<span class="block text-[10px] text-on-surface-variant">@ {latencyMs}ms latency</span>
+						<span class="block text-[10px] text-on-surface-variant">@ {latencyMs}ms/attempt</span>
 					</div>
-					<div class="space-y-0.5">
-						<span class="block text-[10px] text-on-surface-variant uppercase">Max Time</span>
-						<span class="block text-on-surface font-semibold">{formatTime(bruteForceEstimate.max)}</span>
-						<span class="block text-[10px] text-on-surface-variant">worst case</span>
-					</div>
+				</div>
+
+				<!-- Math Explanation -->
+				<div class="text-[10px] font-mono text-on-surface-variant bg-surface-container/30 rounded-lg px-3 py-2">
+					<strong>Why {onePEntropyBits} bits?</strong> Each character maps to 1 of 4 directions (U/D/L/R) = 2 bits per char.
+					So <code class="bg-surface-container px-1 rounded">{passphrase.length || 'N'} chars × 2 bits = {onePEntropyBits} bits</code>,
+					giving <code class="bg-surface-container px-1 rounded">4^{passphrase.length || 'N'} = {combinations > 0 ? formatNumber(combinations) : '?'}</code> possible combinations.
 				</div>
 
 				<!-- Make It Harder Suggestions -->
