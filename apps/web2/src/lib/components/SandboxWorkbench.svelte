@@ -19,11 +19,12 @@
 
 	const store = new ChallengeStore();
 
-	let passphrase = $state<string>('ha');
+	let passphrase = $state<string>('');
 	let latencyMs = $state<number>(200);
 	let wasmStarting = $state(false);
 	let wasmPinHint = $state<string | null>(null);
 	let wasmError = $state<string | null>(null);
+	let passphraseSelected = $state<boolean>(false);
 
 	const samplePassphrases = [
 		{ value: 'ha', label: '2-Char' },
@@ -31,6 +32,12 @@
 		{ value: 'K9#x', label: 'Mixed' },
 		{ value: '龙9é', label: 'UTF-8' }
 	];
+
+	function selectPassphrase(value: string) {
+		passphrase = value;
+		passphraseSelected = true;
+		initChallenge(60, value);
+	}
 
 	function initChallenge(timeoutSecs = 60, phraseOverride?: string) {
 		wasmPinHint = null;
@@ -72,6 +79,7 @@
 	}
 
 	async function runAutoPass() {
+		if (!passphraseSelected) return;
 		initChallenge(60);
 		while (store.status === 'Challenging' && store.expectedDirection) {
 			store.selectDirection(store.expectedDirection);
@@ -80,6 +88,7 @@
 	}
 
 	async function runAutoFail() {
+		if (!passphraseSelected) return;
 		initChallenge(60);
 		const dirs: Direction[] = ['U', 'D', 'L', 'R'];
 		while (store.status === 'Challenging') {
@@ -128,7 +137,7 @@
 	}
 
 	onMount(() => {
-		initChallenge(60);
+		// Do NOT auto-start challenge - user must select a passphrase first
 	});
 
 	onDestroy(() => {
@@ -176,28 +185,32 @@
 					<button
 						type="button"
 						onclick={runAutoPass}
-						class="px-3.5 py-2 rounded-lg bg-primary-container hover:bg-primary text-on-primary-container font-mono text-xs font-semibold transition-colors cursor-pointer"
+						disabled={!passphraseSelected}
+						class="px-3.5 py-2 rounded-lg bg-primary-container hover:bg-primary text-on-primary-container font-mono text-xs font-semibold transition-colors cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed"
 					>
 						Auto-Pass
 					</button>
 					<button
 						type="button"
 						onclick={runAutoFail}
-						class="px-3.5 py-2 rounded-lg bg-error-container/40 hover:bg-error-container/60 border border-error/40 text-error font-mono text-xs font-semibold transition-colors cursor-pointer"
+						disabled={!passphraseSelected}
+						class="px-3.5 py-2 rounded-lg bg-error-container/40 hover:bg-error-container/60 border border-error/40 text-error font-mono text-xs font-semibold transition-colors cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed"
 					>
 						Auto-Fail
 					</button>
 					<button
 						type="button"
 						onclick={() => initChallenge(8)}
-						class="px-3.5 py-2 rounded-lg border border-[var(--color-wasm-border)] bg-[var(--color-wasm-bg)] hover:opacity-90 text-[var(--color-wasm)] font-mono text-xs font-semibold transition-colors cursor-pointer"
+						disabled={!passphraseSelected}
+						class="px-3.5 py-2 rounded-lg border border-[var(--color-wasm-border)] bg-[var(--color-wasm-bg)] hover:opacity-90 text-[var(--color-wasm)] font-mono text-xs font-semibold transition-colors cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed"
 					>
 						Fast Timeout (8s)
 					</button>
 					<button
 						type="button"
 						onclick={() => initChallenge(60)}
-						class="px-3.5 py-2 rounded-lg border border-outline-variant/60 bg-surface-container hover:bg-surface-container-high text-on-surface font-mono text-xs transition-colors cursor-pointer"
+						disabled={!passphraseSelected}
+						class="px-3.5 py-2 rounded-lg border border-outline-variant/60 bg-surface-container hover:bg-surface-container-high text-on-surface font-mono text-xs transition-colors cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed"
 					>
 						Fresh Challenge
 					</button>
@@ -227,7 +240,7 @@
 						{#each samplePassphrases as sp}
 							<button
 								type="button"
-								onclick={() => initChallenge(60, sp.value)}
+								onclick={() => selectPassphrase(sp.value)}
 								class="px-2.5 py-1.5 rounded-lg text-xs font-mono border transition-colors cursor-pointer {passphrase === sp.value ? 'bg-primary-container/20 border-primary/50 text-primary' : 'bg-surface-container-lowest border-outline-variant/50 text-on-surface hover:border-outline-variant'}"
 								title={sp.label}
 							>
@@ -240,7 +253,11 @@
 							aria-label="Custom 1P* sandbox passphrase"
 							maxlength={64}
 							bind:value={passphrase}
-							onchange={() => initChallenge(60, passphrase)}
+							onchange={() => {
+								if (passphrase.trim()) {
+									selectPassphrase(passphrase);
+								}
+							}}
 							placeholder="Custom passphrase..."
 							class="w-32 px-2.5 py-1.5 rounded-lg bg-surface-container-lowest border border-outline-variant/60 text-xs font-mono text-on-surface placeholder:text-outline focus:outline-none focus:border-primary"
 						/>
@@ -267,6 +284,18 @@
 				</div>
 			</div>
 		</div>
+
+		<!-- Passphrase Selection Notice -->
+		{#if !passphraseSelected}
+			<div class="rounded-xl border border-primary/30 bg-primary/5 px-4 py-3 text-xs font-mono">
+				<div class="flex items-center gap-2 text-primary">
+					<Icon name="shield" class="w-4 h-4 shrink-0" />
+					<span>
+						<strong>Select a passphrase above</strong> to begin the 1P* challenge simulation. Your passphrase stays local — it is never sent to any server.
+					</span>
+				</div>
+			</div>
+		{/if}
 	</section>
 
 	<!-- Interactive Challenge Area -->
@@ -339,7 +368,7 @@
 					</div>
 				</div>
 			</div>
-		{:else}
+		{:else if passphraseSelected}
 			<StatusBanner
 				status={store.status}
 				errorMessage={store.errorMessage}
@@ -347,6 +376,20 @@
 				allowReset={true}
 				onReset={() => initChallenge(60)}
 			/>
+		{:else}
+			<!-- Idle state before passphrase selection -->
+			<div class="rounded-2xl border border-outline-variant/60 bg-surface-container-low p-8 shadow-xl text-center">
+				<div class="space-y-3">
+					<div class="inline-flex items-center justify-center w-12 h-12 rounded-full bg-primary/10 mb-2">
+						<Icon name="lock" class="w-6 h-6 text-primary" />
+					</div>
+					<h3 class="text-lg font-bold text-on-surface">Ready to Simulate</h3>
+					<p class="text-sm text-on-surface-variant max-w-md mx-auto">
+						Select a passphrase preset or enter your own above to start a 1P* challenge simulation.
+						Your passphrase is processed entirely in-browser and never leaves your device.
+					</p>
+				</div>
+			</div>
 		{/if}
 	</div>
 
