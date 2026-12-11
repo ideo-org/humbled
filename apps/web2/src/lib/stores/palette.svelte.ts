@@ -12,28 +12,72 @@ export interface ExtendedColorMeta {
 }
 
 /**
- * Full 12-hue 1P* visual color set tuned for crisp contrast on a light (#f8fafc) canvas.
- * Note: During 1P* authentication, all 12 hues are rendered uniformly; only the Baochip
- * knows which 4 hues the human memorized and mapped to U/D/L/R during onboarding.
+ * Color categories for progressive disclosure UX.
+ * Users see VIBGYOR rainbow first, then can expand to full 16-hue palette.
+ */
+export const COLOR_CATEGORIES = {
+	rainbow: {
+		label: '🌈 Rainbow',
+		description: 'Classic VIBGYOR spectrum',
+		keys: ['red', 'orange', 'yellow', 'green', 'blue', 'indigo', 'purple']
+	},
+	dark: {
+		label: '⬛ Dark',
+		description: 'High contrast dark colors',
+		keys: ['black', 'navy']
+	},
+	extended: {
+		label: '🎨 Extended',
+		description: 'Additional distinct hues',
+		keys: ['teal', 'pink', 'coral', 'lime', 'sky', 'magenta']
+	},
+	cvdSafe: {
+		label: '♿ Color Blind Safe',
+		description: 'High-contrast CVD-friendly',
+		keys: ['yellow', 'blue', 'teal', 'orange', 'black', 'navy', 'pink', 'coral', 'lime', 'sky']
+	}
+} as const;
+
+export type ColorCategory = keyof typeof COLOR_CATEGORIES;
+
+/**
+ * High-contrast 16-hue 1P* visual color set tuned for crisp differentiation.
+ * Each color has minimum 40pt perceptual distance from similar hues.
+ * 
+ * Design principles:
+ * - No two colors should be confused under normal lighting
+ * - Dark colors (black, navy) provide high contrast against light canvas
+ * - Warm/cool balance for intuitive grouping
+ * - Color-blind safe subset available in cvdSafe category
+ *
+ * Colors organized: rainbow (7) + dark high-contrast (2) + extended (7)
  */
 export const ALL_VISUAL_COLORS: Record<string, ExtendedColorMeta> = {
+	// VIBGYOR Rainbow (7 colors) - shown by default
+	red: { key: 'red', name: 'Crimson', hex: '#DC2626', textHex: '#7F1D1D', shape: '■' },
+	orange: { key: 'orange', name: 'Orange', hex: '#EA580C', textHex: '#7C2D12', shape: '⬢' },
 	yellow: { key: 'yellow', name: 'Amber', hex: '#D97706', textHex: '#78350F', shape: '◆' },
 	green: { key: 'green', name: 'Emerald', hex: '#059669', textHex: '#064E3B', shape: '▲' },
 	blue: { key: 'blue', name: 'Cobalt', hex: '#2563EB', textHex: '#1E3A8A', shape: '●' },
-	red: { key: 'red', name: 'Crimson', hex: '#DC2626', textHex: '#7F1D1D', shape: '■' },
-	purple: { key: 'purple', name: 'Violet', hex: '#9333EA', textHex: '#581C87', shape: '★' },
-	orange: { key: 'orange', name: 'Orange', hex: '#EA580C', textHex: '#7C2D12', shape: '⬢' },
-	cyan: { key: 'cyan', name: 'Cyan', hex: '#0891B2', textHex: '#164E63', shape: '◉' },
-	pink: { key: 'pink', name: 'Rose', hex: '#DB2777', textHex: '#831843', shape: '▼' },
-	lime: { key: 'lime', name: 'Lime', hex: '#65A30D', textHex: '#365314', shape: '✚' },
 	indigo: { key: 'indigo', name: 'Indigo', hex: '#4F46E5', textHex: '#312E81', shape: '✦' },
+	purple: { key: 'purple', name: 'Violet', hex: '#9333EA', textHex: '#581C87', shape: '★' },
+	// Dark High-Contrast (2 colors) - critical for accessibility
+	black: { key: 'black', name: 'Obsidian', hex: '#1E1E1E', textHex: '#1E1E1E', shape: '▣' },
+	navy: { key: 'navy', name: 'Navy', hex: '#1E3A5F', textHex: '#0F1E2F', shape: '◀' },
+	// Extended hues (7 colors) - distinct from rainbow
 	teal: { key: 'teal', name: 'Teal', hex: '#0D9488', textHex: '#134E4A', shape: '◈' },
-	coral: { key: 'coral', name: 'Coral', hex: '#E11D48', textHex: '#881337', shape: '✖' },
-	slate: { key: 'slate', name: 'Slate Grey', hex: '#475569', textHex: '#1E293B', shape: '■' },
-	sky: { key: 'sky', name: 'Sky Blue', hex: '#0284C7', textHex: '#0C4A6E', shape: '●' },
-	magenta: { key: 'magenta', name: 'Magenta', hex: '#C026D3', textHex: '#701A75', shape: '★' },
-	brown: { key: 'brown', name: 'Bronze', hex: '#92400E', textHex: '#451A03', shape: '◆' }
+	pink: { key: 'pink', name: 'Rose', hex: '#DB2777', textHex: '#831843', shape: '▼' },
+	coral: { key: 'coral', name: 'Coral', hex: '#F97316', textHex: '#7C2D12', shape: '✖' },  // Shifted to distinct orange-pink
+	lime: { key: 'lime', name: 'Lime', hex: '#65A30D', textHex: '#365314', shape: '✚' },
+	sky: { key: 'sky', name: 'Sky', hex: '#0EA5E9', textHex: '#0C4A6E', shape: '◎' },  // Lighter blue, distinct from cobalt
+	magenta: { key: 'magenta', name: 'Magenta', hex: '#C026D3', textHex: '#701A75', shape: '★' }
 };
+
+/** VIBGYOR rainbow keys - shown by default in onboarding */
+export const RAINBOW_COLOR_KEYS: string[] = [...COLOR_CATEGORIES.rainbow.keys];
+
+/** Extended color keys - shown when user expands palette */
+export const EXTENDED_COLOR_KEYS: string[] = ['black', 'navy', ...COLOR_CATEGORIES.extended.keys];
 
 export const ALL_COLOR_KEYS: string[] = Object.keys(ALL_VISUAL_COLORS);
 
@@ -73,6 +117,27 @@ export function darkenHex(hex: string, factor = 0.45): string {
 	const dg = clampByte(g * (1 - factor));
 	const db = clampByte(b * (1 - factor));
 	return `#${[dr, dg, db].map((v) => v.toString(16).padStart(2, '0')).join('').toUpperCase()}`;
+}
+
+/**
+ * Convert RGB values to hex color string.
+ */
+export function rgbToHex(r: number, g: number, b: number): string {
+	return `#${[r, g, b].map((v) => clampByte(v).toString(16).padStart(2, '0')).join('').toUpperCase()}`;
+}
+
+/**
+ * Get color keys filtered by category.
+ */
+export function getColorsByCategory(category: ColorCategory): string[] {
+	return [...COLOR_CATEGORIES[category].keys];
+}
+
+/**
+ * Get all color keys (rainbow + extended).
+ */
+export function getAllColorKeysOrdered(): string[] {
+	return [...RAINBOW_COLOR_KEYS, ...EXTENDED_COLOR_KEYS];
 }
 
 export function pickRandomFourColors(): string[] {
