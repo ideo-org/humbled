@@ -20,6 +20,11 @@ pub const PRODUCT_TAGLINE: &str = "Your laptop can ask. The chip decides.";
 pub const SSH_KEY_TYPE: &str = "ssh-ed25519";
 pub const AUTH_FAILED_CODE: &str = "AUTHENTICATION_FAILED";
 
+#[derive(serde::Serialize, serde::Deserialize, Debug, Clone, PartialEq, Eq)]
+pub struct UnlockVaultPayload {
+    pub password: String,
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 #[repr(u8)]
 pub enum Opcode {
@@ -51,6 +56,7 @@ pub enum Opcode {
     UpdateAuthPolicy = 25,
     CompleteOnboarding = 26,
     GetActivityStats = 27,
+    UnlockVault = 28,
 }
 
 impl TryFrom<u8> for Opcode {
@@ -86,6 +92,7 @@ impl TryFrom<u8> for Opcode {
             25 => Ok(Opcode::UpdateAuthPolicy),
             26 => Ok(Opcode::CompleteOnboarding),
             27 => Ok(Opcode::GetActivityStats),
+            28 => Ok(Opcode::UnlockVault),
             other => Err(ProtocolError::UnsupportedOpcode(other)),
         }
     }
