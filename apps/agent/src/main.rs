@@ -486,12 +486,18 @@ fn main() -> io::Result<()> {
     if let Ok(ids) = backend.get_identities() {
         if let Some((wire_pub, comm)) = ids.first() {
             let authorized_line = make_authorized_keys_line(wire_pub, comm);
-            let target_file = ssh_dir.join("humbled.pub");
-            let _ = std::fs::write(&target_file, &authorized_line);
-            println!(
-                "[INFO] Exported active public key to {}",
-                target_file.display()
-            );
+            if comm == "dabao@humbled-chip" {
+                println!(
+                    "[INFO] Skipping ~/.ssh/humbled.pub export for un-onboarded dev key ({comm})"
+                );
+            } else {
+                let target_file = ssh_dir.join("humbled.pub");
+                let _ = std::fs::write(&target_file, &authorized_line);
+                println!(
+                    "[INFO] Exported active public key to {}",
+                    target_file.display()
+                );
+            }
             println!("[INFO] Public key: {}", authorized_line);
         }
 
