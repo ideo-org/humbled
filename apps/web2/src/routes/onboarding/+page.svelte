@@ -95,7 +95,7 @@
 	);
 
 	const isPhysicalMode = $derived(deviceStore.isHardwareOrSimulator);
-	const isBleBlocked = $derived(deviceStore.mode === 'ble');
+	const isBleBlocked = false;
 	const isAlreadySealed = $derived(
 		isPhysicalMode
 			? backendOnboarded
