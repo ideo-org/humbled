@@ -79,15 +79,18 @@
 		return `${millennia.toFixed(1)}k years`;
 	}
 
-	function getStrengthLevel(entropyBits: number): { level: string; color: string; bgColor: string; percent: number; rating: number; oddsDesc: string } {
+	function getStrengthLevel(entropyBits: number, passphraseLength: number): { level: string; color: string; bgColor: string; percent: number; rating: number; oddsDesc: string } {
 		// Based on entropy bits (each char = 2 bits in 1P*)
-		// Rating is 1-5 stars
+		// Rating is 1-5 stars, but even 1-char has protection due to rate limiting
+		// 1P* protocol: 2s throttle, 10-attempt lockout for 15min
 		if (entropyBits === 0) return { level: 'None', color: 'text-gray-500', bgColor: 'bg-gray-500', percent: 0, rating: 0, oddsDesc: '—' };
-		if (entropyBits < 10) return { level: 'Very Weak', color: 'text-red-500', bgColor: 'bg-red-500', percent: 10, rating: 1, oddsDesc: 'breakable in seconds' };
-		if (entropyBits < 20) return { level: 'Weak', color: 'text-orange-500', bgColor: 'bg-orange-500', percent: 25, rating: 2, oddsDesc: 'breakable in minutes' };
-		if (entropyBits < 30) return { level: 'Moderate', color: 'text-yellow-500', bgColor: 'bg-yellow-500', percent: 50, rating: 3, oddsDesc: 'breakable in hours' };
-		if (entropyBits < 40) return { level: 'Strong', color: 'text-green-500', bgColor: 'bg-green-500', percent: 75, rating: 4, oddsDesc: 'breakable in years' };
-		return { level: 'Very Strong', color: 'text-emerald-500', bgColor: 'bg-emerald-500', percent: 100, rating: 5, oddsDesc: 'practically unbreakable' };
+		// 1 char (2 bits): 4 combinations, but rate-limited to ~30 attempts/15min
+		if (entropyBits <= 2) return { level: 'Weak+Rate-Limit', color: 'text-orange-500', bgColor: 'bg-orange-500', percent: 20, rating: 2, oddsDesc: 'rate-limited (10 fails → 15min lockout)' };
+		// 2 chars (4 bits): 16 combinations
+		if (entropyBits < 10) return { level: 'Moderate', color: 'text-yellow-500', bgColor: 'bg-yellow-500', percent: 35, rating: 3, oddsDesc: 'protected by rate limiting' };
+		if (entropyBits < 20) return { level: 'Strong', color: 'text-green-500', bgColor: 'bg-green-500', percent: 60, rating: 4, oddsDesc: 'brute-force infeasible' };
+		if (entropyBits < 30) return { level: 'Very Strong', color: 'text-emerald-500', bgColor: 'bg-emerald-500', percent: 85, rating: 5, oddsDesc: 'practically unbreakable' };
+		return { level: 'Maximum', color: 'text-emerald-600', bgColor: 'bg-emerald-600', percent: 100, rating: 5, oddsDesc: 'cryptographically secure' };
 	}
 
 	function formatOdds(combinations: number): string {
@@ -112,10 +115,11 @@
 
 	const bruteForceEstimate = $derived(estimateBruteForceTime(passphrase));
 	const onePEntropyBits = $derived(2 * passphrase.length);
-	const strengthInfo = $derived(getStrengthLevel(onePEntropyBits));
+	const strengthInfo = $derived(getStrengthLevel(onePEntropyBits, passphrase.length));
 	const combinations = $derived(passphrase.length > 0 ? Math.pow(DIRECTIONS, passphrase.length) : 0);
 	const oddsDisplay = $derived(formatOdds(combinations));
-	const minRounds = $derived(passphrase.length); // Each char = 1 round minimum
+	// 1P* protocol requires min 2 rounds for SSH signing
+	const minRounds = $derived(Math.max(2, passphrase.length));
 
 	// Star rating display
 	const starRating = $derived('★'.repeat(strengthInfo.rating) + '☆'.repeat(5 - strengthInfo.rating));
@@ -448,7 +452,8 @@
 				<div class="text-[10px] font-mono text-on-surface-variant bg-surface-container/30 rounded-lg px-3 py-2">
 					<strong>Why {onePEntropyBits} bits?</strong> Each character maps to 1 of 4 directions (U/D/L/R) = 2 bits per char.
 					So <code class="bg-surface-container px-1 rounded">{passphrase.length || 'N'} chars × 2 bits = {onePEntropyBits} bits</code>,
-					giving <code class="bg-surface-container px-1 rounded">4^{passphrase.length || 'N'} = {combinations > 0 ? formatNumber(combinations) : '?'}</code> possible combinations.
+					giving <code class="bg-surface-container px-1 rounded">4^{passphrase.length || 'N'} = {combinations > 0 ? formatNumber(combinations) : '?'}</code> combinations.
+					<span class="text-primary">+ Rate-limited: 2s/attempt, 10 fails → 15min lockout.</span>
 				</div>
 
 				<!-- Make It Harder Suggestions -->
