@@ -26,6 +26,75 @@
 	let wasmError = $state<string | null>(null);
 	let passphraseSelected = $state<boolean>(false);
 
+	// Brute-force security calculations
+	const DIRECTIONS = 4; // U, D, L, R
+
+	function calculateEntropy(phrase: string): number {
+		// Calculate Shannon entropy considering character frequency
+		if (!phrase.length) return 0;
+		const freq: Record<string, number> = {};
+		for (const char of phrase) {
+			freq[char] = (freq[char] || 0) + 1;
+		}
+		let entropy = 0;
+		for (const char in freq) {
+			const p = freq[char] / phrase.length;
+			entropy -= p * Math.log2(p);
+		}
+		return entropy * phrase.length;
+	}
+
+	function estimateBruteForceTime(phrase: string): { min: number; avg: number; max: number } {
+		const len = phrase.length;
+		if (len === 0) return { min: 0, avg: 0, max: 0 };
+
+		// Each round: 4 choices (2 bits of entropy)
+		// Passphrase of length N requires N rounds (cyclic)
+		// Total combinations: 4^N = 2^(2N)
+		const combos = Math.pow(DIRECTIONS, len);
+		// Time per attempt includes network latency + processing
+		const timePerAttemptMs = latencyMs + 50; // latency + ~50ms processing
+
+		// Min: lucky first try, Avg: half the combinations, Max: all combinations
+		const minMs = timePerAttemptMs;
+		const avgMs = (combos / 2) * timePerAttemptMs;
+		const maxMs = combos * timePerAttemptMs;
+
+		return { min: minMs, avg: avgMs, max: maxMs };
+	}
+
+	function formatTime(ms: number): string {
+		if (ms < 1000) return `${ms.toFixed(0)}ms`;
+		const seconds = ms / 1000;
+		if (seconds < 60) return `${seconds.toFixed(1)}s`;
+		const minutes = seconds / 60;
+		if (minutes < 60) return `${minutes.toFixed(1)}min`;
+		const hours = minutes / 60;
+		if (hours < 24) return `${hours.toFixed(1)}h`;
+		const days = hours / 24;
+		if (days < 365) return `${days.toFixed(1)}d`;
+		const years = days / 365;
+		if (years < 1000) return `${years.toFixed(1)}y`;
+		const millennia = years / 1000;
+		return `${millennia.toFixed(1)}k years`;
+	}
+
+	function getStrengthLevel(entropyBits: number): { level: string; color: string; bgColor: string; percent: number } {
+		// Based on entropy bits (each char = 2 bits in 1P*)
+		if (entropyBits === 0) return { level: 'None', color: 'text-gray-500', bgColor: 'bg-gray-500', percent: 0 };
+		if (entropyBits < 10) return { level: 'Very Weak', color: 'text-red-500', bgColor: 'bg-red-500', percent: 10 };
+		if (entropyBits < 20) return { level: 'Weak', color: 'text-orange-500', bgColor: 'bg-orange-500', percent: 25 };
+		if (entropyBits < 30) return { level: 'Moderate', color: 'text-yellow-500', bgColor: 'bg-yellow-500', percent: 50 };
+		if (entropyBits < 40) return { level: 'Strong', color: 'text-green-500', bgColor: 'bg-green-500', percent: 75 };
+		return { level: 'Very Strong', color: 'text-emerald-500', bgColor: 'bg-emerald-500', percent: 100 };
+	}
+
+	const bruteForceEstimate = $derived(estimateBruteForceTime(passphrase));
+	const entropyBitsDerived = $derived(calculateEntropy(passphrase));
+	const onePEntropyBits = $derived(2 * passphrase.length);
+	const strengthInfo = $derived(getStrengthLevel(onePEntropyBits));
+	const combinations = $derived(passphrase.length > 0 ? Math.pow(DIRECTIONS, passphrase.length) : 0);
+
 	const samplePassphrases = [
 		{ value: 'ha', label: '2-Char' },
 		{ value: 'dabao', label: '5-Char' },
@@ -285,7 +354,7 @@
 			</div>
 		</div>
 
-		<!-- Passphrase Selection Notice -->
+		<!-- Passphrase Selection Notice with Security Visualization -->
 		{#if !passphraseSelected}
 			<div class="rounded-xl border border-primary/30 bg-primary/5 px-4 py-3 text-xs font-mono">
 				<div class="flex items-center gap-2 text-primary">
@@ -294,6 +363,91 @@
 						<strong>Select a passphrase above</strong> to begin the 1P* challenge simulation. Your passphrase stays local — it is never sent to any server.
 					</span>
 				</div>
+			</div>
+		{/if}
+
+		<!-- Brute-Force Security Visualization -->
+		{#if passphrase.length > 0}
+			<div class="rounded-xl border border-outline-variant/50 bg-surface-container-lowest px-4 py-3 space-y-3">
+				<div class="flex items-center justify-between">
+					<div class="flex items-center gap-2 text-xs font-mono text-on-surface-variant">
+						<Icon name="lock" class="w-4 h-4" />
+						<span class="uppercase tracking-wider">Brute-Force Resistance Analysis</span>
+					</div>
+					<span class="text-[10px] font-mono {strengthInfo.color} font-semibold">
+						{strengthInfo.level}
+					</span>
+				</div>
+
+				<!-- Strength Bar -->
+				<div class="h-2 rounded-full bg-outline-variant/20 overflow-hidden">
+					<div
+						class="h-full rounded-full {strengthInfo.bgColor} transition-all duration-300"
+						style="width: {strengthInfo.percent}%"
+					></div>
+				</div>
+
+				<div class="grid grid-cols-2 sm:grid-cols-4 gap-3 text-xs font-mono">
+					<div class="space-y-0.5">
+						<span class="block text-[10px] text-on-surface-variant uppercase">Entropy</span>
+						<span class="block text-on-surface font-semibold">{onePEntropyBits} bits</span>
+						<span class="block text-[10px] text-on-surface-variant">({passphrase.length} chars × 2 bits)</span>
+					</div>
+					<div class="space-y-0.5">
+						<span class="block text-[10px] text-on-surface-variant uppercase">Combinations</span>
+						<span class="block text-on-surface font-semibold">
+							{combinations >= 1e9 ? `${(combinations / 1e9).toFixed(1)}B` : combinations >= 1e6 ? `${(combinations / 1e6).toFixed(1)}M` : combinations >= 1e3 ? `${(combinations / 1e3).toFixed(1)}K` : combinations}
+						</span>
+						<span class="block text-[10px] text-on-surface-variant">4^{passphrase.length}</span>
+					</div>
+					<div class="space-y-0.5">
+						<span class="block text-[10px] text-on-surface-variant uppercase">Avg. Time</span>
+						<span class="block text-on-surface font-semibold">{formatTime(bruteForceEstimate.avg)}</span>
+						<span class="block text-[10px] text-on-surface-variant">@ {latencyMs}ms latency</span>
+					</div>
+					<div class="space-y-0.5">
+						<span class="block text-[10px] text-on-surface-variant uppercase">Max Time</span>
+						<span class="block text-on-surface font-semibold">{formatTime(bruteForceEstimate.max)}</span>
+						<span class="block text-[10px] text-on-surface-variant">worst case</span>
+					</div>
+				</div>
+
+				<!-- Make It Harder Suggestions -->
+				{#if onePEntropyBits < 30}
+					<div class="pt-2 border-t border-outline-variant/30">
+						<div class="flex items-center gap-2 text-[10px] font-mono text-on-surface-variant">
+							<Icon name="arrow_right" class="w-3 h-3" />
+							<span class="uppercase tracking-wider">Make It Harder:</span>
+						</div>
+						<div class="mt-1.5 flex flex-wrap gap-2">
+							{#if passphrase.length < 8}
+								<span class="px-2 py-1 rounded bg-primary/10 text-primary text-[10px]">
+									+{Math.max(8 - passphrase.length, 1)} more chars = +{(Math.max(8 - passphrase.length, 1)) * 2} bits
+								</span>
+							{/if}
+							{#if passphrase.length < 12 && passphrase.length >= 8}
+								<span class="px-2 py-1 rounded bg-primary/10 text-primary text-[10px]">
+									Target 12+ chars for 24+ bits
+								</span>
+							{/if}
+							{#if passphrase.length < 16}
+								<span class="px-2 py-1 rounded bg-emerald-500/10 text-emerald-600 text-[10px]">
+									16 chars = 32 bits (4B combinations)
+								</span>
+							{/if}
+							<span class="px-2 py-1 rounded bg-outline-variant/10 text-on-surface-variant text-[10px]">
+								Add symbols (K9#x) for more variety
+							</span>
+						</div>
+					</div>
+				{:else}
+					<div class="pt-2 border-t border-outline-variant/30">
+						<div class="flex items-center gap-2 text-[10px] font-mono text-emerald-600">
+							<Icon name="check" class="w-3 h-3" />
+							<span class="uppercase tracking-wider">Strong resistance — brute-force infeasible</span>
+						</div>
+					</div>
+				{/if}
 			</div>
 		{/if}
 	</section>
