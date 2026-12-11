@@ -11,9 +11,14 @@
 use std::collections::HashMap;
 use std::io::Cursor;
 
+use aes_gcm::{
+    aead::{Aead, KeyInit},
+    Aes256Gcm, Nonce,
+};
 use ed25519_dalek::SigningKey;
 use humbled_protocol::{Opcode, Request, Response, MAX_PAYLOAD_LEN};
 use serde::{Deserialize, Serialize};
+use sha2::{Digest, Sha256};
 use zeroize::Zeroize;
 
 use crate::kdf_vault::{seal_seed, unseal_seed, SealedSeedVault};
@@ -79,6 +84,14 @@ fn fill_trng_bytes(trng: &crate::dabao_enclave::DabaoTrng, out: &mut [u8]) {
         let w = trng.next_u32_hardware().to_le_bytes();
         chunk.copy_from_slice(&w[..chunk.len()]);
     }
+}
+
+fn derive_hb03_pw_key(kek: &[u8; 32], salt: &[u8; 16]) -> [u8; 32] {
+    let mut h = Sha256::new();
+    h.update(kek);
+    h.update(salt);
+    h.update(b"hb03-pw");
+    h.finalize().into()
 }
 
 fn draw_trng_bytes(signer: &SignerService, out: &mut [u8]) {
@@ -274,6 +287,99 @@ impl DabaoConsoleEnclave {
         out
     }
 
+    /// Exports an AES-256-GCM sealed compact binary snapshot (`HB03`) wrapped with the
+    /// hardware-bound Keystore KEK so the enclave auto-unseals into SRAM on reboot without
+    /// ever asking the user to disclose their 1P* passphrase.
+    pub fn export_compact_state_with_kek(&self, kek: &[u8; 32]) -> Vec<u8> {
+        let kek_pass = hex::encode(kek);
+        let mut lock = self.signer.inner.lock().expect("signer mutex poisoned");
+        let mut out = Vec::with_capacity(320);
+        out.extend_from_slice(b"HB03");
+        out.push(u8::from(lock.onboarded));
+        out.push(u8::from(lock.enclave.tamper.is_tampered()));
+        out.push(u8::from(lock.decoy_rounds_enabled));
+        out.push(lock.ssh_profile.min_rounds.min(30) as u8);
+        out.push(lock.admin_profile.min_rounds.min(30) as u8);
+        out.push(lock.custom_rounds.unwrap_or(0).min(30) as u8);
+        out.push(lock.round_timeout_secs.clamp(10, 60) as u8);
+        out.extend_from_slice(
+            &(lock.throttle_ssh.recent_failures().min(u16::MAX as u32) as u16).to_le_bytes(),
+        );
+        out.extend_from_slice(
+            &(lock.throttle_admin.recent_failures().min(u16::MAX as u32) as u16).to_le_bytes(),
+        );
+        out.extend_from_slice(&lock.enclave.owc.get().to_le_bytes());
+
+        let active_key = lock
+            .keys
+            .get(lock.active_key_index)
+            .or_else(|| lock.keys.first());
+
+        let mut nonce = [0u8; 12];
+        fill_trng_bytes(&lock.enclave.trng, &mut nonce);
+
+        let (pub_bytes, comment_str, sealed) = if let Some(k) = active_key {
+            let mut seed = zeroize::Zeroizing::new(k.signing_key.to_bytes());
+            let sealed = seal_seed(&seed, &kek_pass, &self.chip_unique_salt, &nonce)
+                .expect("AES-256-GCM HB03 vault seal");
+            seed.zeroize();
+            (
+                k.signing_key.verifying_key().to_bytes(),
+                k.comment.clone(),
+                sealed,
+            )
+        } else {
+            let zero_seed = [0u8; 32];
+            let sealed = seal_seed(&zero_seed, &kek_pass, &self.chip_unique_salt, &nonce)
+                .expect("AES-256-GCM HB03 vault seal");
+            (self.public_key_bytes, self.key_comment.clone(), sealed)
+        };
+
+        out.extend_from_slice(&pub_bytes);
+        out.extend_from_slice(&sealed.salt);
+        out.extend_from_slice(&sealed.nonce);
+        out.extend_from_slice(&sealed.pw_verifier);
+        out.extend_from_slice(&sealed.ciphertext_and_tag);
+
+        let comment = comment_str.as_bytes();
+        let comment_len = comment.len().min(64);
+        out.push(comment_len as u8);
+        out.extend_from_slice(&comment[..comment_len]);
+
+        let legend_entries: Vec<(&String, &String)> =
+            lock.direction_legend.iter().take(4).collect();
+        out.push(legend_entries.len() as u8);
+        for (color, dir) in legend_entries {
+            let cb = color.as_bytes();
+            let cl = cb.len().min(32);
+            out.push(cl as u8);
+            out.extend_from_slice(&cb[..cl]);
+            out.push(dir.as_bytes().first().copied().unwrap_or(b'U'));
+        }
+
+        let pw: String = lock.password.iter().collect();
+        let pw_key = derive_hb03_pw_key(kek, &sealed.salt);
+        let cipher = Aes256Gcm::new_from_slice(&pw_key).expect("AES-256-GCM key");
+        let pw_ct = cipher
+            .encrypt(Nonce::from_slice(&sealed.nonce), pw.as_bytes())
+            .expect("AES-256-GCM pw seal");
+        out.extend_from_slice(&(pw_ct.len() as u16).to_le_bytes());
+        out.extend_from_slice(&pw_ct);
+        out
+    }
+
+    /// Restores `DabaoConsoleEnclave` from `HB03` (auto-unsealed via Keystore KEK), `HB02`, or `HB01`.
+    pub fn from_compact_state_with_kek(
+        bytes: &[u8],
+        hw_entropy_words: &[u32],
+        kek: &[u8; 32],
+    ) -> Result<Self, String> {
+        if bytes.len() >= 4 && &bytes[0..4] == b"HB03" {
+            return Self::from_compact_state_hb03(bytes, hw_entropy_words, kek);
+        }
+        Self::from_compact_state(bytes, hw_entropy_words)
+    }
+
     /// Restores `DabaoConsoleEnclave` from a compact binary RRAM snapshot (`HB02` sealed or legacy `HB01`).
     pub fn from_compact_state(bytes: &[u8], hw_entropy_words: &[u32]) -> Result<Self, String> {
         if bytes.len() >= 4 && &bytes[0..4] == b"HB02" {
@@ -409,6 +515,166 @@ impl DabaoConsoleEnclave {
             chip_unique_salt: salt,
             sealed_vault,
             volatile_locked: true,
+            public_key_bytes,
+            key_comment: comment,
+        })
+    }
+
+    fn from_compact_state_hb03(
+        bytes: &[u8],
+        hw_entropy_words: &[u32],
+        kek: &[u8; 32],
+    ) -> Result<Self, String> {
+        if bytes.len() < 4 + 19 + 32 + 16 + 12 + 32 + 48 + 4 {
+            return Err("Invalid HB03 compact state length".to_string());
+        }
+        let mut pos = 4;
+        let onboarded = bytes[pos] != 0;
+        let tampered = bytes[pos + 1] != 0;
+        let decoy_rounds_enabled = bytes[pos + 2] != 0;
+        let ssh_min_rounds = (bytes[pos + 3] as u32).clamp(2, 30);
+        let admin_min_rounds = (bytes[pos + 4] as u32).clamp(6, 30);
+        let custom_rounds = if bytes[pos + 5] == 0 {
+            None
+        } else {
+            Some((bytes[pos + 5] as u32).clamp(1, 30))
+        };
+        let round_timeout_secs = (bytes[pos + 6] as u64).clamp(10, 60);
+        pos += 7;
+
+        let ssh_recent_failures = u16::from_le_bytes([bytes[pos], bytes[pos + 1]]) as u32;
+        let admin_recent_failures = u16::from_le_bytes([bytes[pos + 2], bytes[pos + 3]]) as u32;
+        pos += 4;
+
+        let owc = u64::from_le_bytes(bytes[pos..pos + 8].try_into().map_err(|_| "bad owc")?);
+        pos += 8;
+
+        let mut public_key_bytes = [0u8; 32];
+        public_key_bytes.copy_from_slice(&bytes[pos..pos + 32]);
+        pos += 32;
+
+        let mut salt = [0u8; 16];
+        salt.copy_from_slice(&bytes[pos..pos + 16]);
+        pos += 16;
+
+        let mut nonce = [0u8; 12];
+        nonce.copy_from_slice(&bytes[pos..pos + 12]);
+        pos += 12;
+
+        let mut pw_verifier = [0u8; 32];
+        pw_verifier.copy_from_slice(&bytes[pos..pos + 32]);
+        pos += 32;
+
+        let mut ciphertext_and_tag = [0u8; 48];
+        ciphertext_and_tag.copy_from_slice(&bytes[pos..pos + 48]);
+        pos += 48;
+
+        let comment_len = bytes[pos] as usize;
+        pos += 1;
+        if pos + comment_len > bytes.len() {
+            return Err("Truncated HB03 comment".to_string());
+        }
+        let comment = std::str::from_utf8(&bytes[pos..pos + comment_len])
+            .unwrap_or("dabao@humbled-chip")
+            .to_string();
+        pos += comment_len;
+
+        if pos >= bytes.len() {
+            return Err("Truncated HB03 legend".to_string());
+        }
+        let legend_count = bytes[pos] as usize;
+        pos += 1;
+        let mut legend = HashMap::new();
+        for _ in 0..legend_count {
+            if pos >= bytes.len() {
+                return Err("Truncated HB03 legend entry".to_string());
+            }
+            let cl = bytes[pos] as usize;
+            pos += 1;
+            if pos + cl + 1 > bytes.len() {
+                return Err("Truncated HB03 legend color".to_string());
+            }
+            let color = std::str::from_utf8(&bytes[pos..pos + cl])
+                .unwrap_or("CRIMSON")
+                .to_string();
+            pos += cl;
+            let dir = (bytes[pos] as char).to_string();
+            pos += 1;
+            legend.insert(color, dir);
+        }
+
+        if pos + 2 > bytes.len() {
+            return Err("Truncated HB03 pw length".to_string());
+        }
+        let pw_ct_len = u16::from_le_bytes([bytes[pos], bytes[pos + 1]]) as usize;
+        pos += 2;
+        if pos + pw_ct_len > bytes.len() {
+            return Err("Truncated HB03 pw ciphertext".to_string());
+        }
+        let pw_ct = &bytes[pos..pos + pw_ct_len];
+
+        let sealed = SealedSeedVault {
+            salt,
+            nonce,
+            pw_verifier,
+            ciphertext_and_tag,
+        };
+
+        let signer = SignerService::empty();
+        let volatile_locked = if tampered {
+            if let Ok(mut lock) = signer.inner.lock() {
+                lock.enclave
+                    .tamper
+                    .trigger_tamper("Restored tampered latch from RRAM");
+                lock.keys.clear();
+            }
+            true
+        } else {
+            let kek_pass = hex::encode(kek);
+            let seed = unseal_seed(&sealed, &kek_pass)?;
+            let pw_key = derive_hb03_pw_key(kek, &salt);
+            let cipher = Aes256Gcm::new_from_slice(&pw_key).map_err(|e| format!("aes: {e}"))?;
+            let pw_bytes = cipher
+                .decrypt(Nonce::from_slice(&nonce), pw_ct)
+                .map_err(|_| "HB03 pw decrypt failed".to_string())?;
+            let pw_str = std::str::from_utf8(&pw_bytes)
+                .map_err(|_| "HB03 invalid utf8 pw".to_string())?;
+            signer
+                .load_from_seed(*seed, &comment)
+                .map_err(|e| e.to_string())?;
+            if let Ok(mut lock) = signer.inner.lock() {
+                lock.password = pw_str.chars().collect();
+            }
+            false
+        };
+
+        if let Ok(mut lock) = signer.inner.lock() {
+            if !hw_entropy_words.is_empty() {
+                lock.enclave.trng.mix_hardware_entropy(hw_entropy_words);
+            }
+            lock.onboarded = onboarded;
+            if !legend.is_empty() {
+                lock.direction_legend = legend;
+            }
+            lock.ssh_profile.min_rounds = ssh_min_rounds;
+            lock.admin_profile.min_rounds = admin_min_rounds;
+            lock.custom_rounds = custom_rounds;
+            lock.round_timeout_secs = round_timeout_secs;
+            lock.decoy_rounds_enabled = decoy_rounds_enabled;
+            lock.throttle_ssh.set_recent_failures(ssh_recent_failures);
+            lock.throttle_admin
+                .set_recent_failures(admin_recent_failures);
+            lock.enclave.owc.reset(owc);
+        }
+
+        Ok(Self {
+            signer,
+            staged_rx: Vec::new(),
+            staged_tx: String::new(),
+            dirty: false,
+            chip_unique_salt: salt,
+            sealed_vault: if tampered { None } else { Some(sealed) },
+            volatile_locked,
             public_key_bytes,
             key_comment: comment,
         })
@@ -1088,5 +1354,55 @@ mod tests {
         let _ = restored.dispatch_raw_hmbl(&tamper_req).unwrap();
         assert!(restored.is_vault_locked());
         assert!(restored.signer().inner.lock().unwrap().keys.is_empty());
+    }
+
+    #[test]
+    fn test_hb03_auto_unseal_without_passphrase_disclosure() {
+        let kek = [0x42u8; 32];
+        let mut enclave = DabaoConsoleEnclave::with_seed_or_ephemeral(None, &[0x1357_2468]);
+        {
+            let mut lock = enclave.signer().inner.lock().unwrap();
+            lock.onboarded = true;
+            lock.password = "secret-1p-pw".chars().collect();
+        }
+        let secret_seed = enclave.signer().inner.lock().unwrap().keys[0]
+            .signing_key
+            .to_bytes();
+
+        let snapshot = enclave.export_compact_state_with_kek(&kek);
+        assert_eq!(&snapshot[0..4], b"HB03");
+
+        let mut restored =
+            DabaoConsoleEnclave::from_compact_state_with_kek(&snapshot, &[0x9988_7766], &kek)
+                .expect("HB03 restore");
+        assert!(!restored.is_vault_locked());
+        assert_eq!(
+            restored.signer().inner.lock().unwrap().keys[0]
+                .signing_key
+                .to_bytes(),
+            secret_seed
+        );
+        let restored_pw: String = restored.signer().inner.lock().unwrap().password.iter().collect();
+        assert_eq!(restored_pw, "secret-1p-pw");
+
+        // BeginSigningRequest must succeed immediately without ever calling unlock_vault()
+        let begin_payload = serde_json::to_vec(&humbled_protocol::BeginSigningRequestPayload {
+            payload_digest: "deadbeef".to_string(),
+            payload_len: 32,
+            timeout_secs: 30,
+            key_fingerprint: None,
+            key_type: "ssh".to_string(),
+            correlation_id: None,
+        })
+        .unwrap();
+        let mut req_bytes = Vec::new();
+        Request::new(Opcode::BeginSigningRequest, 1, begin_payload)
+            .unwrap()
+            .write_to(&mut req_bytes)
+            .unwrap();
+        let resp_bytes = restored.dispatch_raw_hmbl(&req_bytes).unwrap();
+        let resp =
+            humbled_protocol::Response::read_from(&mut Cursor::new(&resp_bytes)).unwrap();
+        assert_eq!(resp.status, StatusCode::Ok);
     }
 }
