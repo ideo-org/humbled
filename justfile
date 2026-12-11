@@ -74,7 +74,7 @@ bao-deploy:
 
 # Erase Humbled enclave data on Baochip (never touches Slot 3 dev.key)
 bao-erase port="" force="":
-    uv run --with pyserial python3 tools/hardware/erase_bao.py {{if port != "" { "--port " + port } else { "" }}} {{if force != "" { "--force" } else { "" }}}
+    uv run --offline --with hidapi --with pyserial python3 tools/hardware/erase_bao.py {{if port != "" { "--port " + port } else { "" }}} {{if force != "" { "--force" } else { "" }}}
 
 # Alias for bao-erase
 bao-reset port="" force="": (bao-erase port force)
