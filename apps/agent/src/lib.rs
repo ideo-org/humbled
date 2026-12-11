@@ -361,6 +361,38 @@ impl HostedBackend {
             Ok(loaded)
         }
     }
+
+    fn launch_browser_url(&self, launch_url: &str) {
+        let skip_browser = self.disable_browser_launch
+            || matches!(
+                std::env::var("HUMBLED_NO_BROWSER").as_deref(),
+                Ok("1") | Ok("true")
+            );
+        if skip_browser {
+            return;
+        }
+        #[cfg(target_os = "windows")]
+        {
+            let launched = std::process::Command::new("explorer.exe")
+                .arg(launch_url)
+                .spawn();
+            if launched.is_err() {
+                let _ = std::process::Command::new("cmd")
+                    .args(["/c", "start", "", launch_url])
+                    .spawn();
+            }
+        }
+        #[cfg(target_os = "macos")]
+        {
+            let _ = std::process::Command::new("open").arg(launch_url).spawn();
+        }
+        #[cfg(all(not(target_os = "windows"), not(target_os = "macos")))]
+        {
+            let _ = std::process::Command::new("xdg-open")
+                .arg(launch_url)
+                .spawn();
+        }
+    }
 }
 
 impl AgentBackend for HostedBackend {
@@ -430,16 +462,37 @@ impl AgentBackend for HostedBackend {
                 .list_keys()
                 .map_err(|e| AgentError::BackendUnavailable(e.to_string()))?;
 
-            let matching_key = keys_resp
+            if let Some(matching_key) = keys_resp
                 .keys
                 .iter()
                 .find(|k| k.ssh_wire_blob.as_slice() == wire_public_key)
-                .ok_or(AgentError::KeyNotFound)?;
-
-            (
-                matching_key.fingerprint.clone(),
-                matching_key.comment.clone(),
-            )
+            {
+                (
+                    matching_key.fingerprint.clone(),
+                    matching_key.comment.clone(),
+                )
+            } else {
+                // Hardware-isolated Dabao / HB02 enclaves may return an empty ListKeys
+                // while sealed; fall back to GetPublicKey just like get_identities().
+                let pub_resp = client
+                    .call(Opcode::GetPublicKey, vec![])
+                    .map_err(|e| AgentError::SigningFailed(e.to_string()))?;
+                if pub_resp.status != StatusCode::Ok {
+                    return Err(AgentError::KeyNotFound);
+                }
+                let pub_info: PublicKeyInfo = serde_json::from_slice(&pub_resp.payload)
+                    .map_err(|e| AgentError::SigningFailed(e.to_string()))?;
+                if pub_info.ssh_wire_blob.as_slice() != wire_public_key {
+                    return Err(AgentError::KeyNotFound);
+                }
+                let comment = pub_info
+                    .authorized_keys_line
+                    .split_whitespace()
+                    .nth(2)
+                    .unwrap_or("dabao@humbled-chip")
+                    .to_string();
+                (pub_info.fingerprint, comment)
+            }
         } else {
             let fallback_ids = self.load_ble_fallback_identities()?;
             let (_, comment) = fallback_ids
@@ -645,36 +698,7 @@ impl AgentBackend for HostedBackend {
             }
         });
 
-        let skip_browser = self.disable_browser_launch
-            || matches!(
-                std::env::var("HUMBLED_NO_BROWSER").as_deref(),
-                Ok("1") | Ok("true")
-            );
-        if !skip_browser {
-            #[cfg(target_os = "windows")]
-            {
-                // Direct ShellExecute via explorer.exe (immune to CMD syntax and quoting issues)
-                let launched = std::process::Command::new("explorer.exe")
-                    .arg(&launch_url)
-                    .spawn();
-                if launched.is_err() {
-                    // Fallback: cmd /c start "" <url>
-                    let _ = std::process::Command::new("cmd")
-                        .args(["/c", "start", "", &launch_url])
-                        .spawn();
-                }
-            }
-            #[cfg(target_os = "macos")]
-            {
-                let _ = std::process::Command::new("open").arg(&launch_url).spawn();
-            }
-            #[cfg(all(not(target_os = "windows"), not(target_os = "macos")))]
-            {
-                let _ = std::process::Command::new("xdg-open")
-                    .arg(&launch_url)
-                    .spawn();
-            }
-        }
+        self.launch_browser_url(&launch_url);
 
         let start_time = std::time::Instant::now();
         let timeout = std::time::Duration::from_secs(session_timeout_secs);
