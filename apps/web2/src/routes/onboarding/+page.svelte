@@ -12,12 +12,19 @@
 		generateMockChallenge
 	} from '#lib/stores/api.js';
 	import {
+		COLOR_CATEGORIES,
 		ALL_COLOR_KEYS,
 		ALL_VISUAL_COLORS,
 		CARDINAL_DIRECTIONS,
 		paletteStore,
 		pickRandomFourColors,
-		type CardinalDirection
+		type CardinalDirection,
+		type ColorCategory,
+		RAINBOW_COLOR_KEYS,
+		EXTENDED_COLOR_KEYS,
+		hexToRgb,
+		rgbToHex,
+		normalizeHex
 	} from '#lib/stores/palette.svelte.js';
 	import { deviceStore } from '#lib/stores/device.svelte.js';
 	import { relayStore } from '#lib/stores/relay.svelte.js';
@@ -32,27 +39,26 @@
 
 	// Step 1: Color Selection (ephemeral in-memory only; never stored in localStorage)
 	let colorShufflePulse = $state<number>(0);
-	let colorBlindFilter = $state<boolean>(false);
+	let selectedCategory = $state<ColorCategory>('rainbow');
+	let showAllColors = $state<boolean>(false);
 	let draftCustomHex = $state<string>('#64748B');
 	let draftCustomName = $state<string>('');
-	const CVD_SAFE_COLOR_KEYS = [
-		'yellow',
-		'blue',
-		'teal',
-		'orange',
-		'indigo',
-		'pink',
-		'coral',
-		'purple',
-		'slate',
-		'sky',
-		'magenta',
-		'brown'
-	] as const;
-	const visibleColorKeys = $derived([
-		...(colorBlindFilter ? [...CVD_SAFE_COLOR_KEYS] : ALL_COLOR_KEYS),
-		...paletteStore.customColors.map((c) => c.key)
-	]);
+	let draftCustomRgb = $derived.by(() => {
+		const [r, g, b] = hexToRgb(draftCustomHex);
+		return { r, g, b };
+	});
+	// Category filter for progressive disclosure
+	const visibleColorKeys = $derived.by(() => {
+		if (showAllColors) {
+			// Show all 16 colors + custom
+			return [...RAINBOW_COLOR_KEYS, ...EXTENDED_COLOR_KEYS, ...paletteStore.customColors.map((c) => c.key)];
+		}
+		// Show only selected category
+		const categoryKeys = [...COLOR_CATEGORIES[selectedCategory].keys];
+		// Include any custom colors user added
+		const customKeys = paletteStore.customColors.map((c) => c.key);
+		return [...categoryKeys, ...customKeys];
+	});
 
 	// Step 2: One-Time Memorized Direction Legend
 	let legendSpinCount = $state<number>(0);
@@ -169,29 +175,22 @@
 
 	function pickFourRandom() {
 		colorShufflePulse++;
-		if (colorBlindFilter) {
-			const pool = [...CVD_SAFE_COLOR_KEYS];
-			for (let i = pool.length - 1; i > 0; i--) {
-				const j = Math.floor(Math.random() * (i + 1));
-				[pool[i], pool[j]] = [pool[j], pool[i]];
-			}
-			paletteStore.setSelectedFour(pool.slice(0, 4));
-		} else {
-			paletteStore.setSelectedFour(pickRandomFourColors());
+		// Pick from currently visible category or all colors
+		const pool = showAllColors 
+			? [...ALL_COLOR_KEYS]
+			: [...COLOR_CATEGORIES[selectedCategory].keys];
+		// Shuffle and pick 4
+		for (let i = pool.length - 1; i > 0; i--) {
+			const j = Math.floor(Math.random() * (i + 1));
+			[pool[i], pool[j]] = [pool[j], pool[i]];
 		}
+		paletteStore.setSelectedFour(pool.slice(0, 4));
 	}
 
-	function handleColorBlindToggle() {
-		if (colorBlindFilter) {
-			const cvdSet = new Set<string>([
-				...CVD_SAFE_COLOR_KEYS,
-				...paletteStore.customColors.map((c) => c.key)
-			]);
-			const invalidSelected = paletteStore.selectedColors.some((c) => !cvdSet.has(c));
-			if (invalidSelected || paletteStore.selectedColors.length < 4) {
-				pickFourRandom();
-			}
-		}
+	function handleRgbChange(channel: 'r' | 'g' | 'b', value: string) {
+		const num = Math.max(0, Math.min(255, parseInt(value) || 0));
+		const newRgb = { ...draftCustomRgb, [channel]: num };
+		draftCustomHex = rgbToHex(newRgb.r, newRgb.g, newRgb.b);
 	}
 
 	function handleAddCustomColor() {
@@ -729,14 +728,49 @@ humbled ssh user@your-server</pre>
 						</button>
 					</div>
 
-					<!-- Light-Background 16-Color Picker for Clear Color Perception -->
-					{#key colorShufflePulse}
+					<!-- Category Filter Bar -->
+					<div class="flex flex-wrap items-center gap-2 p-3 rounded-xl border border-slate-200 bg-white">
+						{#each Object.entries(COLOR_CATEGORIES) as [catKey, catInfo] (catKey)}
+							<button
+								type="button"
+								onclick={() => {
+									selectedCategory = catKey as ColorCategory;
+									showAllColors = false;
+								}}
+								class="px-3 py-1.5 rounded-lg border text-xs font-mono font-semibold transition-all cursor-pointer flex items-center gap-1.5 {selectedCategory === catKey && !showAllColors
+									? 'bg-primary text-white border-primary shadow-sm'
+									: 'bg-slate-50 border-slate-200 text-slate-700 hover:border-slate-400'}"
+							>
+								<span>{catInfo.label}</span>
+							</button>
+						{/each}
+						<div class="ml-auto">
+							<button
+								type="button"
+								onclick={() => (showAllColors = !showAllColors)}
+								class="px-3 py-1.5 rounded-lg border text-xs font-mono font-semibold transition-all cursor-pointer flex items-center gap-1.5 {showAllColors
+									? 'bg-slate-800 text-white border-slate-800 shadow-sm'
+									: 'bg-slate-50 border-slate-200 text-slate-700 hover:border-slate-400'}"
+							>
+								<span>📋 All {ALL_COLOR_KEYS.length} Hues</span>
+							</button>
+						</div>
+					</div>
+
+					<!-- Light-Background Color Picker for Clear Color Perception -->
+					{#key colorShufflePulse + selectedCategory + showAllColors}
 						<div
 							in:fade={{ duration: 150 }}
 							class="rounded-2xl border border-slate-200 bg-[#f8fafc] text-slate-900 p-4 sm:p-5 shadow-inner space-y-4"
 						>
 							<div class="flex flex-wrap items-center justify-between gap-2 text-[11px] font-mono text-slate-600">
-								<span>Light Canvas Preview • {visibleColorKeys.length} Hues + Custom Color Builder</span>
+								<span>
+									{#if showAllColors}
+										📋 Full 16-Hue Palette
+									{:else}
+										{COLOR_CATEGORIES[selectedCategory].label} — {COLOR_CATEGORIES[selectedCategory].description}
+									{/if}
+								</span>
 								<div class="flex flex-wrap items-center gap-1.5">
 									{#each paletteStore.selectedColors as sKey (sKey)}
 										{@const sMeta = paletteStore.getColorMeta(sKey)}
@@ -785,65 +819,60 @@ humbled ssh user@your-server</pre>
 									</button>
 								{/each}
 
-								<!-- Always-ready Blank Custom Color Slot -->
-								<div class="p-2.5 rounded-xl border-2 border-dashed border-slate-300 bg-white/80 flex flex-col gap-2 col-span-2 sm:col-span-2">
-									<div class="flex items-center gap-2">
-										<input
-											type="color"
-											aria-label="Choose custom color"
-											title="Choose custom color"
-											bind:value={draftCustomHex}
-											class="h-8 w-10 rounded border border-slate-300 bg-transparent p-0 cursor-pointer shrink-0"
-										/>
-										<input
-											type="text"
-											bind:value={draftCustomName}
-											maxlength={24}
-											placeholder="Name your color (e.g. Graphite)..."
-											onkeydown={(e) => {
-												if (e.key === 'Enter') {
-													e.preventDefault();
-													handleAddCustomColor();
-												}
-											}}
-											class="min-w-0 flex-1 px-2.5 py-1.5 rounded-lg border border-slate-200 bg-slate-50 text-xs font-mono text-slate-900 placeholder:text-slate-400 focus:outline-none focus:border-primary"
-										/>
-										<button
-											type="button"
-											onclick={handleAddCustomColor}
-											class="px-3 py-1.5 rounded-lg bg-slate-900 hover:bg-slate-800 text-white text-xs font-mono font-semibold cursor-pointer shrink-0 transition-colors"
-										>
-											+ Add &amp; Pick
-										</button>
+								<!-- Enhanced Custom Color Builder -->
+								<div class="p-3 rounded-xl border-2 border-dashed border-slate-300 bg-white/80 flex flex-col gap-3 col-span-2 sm:col-span-4">
+									<div class="text-xs font-mono font-bold text-slate-700">🎨 Custom Color Builder</div>
+									<div class="grid grid-cols-2 sm:grid-cols-5 gap-2">
+										<!-- Color Picker + Preview -->
+										<div class="flex items-center gap-2">
+											<input type="color" bind:value={draftCustomHex}
+												class="h-9 w-10 rounded border border-slate-300 bg-transparent p-0 cursor-pointer shrink-0" />
+											<div class="h-9 w-9 rounded border border-black/10" style="background-color: {draftCustomHex};"></div>
+										</div>
+										<!-- Hex -->
+										<div class="flex flex-col gap-0.5">
+											<label class="text-[9px] font-mono text-slate-500 uppercase">Hex</label>
+											<input type="text" bind:value={draftCustomHex} maxlength={7} placeholder="#64748B"
+												class="px-2 py-1.5 rounded-lg border border-slate-200 bg-slate-50 text-xs font-mono text-slate-900 uppercase focus:outline-none focus:border-primary w-full" />
+										</div>
+										<!-- RGB -->
+										<div class="flex gap-1">
+											<div class="flex flex-col gap-0.5 flex-1">
+												<label class="text-[9px] font-mono text-red-500">R</label>
+												<input type="number" min={0} max={255} value={draftCustomRgb.r}
+													oninput={(e) => handleRgbChange('r', (e.target as HTMLInputElement).value)}
+													class="px-1.5 py-1.5 rounded border border-slate-200 bg-slate-50 text-xs font-mono text-center w-full" />
+											</div>
+											<div class="flex flex-col gap-0.5 flex-1">
+												<label class="text-[9px] font-mono text-green-600">G</label>
+												<input type="number" min={0} max={255} value={draftCustomRgb.g}
+													oninput={(e) => handleRgbChange('g', (e.target as HTMLInputElement).value)}
+													class="px-1.5 py-1.5 rounded border border-slate-200 bg-slate-50 text-xs font-mono text-center w-full" />
+											</div>
+											<div class="flex flex-col gap-0.5 flex-1">
+												<label class="text-[9px] font-mono text-blue-600">B</label>
+												<input type="number" min={0} max={255} value={draftCustomRgb.b}
+													oninput={(e) => handleRgbChange('b', (e.target as HTMLInputElement).value)}
+													class="px-1.5 py-1.5 rounded border border-slate-200 bg-slate-50 text-xs font-mono text-center w-full" />
+											</div>
+										</div>
+										<!-- Name + Add -->
+										<div class="flex gap-1.5">
+											<input type="text" bind:value={draftCustomName} maxlength={24} placeholder="Name..."
+												onkeydown={(e) => { if (e.key === 'Enter') { e.preventDefault(); handleAddCustomColor(); } }}
+												class="flex-1 px-2 py-1.5 rounded-lg border border-slate-200 bg-slate-50 text-xs font-mono text-slate-900 focus:outline-none focus:border-primary" />
+											<button type="button" onclick={handleAddCustomColor}
+												class="px-2.5 py-1.5 rounded-lg bg-slate-900 hover:bg-slate-800 text-white text-xs font-mono font-semibold cursor-pointer shrink-0">+ Add</button>
+										</div>
 									</div>
-									<div class="text-[10px] font-mono text-slate-500">
-										Choose custom color ({draftCustomHex.toUpperCase()}) &amp; name it — a fresh blank slot opens after each add.
+									<div class="text-[10px] font-mono text-slate-500 flex items-center gap-2">
+										<code class="bg-slate-100 px-1 rounded">{draftCustomHex.toUpperCase()}</code>
+										<span>RGB({draftCustomRgb.r}, {draftCustomRgb.g}, {draftCustomRgb.b})</span>
 									</div>
 								</div>
 							</div>
 						</div>
 					{/key}
-
-					<div class="p-3.5 rounded-xl border border-outline-variant/50 bg-surface-container-lowest flex flex-wrap items-center justify-between gap-2">
-						<label class="inline-flex items-center gap-2 text-xs font-mono text-on-surface cursor-pointer select-none">
-							<input
-								type="checkbox"
-								bind:checked={colorBlindFilter}
-								onchange={handleColorBlindToggle}
-								class="h-3.5 w-3.5 rounded border-outline-variant accent-primary cursor-pointer"
-							/>
-							<span>I am color blind (filter red/green ambiguity)</span>
-						</label>
-							{#if colorBlindFilter}
-							<span class="px-2.5 py-0.5 rounded-full border border-primary/40 bg-primary/10 text-primary font-mono text-[11px] font-semibold">
-								CVD-Safe Filter Active — {CVD_SAFE_COLOR_KEYS.length} high-contrast hues
-							</span>
-						{:else}
-							<span class="px-2.5 py-0.5 rounded-full border border-outline-variant/60 bg-surface-container text-on-surface-variant font-mono text-[11px]">
-								Showing all {ALL_COLOR_KEYS.length} hues
-							</span>
-						{/if}
-					</div>
 				</div>
 			{:else if step === 2}
 				<div in:fade={{ duration: 180 }} class="space-y-6">
@@ -1083,14 +1112,17 @@ humbled ssh user@your-server</pre>
 						</div>
 
 						{#if sshMinRounds < 2}
-							<div class="p-3 rounded-lg border border-amber-500/40 bg-amber-500/10 text-amber-200 text-xs font-mono leading-relaxed">
-								<strong>Security Warning ({sshMinRounds} round{sshMinRounds === 1 ? '' : 's'}):</strong>
-								1 fixed round carries 20% first-try random guess odds today. We recommend keeping <strong>2+ variadic rounds</strong> (auto-escalating on failures) until optional Trusted Devices &amp; Passkey binding ship.
+							<div class="p-3 rounded-lg border border-amber-500/50 bg-amber-500/20 text-amber-100 text-xs font-mono leading-relaxed flex items-start gap-2">
+								<Icon name="warning" class="w-4 h-4 text-amber-400 shrink-0 mt-0.5" />
+								<span>
+									<strong>Security Warning ({sshMinRounds} round{sshMinRounds === 1 ? '' : 's'}):</strong>
+									1 fixed round carries 20% first-try random guess odds today. We recommend keeping <strong>2+ variadic rounds</strong> (auto-escalating on failures) until optional Trusted Devices &amp; Passkey binding ship.
+								</span>
 							</div>
 						{/if}
 
 						{#if roundTimeoutSecs < 25}
-							<div class="p-3 rounded-lg border border-amber-500/40 bg-amber-500/10 text-amber-200 text-xs font-mono leading-relaxed">
+							<div class="p-3 rounded-lg border border-amber-500/50 bg-amber-500/20 text-amber-100 text-xs font-mono leading-relaxed">
 								<strong>Time-Period Warning ({roundTimeoutSecs}s/round):</strong>
 								Short per-round timers reduce attacker reaction time, but may expire before scanning 64-character grids under stress.
 							</div>
@@ -1186,7 +1218,7 @@ humbled ssh user@your-server</pre>
 					</div>
 
 					{#if isBleBlocked}
-						<div class="p-4 rounded-xl border border-amber-500/40 bg-amber-500/10 text-xs font-mono text-amber-200 flex items-start gap-2.5">
+						<div class="p-4 rounded-xl border border-amber-500/50 bg-amber-500/20 text-xs font-mono text-amber-100 flex items-start gap-2.5">
 							<Icon name="lock" class="w-4 h-4 text-amber-300 shrink-0 mt-0.5" />
 							<span>
 								<strong>USB-C Required for Physical Onboarding:</strong> Connected wirelessly over BLE GATT. Plug Baochip directly via USB-C (<code class="text-on-surface">humbled-signer --hardware</code>) to seal one-time onboarding configuration.
