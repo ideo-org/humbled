@@ -216,7 +216,7 @@
 					</div>
 
 					{#if deviceStore.mode === 'wasm'}
-						<div class="p-3 rounded-xl border border-amber-500/35 bg-amber-500/10 text-[11px] font-mono text-amber-200 leading-relaxed">
+						<div class="p-3 rounded-xl border border-amber-500/45 bg-amber-500/20 text-[11px] font-mono text-amber-100 leading-relaxed">
 							<strong>Simulation Mode:</strong> Running the Rust enclave compiled to WebAssembly in browser RAM. Great for testing 1P* visual challenges and WASM signing — connect USB-C for real Baochip hardware SSH &amp; silicon fault labs.
 						</div>
 					{/if}

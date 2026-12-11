@@ -224,7 +224,7 @@
 		<div class="max-w-md mx-auto space-y-6">
 			<div class="rounded-2xl border border-outline-variant/60 bg-surface-container-low p-6 sm:p-8 shadow-2xl space-y-6">
 				<div class="text-center space-y-3">
-					<div class="inline-flex h-12 w-12 items-center justify-center rounded-xl bg-primary/10 text-primary border border-primary/30 mx-auto">
+					<div class="inline-flex h-12 w-12 items-center justify-center rounded-xl bg-primary/20 text-primary border border-primary/40 mx-auto">
 						<Icon name="lock" class="w-6 h-6" />
 					</div>
 					<div class="space-y-1">
@@ -487,7 +487,7 @@
 	{:else if store.status === 'Error'}
 		<!-- Strictly Single-Use Rejection Screen (No Try Again / Reset) -->
 		<div class="max-w-md mx-auto rounded-2xl border border-error/40 bg-surface-container-low p-7 sm:p-8 text-center space-y-5 shadow-2xl" role="alert">
-			<div class="inline-flex h-12 w-12 items-center justify-center rounded-xl bg-error/10 text-error border border-error/30 mx-auto">
+			<div class="inline-flex h-12 w-12 items-center justify-center rounded-xl bg-error/20 text-error border border-error/40 mx-auto">
 				<Icon name="warning" class="w-6 h-6" />
 			</div>
 

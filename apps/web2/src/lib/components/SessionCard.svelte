@@ -124,9 +124,9 @@
 	<div
 		class="flex items-center justify-between px-4 py-3 rounded-lg border transition-all duration-300
 		{urgency === 'critical'
-			? 'bg-error/10 border-error/40 text-error'
+			? 'bg-error/20 border-error/50 text-error'
 			: urgency === 'warning'
-				? 'bg-amber-500/10 border-amber-500/40 text-amber-200'
+				? 'bg-amber-500/20 border-amber-500/50 text-amber-100'
 				: 'bg-surface-container-lowest border-outline-variant/40 text-on-surface'}"
 	>
 		<div class="flex items-center gap-2.5">
