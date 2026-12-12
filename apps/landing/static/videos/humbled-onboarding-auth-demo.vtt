@@ -1,0 +1,10 @@
+WEBVTT
+
+00:00.000 --> 00:12.000
+Step 1–2: Pick 4 distinct colors and map your private U / D / L / R legend.
+
+00:12.000 --> 00:24.000
+Step 3–4: Enter your 1P* passphrase, verify from memory, and mint + seal your SSH key (HB03).
+
+00:24.000 --> 00:42.200
+Daily SSH: Run `ssh humbled` → solve the 1P* visual challenge → single-use Ed25519 signature released.
