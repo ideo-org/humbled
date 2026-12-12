@@ -29,4 +29,4 @@ For **Humbled-specific** wiring, circuit diagrams, host setup, and firmware cust
 - **Logic Levels:** Strictly **3.3V** (max ~3.63V, up to 12 mA drive). **Not 5V tolerant** — never connect 5V logic directly to Dabao pins.
 - **Pin Pulls:** Internal pull-ups are supported; internal pull-downs are not natively supported in hardware.
 - **UART2 Pins Used by Humbled:** `PB13` (`UART2_RX` / `BIO13`) and `PB14` (`UART2_TX` / `BIO14`) at `1,000,000` baud (`8N1`). See [`../humbled/hardware/README.md`](../humbled/hardware/README.md) for the full ESP32 <-> Dabao circuit diagram.
-- **Developer `Slot 3` Warning:** Developer boards keep `Slot 3` active so custom firmware images can be flashed. Revoking `Slot 3` permanently locks out custom developer images (see [`../audit/004-baochip-dev-chip-security-audit.md`](../audit/004-baochip-dev-chip-security-audit.md)).
+- **Developer `Slot 3` Warning:** Developer boards keep `Slot 3` active so custom firmware images can be flashed. Revoking `Slot 3` permanently locks out custom developer images (see [`../audit/v1/004-baochip-dev-chip-security-audit.md`](../audit/v1/004-baochip-dev-chip-security-audit.md)).

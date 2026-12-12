@@ -55,14 +55,14 @@ After issuing `boot\r` to `/dev/cu.usbmodemZN1ZB01`, Dabao booted into Xous OS (
 
 ## 4. Remediations Implemented
 
-1. **Automatic `boot1` recovery in USB-C host bridge** ([`services/signer/src/dabao_serial.rs`](../../services/signer/src/dabao_serial.rs)):
+1. **Automatic `boot1` recovery in USB-C host bridge** ([`services/signer/src/dabao_serial.rs`](../../../services/signer/src/dabao_serial.rs)):
    - `DabaoSerialHardware::exchange()` detects `boot1` REPL output (`"Commands include:"` + `"boot"`).
    - `DabaoSerialHardware::connect_inner()` automatically issues `boot\r`, waits 2.5s for Xous USB CDC re-enumeration, re-detects the serial port, and retries `query_info()`.
-2. **Single canonical key path (`~/.ssh/humbled.pub`)** ([`apps/agent/src/main.rs`](../../apps/agent/src/main.rs), [`apps/agent/src/lib.rs`](../../apps/agent/src/lib.rs), [`apps/agent/src/bin/humbled.rs`](../../apps/agent/src/bin/humbled.rs), [`apps/agent/src/http_bridge.rs`](../../apps/agent/src/http_bridge.rs), [`apps/agent/tests/v11_ble_tests.rs`](../../apps/agent/tests/v11_ble_tests.rs), [`tools/hardware/authorize_point_llm.sh`](../../tools/hardware/authorize_point_llm.sh)):
+2. **Single canonical key path (`~/.ssh/humbled.pub`)** ([`apps/agent/src/main.rs`](../../../apps/agent/src/main.rs), [`apps/agent/src/lib.rs`](../../../apps/agent/src/lib.rs), [`apps/agent/src/bin/humbled.rs`](../../../apps/agent/src/bin/humbled.rs), [`apps/agent/src/http_bridge.rs`](../../../apps/agent/src/http_bridge.rs), [`apps/agent/tests/v11_ble_tests.rs`](../../../apps/agent/tests/v11_ble_tests.rs), [`tools/hardware/authorize_point_llm.sh`](../../../tools/hardware/authorize_point_llm.sh)):
    - Removed deprecated `demo.pub` export/lookup and standardized on `~/.ssh/humbled.pub` with a clear prompt to `https://app.humbled.ideomind.org/onboarding` when missing in `--ble` mode.
-3. **Onboarding UI clarity** ([`apps/web2/src/routes/onboarding/+page.svelte`](../../apps/web2/src/routes/onboarding/+page.svelte)):
+3. **Onboarding UI clarity** ([`apps/web2/src/routes/onboarding/+page.svelte`](../../../apps/web2/src/routes/onboarding/+page.svelte)):
    - Documented both automatic (`humbled-agent` export on `humbled start` restart) and manual (`Download humbled.pub` → `~/.ssh/humbled.pub`) options.
-4. **Standalone power-bank boot helper (`just bao-bootwait-disable`)** ([`tools/hardware/bao_bootwait_disable.py`](../../tools/hardware/bao_bootwait_disable.py), [`justfile`](../../justfile)):
+4. **Standalone power-bank boot helper (`just bao-bootwait-disable`)** ([`tools/hardware/bao_bootwait_disable.py`](../../../tools/hardware/bao_bootwait_disable.py), [`justfile`](../../../justfile)):
    - Added `just bao-bootwait-disable` to check `bootwait`, issue `bootwait disable`, verify `bootwait is Disable`, and boot into Xous OS from the `boot1` REPL.
 
 ---

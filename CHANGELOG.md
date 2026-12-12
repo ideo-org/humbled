@@ -1,6 +1,20 @@
 # Changelog
 
-All notable milestones in the development of **Humbled** (*"Your laptop can ask. The chip decides."*) are documented here, charting the full progression from host-isolated signing PoC (`v0.1`) to cross-platform pre-hardware release (`v0.7`).
+All notable milestones in the development of **Humbled** (*"Your laptop can ask. The chip decides."*) are documented here, charting the full progression from host-isolated signing PoC (`v0.1`) to the v2 standalone Xous enclave (`humbled-enclave`).
+
+---
+
+## [v2.0.0] — Standalone `humbled-enclave`, `HMBL-HID`, `HB03` KEK Auto-Unseal & ESP32 UART2
+
+### Added
+- **Standalone Xous OS Enclave (`lib/xous-core/apps-dabao/humbled-enclave`):** Extracted the `1P*` state machine out of `dabao-console` into a dedicated swapless Xous process (`~1.17–1.20 MB` `apps.uf2`) with `hardware_key_protection = true` on `target_os = "xous"`.
+- **Binary 64-Byte USB HID (`HMBL-HID` v1) & Chrome WebHID:** Added `crates/protocol/src/hid.rs`, `services/signer/src/dabao_hid.rs`, and `apps/web2/src/lib/hid/transport.ts` (`VID=0x1D50`, `PID=0x6197`, `UsagePage=0xF1D0`), plus `5 ms` multi-packet IN report pacing on Xous and `--serial auto` HID-first probing.
+- **At-Rest RRAM Sealing (`HMBLB001` + `HB02` → `HB03` KEK Auto-Unseal):** Persisted enclave state across RRAM slots `199..264`; evolved from passphrase-derived `HB02` (`Opcode::UnlockVault = 28`) to **`HB03`** sealing both Ed25519 seed and `1P*` passphrase under a hardware Keystore KEK (slot `199`) so users **never** re-enter their passphrase after reboot.
+- **ESP32 BLE ↔ UART2 Listener & Virtual BLE Simulator:** Added `_humbled-enclave-uart2_` listener thread in Xous for `Humbled-ESP32-BLE`, wired `sim/esp32/runner.py` (`localhost:8080`) into `ConnectDeviceModal.svelte` (`BLE Sim`), and enabled BLE onboarding (`isBleBlocked = false`).
+- **Xous Hosted Emulator (`dabao-emu`) & CI:** Added TCP HID bridge (`127.0.0.1:6197`), `.humbled_dabao_emu_rram.bin` persistence shim, `just setup-riscv` / `just bao-build` / `just bao-emu` / `just bao-reset` (HID `Opcode::ResetEnclave`), and `.github/workflows/build-dabao-xous.yml`.
+- **1P\* Escalation, CVD-Safe & Agent Hardening:** Added exponential failure escalation (`0 -> 1 -> 3 -> 7 -> 15 -> 28`), challenge timeout escalation, `cvd_safe` challenge filtering, VIBGYOR + Black/White onboarding palette with manual-only direction mapping, `GetPublicKey` signing fallback in `apps/agent`, and skipped exporting `~/.ssh/humbled.pub` for un-onboarded `dabao@humbled-chip` dev keys.
+
+See [`V2_MIGRATION.md`](V2_MIGRATION.md) and [`docs/audit/v2/`](docs/audit/README.md) for complete commit-by-commit details.
 
 ---
 

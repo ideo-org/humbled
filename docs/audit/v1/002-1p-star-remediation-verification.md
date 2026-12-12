@@ -3,8 +3,8 @@
 - **Verification ID:** `HMB-AUDIT-002`
 - **Date:** 2026-11-29
 - **Audited Baseline Commit:** `95f2142220732b76c5f0dc9bfc5888c4656b86dd` (`95f2142`)
-- **Remediation Status:** **Implemented & Verified on top of `95f2142`** (working tree verified prior to commit due to [`lefthook.yml`](../../lefthook.yml) `post-commit` autopush policy)
-- **Protocol Specification:** [`docs/protocols/1p-star-protocol.md`](../protocols/1p-star-protocol.md)
+- **Remediation Status:** **Implemented & Verified on top of `95f2142`** (working tree verified prior to commit due to [`lefthook.yml`](../../../lefthook.yml) `post-commit` autopush policy)
+- **Protocol Specification:** [`docs/protocols/1p-star-protocol.md`](../../protocols/1p-star-protocol.md)
 
 ---
 
