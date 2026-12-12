@@ -57,13 +57,14 @@
 			const label = meta?.name || key.charAt(0).toUpperCase() + key.slice(1);
 			const shape = meta?.shape || '●';
 
+			const isNearWhite = hex.toUpperCase() === '#FFFFFF';
 			themes[key] = {
 				label,
 				shape,
 				accent: hex,
-				stroke: hex,
-				fill: hexToRgba(hex, 0.14),
-				fillHover: hexToRgba(hex, 0.30),
+				stroke: isNearWhite ? '#94A3B8' : hex,
+				fill: isNearWhite ? 'rgba(241, 245, 249, 0.9)' : hexToRgba(hex, 0.14),
+				fillHover: isNearWhite ? 'rgba(226, 232, 240, 0.95)' : hexToRgba(hex, 0.30),
 				text: meta?.textHex || darkenHex(hex, 0.45)
 			};
 		}

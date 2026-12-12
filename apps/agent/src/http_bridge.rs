@@ -1044,6 +1044,7 @@ fn handle_api_request(
                     serde_json::from_value::<HashMap<String, String>>(v.clone()).ok()
                 });
                 let round_timeout_secs = body.get("round_timeout_secs").and_then(|v| v.as_u64());
+                let cvd_safe = body.get("cvd_safe").and_then(|v| v.as_bool());
                 let res = call_signer_json(
                     &cfg.signer_addr,
                     Opcode::UpdateAuthPolicy,
@@ -1055,6 +1056,7 @@ fn handle_api_request(
                         new_password,
                         palette_colors,
                         round_timeout_secs,
+                        cvd_safe,
                     },
                 );
                 send_rpc_result(stream, res, 403, allowed_origin)
@@ -1082,6 +1084,7 @@ fn handle_api_request(
                     serde_json::from_value::<HashMap<String, String>>(v.clone()).ok()
                 });
                 let round_timeout_secs = body.get("round_timeout_secs").and_then(|v| v.as_u64());
+                let cvd_safe = body.get("cvd_safe").and_then(|v| v.as_bool());
                 let res = call_signer_json(
                     &cfg.signer_addr,
                     Opcode::CompleteOnboarding,
@@ -1093,6 +1096,7 @@ fn handle_api_request(
                         palette_colors,
                         legend,
                         round_timeout_secs,
+                        cvd_safe,
                     },
                 );
                 send_rpc_result(stream, res, 400, allowed_origin)

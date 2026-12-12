@@ -747,6 +747,8 @@ pub struct AuthPolicyInfo {
     pub palette_colors: Option<std::collections::HashMap<String, String>>,
     #[serde(default = "default_round_timeout_secs")]
     pub round_timeout_secs: u64,
+    #[serde(default)]
+    pub cvd_safe: bool,
 }
 
 #[derive(serde::Serialize, serde::Deserialize, Debug, Clone, PartialEq, Eq)]
@@ -764,6 +766,8 @@ pub struct UpdateAuthPolicyPayload {
     pub palette_colors: Option<std::collections::HashMap<String, String>>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub round_timeout_secs: Option<u64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub cvd_safe: Option<bool>,
 }
 
 #[derive(serde::Serialize, serde::Deserialize, Debug, Clone, PartialEq, Eq)]
@@ -781,6 +785,8 @@ pub struct CompleteOnboardingPayload {
     pub legend: Option<std::collections::HashMap<String, String>>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub round_timeout_secs: Option<u64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub cvd_safe: Option<bool>,
 }
 
 #[derive(serde::Serialize, serde::Deserialize, Debug, Clone, PartialEq, Eq)]
@@ -819,7 +825,9 @@ pub struct ActivityStatsResponse {
 
 /// Returns true if `key` is a built-in 1P* color or a valid `custom_<id>` user color key.
 pub fn is_valid_palette_key(key: &str) -> bool {
-    if ALL_1P_STAR_COLORS.iter().any(|(c, _)| *c == key) {
+    if ALL_1P_STAR_COLORS.iter().any(|(c, _)| *c == key)
+        || matches!(key, "black" | "white" | "navy")
+    {
         return true;
     }
     if let Some(rest) = key.strip_prefix("custom_") {
@@ -1344,6 +1352,41 @@ pub fn default_color_hex_map() -> std::collections::HashMap<String, String> {
         .collect()
 }
 
+/// Returns true if two named 1P* palette colors are perceptually confusable under common
+/// color-vision deficiencies (protanopia, deuteranopia, tritanopia).
+pub fn is_cvd_confusable(a: &str, b: &str) -> bool {
+    if a == b {
+        return true;
+    }
+    let pair = if a < b { (a, b) } else { (b, a) };
+    matches!(
+        pair,
+        ("brown", "red")
+            | ("brown", "green")
+            | ("brown", "orange")
+            | ("coral", "orange")
+            | ("coral", "pink")
+            | ("coral", "red")
+            | ("green", "orange")
+            | ("green", "red")
+            | ("green", "teal")
+            | ("indigo", "navy")
+            | ("indigo", "purple")
+            | ("blue", "indigo")
+            | ("blue", "navy")
+            | ("blue", "purple")
+            | ("lime", "yellow")
+            | ("lime", "green")
+            | ("magenta", "pink")
+            | ("magenta", "purple")
+            | ("orange", "red")
+            | ("orange", "yellow")
+            | ("sky", "teal")
+            | ("black", "slate")
+            | ("navy", "slate")
+    )
+}
+
 pub fn default_direction_legend() -> std::collections::HashMap<String, String> {
     let mut map = std::collections::HashMap::new();
     map.insert("yellow".to_string(), "U".to_string());
@@ -1500,8 +1543,43 @@ fn generate_multip_challenge_from_pool<R: rand::Rng>(
     round: u32,
     total_rounds: u32,
     use_multi_hue: bool,
+    grid_chars: Vec<char>,
+    legend: &std::collections::HashMap<String, String>,
+    rng: &mut R,
+) -> (ChallengeData, String) {
+    generate_multip_challenge_from_pool_with_cvd(
+        session_id,
+        challenge_id,
+        payload_digest,
+        key_fingerprint,
+        timeout_remaining_secs,
+        target_char,
+        is_decoy,
+        round,
+        total_rounds,
+        use_multi_hue,
+        grid_chars,
+        legend,
+        false,
+        rng,
+    )
+}
+
+#[allow(clippy::too_many_arguments)]
+fn generate_multip_challenge_from_pool_with_cvd<R: rand::Rng>(
+    session_id: &str,
+    challenge_id: &str,
+    payload_digest: &str,
+    key_fingerprint: &str,
+    timeout_remaining_secs: u64,
+    target_char: char,
+    is_decoy: bool,
+    round: u32,
+    total_rounds: u32,
+    use_multi_hue: bool,
     mut grid_chars: Vec<char>,
     legend: &std::collections::HashMap<String, String>,
+    cvd_safe: bool,
     rng: &mut R,
 ) -> (ChallengeData, String) {
     assert_eq!(
@@ -1564,6 +1642,40 @@ fn generate_multip_challenge_from_pool<R: rand::Rng>(
             }
         }
         color_slots.shuffle(rng);
+
+        // When CVD-safe mode is enabled, never shrink the palette (all 16+ colors remain
+        // uniformly distributed to prevent attacker clues). Instead, ensure `target_char`
+        // never lands on a Skip color that is CVD-confusable with any active legend color.
+        if cvd_safe && !is_decoy {
+            if let Some(t_idx) = grid_chars.iter().position(|&c| c == target_char) {
+                let assigned = color_slots[t_idx];
+                let is_active = legend.contains_key(assigned) && assigned != "skip";
+                let confusable_with_active = !is_active
+                    && legend
+                        .keys()
+                        .filter(|k| k.as_str() != "skip")
+                        .any(|active| is_cvd_confusable(assigned, active));
+                if confusable_with_active {
+                    let safe_indices: Vec<usize> = color_slots
+                        .iter()
+                        .enumerate()
+                        .filter(|&(j, &c)| {
+                            j != t_idx
+                                && ((legend.contains_key(c) && c != "skip")
+                                    || !legend
+                                        .keys()
+                                        .filter(|k| k.as_str() != "skip")
+                                        .any(|active| is_cvd_confusable(c, active)))
+                        })
+                        .map(|(j, _)| j)
+                        .collect();
+                    if !safe_indices.is_empty() {
+                        let swap_j = safe_indices[rng.gen_range(0..safe_indices.len())];
+                        color_slots.swap(t_idx, swap_j);
+                    }
+                }
+            }
+        }
     }
 
     for (&ch, &color) in grid_chars.iter().zip(color_slots.iter()) {
@@ -1671,8 +1783,39 @@ pub fn generate_multip_challenge_with_decoy<R: rand::Rng>(
     legend: &std::collections::HashMap<String, String>,
     rng: &mut R,
 ) -> (ChallengeData, String) {
+    generate_multip_challenge_with_decoy_and_cvd(
+        session_id,
+        challenge_id,
+        payload_digest,
+        key_fingerprint,
+        timeout_remaining_secs,
+        target_char,
+        is_decoy,
+        round,
+        total_rounds,
+        legend,
+        false,
+        rng,
+    )
+}
+
+#[allow(clippy::too_many_arguments)]
+pub fn generate_multip_challenge_with_decoy_and_cvd<R: rand::Rng>(
+    session_id: &str,
+    challenge_id: &str,
+    payload_digest: &str,
+    key_fingerprint: &str,
+    timeout_remaining_secs: u64,
+    target_char: char,
+    is_decoy: bool,
+    round: u32,
+    total_rounds: u32,
+    legend: &std::collections::HashMap<String, String>,
+    cvd_safe: bool,
+    rng: &mut R,
+) -> (ChallengeData, String) {
     let grid_chars = resolve_domain_for_char(target_char);
-    generate_multip_challenge_from_pool(
+    generate_multip_challenge_from_pool_with_cvd(
         session_id,
         challenge_id,
         payload_digest,
@@ -1685,6 +1828,7 @@ pub fn generate_multip_challenge_with_decoy<R: rand::Rng>(
         true,
         grid_chars,
         legend,
+        cvd_safe,
         rng,
     )
 }
@@ -2728,5 +2872,39 @@ Eagp7/dv/A6/Qyk8noDDgO4fO5RNSIRGh0vPbbt3g8BJf+Ub2mqVCiFoDUhbC3YVYqmMqm\n\
             saw_unmapped_skip,
             "Expected unmapped non-legend colors to trigger Skip ('S') even when target char is present"
         );
+    }
+
+    #[test]
+    fn test_cvd_safe_keeps_full_palette_and_avoids_confusable_target_skip() {
+        let mut rng = rand::thread_rng();
+        let mut legend = std::collections::HashMap::new();
+        legend.insert("yellow".to_string(), "U".to_string());
+        legend.insert("blue".to_string(), "D".to_string());
+        legend.insert("orange".to_string(), "L".to_string());
+        legend.insert("black".to_string(), "R".to_string());
+        legend.insert("skip".to_string(), "S".to_string());
+
+        for _ in 0..40 {
+            let (chal, _exp) = generate_multip_challenge_with_decoy_and_cvd(
+                "sess-cvd", "chal-cvd", "deadbeef", "fp", 30, 'r', false, 1, 2, &legend, true,
+                &mut rng,
+            );
+            assert!(chal.color_buckets.len() >= ALL_1P_STAR_COLORS.len());
+            let target_bucket = chal
+                .color_buckets
+                .iter()
+                .find(|(_, chars)| chars.iter().any(|c| c == "r"))
+                .map(|(k, _)| k.as_str())
+                .unwrap();
+            let is_active = legend.contains_key(target_bucket) && target_bucket != "skip";
+            if !is_active {
+                for active in ["yellow", "blue", "orange", "black"] {
+                    assert!(
+                        !is_cvd_confusable(target_bucket, active),
+                        "Target 'r' landed on Skip color {target_bucket}, which is CVD-confusable with active color {active}"
+                    );
+                }
+            }
+        }
     }
 }

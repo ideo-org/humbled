@@ -16,6 +16,8 @@
 		ALL_COLOR_KEYS,
 		ALL_VISUAL_COLORS,
 		CARDINAL_DIRECTIONS,
+		contrastTextHex,
+		findCvdConflicts,
 		paletteStore,
 		pickRandomFourColors,
 		type CardinalDirection,
@@ -41,6 +43,8 @@
 	let colorShufflePulse = $state<number>(0);
 	let selectedCategory = $state<ColorCategory>('rainbow');
 	let showAllColors = $state<boolean>(false);
+	let cvdSafeMode = $state<boolean>(false);
+	const cvdConflicts = $derived(cvdSafeMode ? findCvdConflicts(paletteStore.selectedColors) : []);
 	let draftCustomHex = $state<string>('#64748B');
 	let draftCustomName = $state<string>('');
 	let draftCustomRgb = $derived.by(() => {
@@ -108,15 +112,109 @@
 			: backendOnboarded || paletteStore.wasmOnboarded || Boolean(paletteStore.onboardingSeal?.sealed)
 	);
 	const hasFourColors = $derived(paletteStore.selectedColors.length === 4);
+	const hasAllDirections = $derived(
+		CARDINAL_DIRECTIONS.every((d) => Boolean(paletteStore.directionToColor[d])) &&
+			new Set(CARDINAL_DIRECTIONS.map((d) => paletteStore.directionToColor[d])).size === 4
+	);
 	const passwordChars = $derived(Array.from(passwordInput));
 	const isPasswordValid = $derived(passwordChars.length >= 1 && passwordChars.length <= 64);
 	const verifyTotalRounds = $derived(Math.max(2, passwordChars.length));
 
+	// Live 1P* Brute-Force & Activity Monitor Preview (mirrors services/signer ExponentialThrottle)
+	function computeExponentialRounds(baseRounds: number, failures: number): number {
+		const clampedBase = Math.max(1, Math.min(30, baseRounds));
+		if (failures <= 0) return clampedBase;
+		const penalty = Math.pow(2, Math.min(failures, 6)) - 1;
+		return Math.min(30, clampedBase + penalty);
+	}
+
+	function computeThrottleBackoffSecs(failures: number): number {
+		if (failures <= 0) return 2;
+		return Math.min(60, 2 * Math.pow(2, Math.min(failures, 6)));
+	}
+
+	function formatApproxDuration(seconds: number): string {
+		if (!Number.isFinite(seconds) || seconds >= 3.1536e16) return '> 1B years';
+		if (seconds < 60) return `${Math.max(1, Math.round(seconds))}s`;
+		const mins = seconds / 60;
+		if (mins < 60) return `${mins.toFixed(1)} min`;
+		const hours = mins / 60;
+		if (hours < 24) return `${hours.toFixed(1)} hrs`;
+		const days = hours / 24;
+		if (days < 365) return `${days.toFixed(1)} days`;
+		const years = days / 365;
+		if (years < 1000) return `${years.toFixed(1)} years`;
+		if (years < 1e6) return `${(years / 1000).toFixed(1)}k years`;
+		if (years < 1e9) return `${(years / 1e6).toFixed(1)}M years`;
+		return `${(years / 1e9).toFixed(1)}B+ years`;
+	}
+
+	function formatCombinationCount(n: number): string {
+		if (n < 1000) return n.toFixed(0);
+		if (n < 1e6) return `${(n / 1e3).toFixed(1)}K`;
+		if (n < 1e9) return `${(n / 1e6).toFixed(1)}M`;
+		if (n < 1e12) return `${(n / 1e9).toFixed(1)}B`;
+		if (n < 1e15) return `${(n / 1e12).toFixed(1)}T`;
+		return n.toExponential(2);
+	}
+
+	const effectiveBaseRounds = $derived(
+		Math.min(30, Math.max(sshMinRounds, Math.max(1, passwordChars.length)))
+	);
+
+	const escalationTimeline = $derived.by(() => {
+		const failCounts = [0, 1, 2, 3, 4, 5, 10];
+		return failCounts.map((f) => {
+			const rounds = computeExponentialRounds(effectiveBaseRounds, f);
+			const backoffSecs = computeThrottleBackoffSecs(f);
+			const lockoutSecs = f >= 20 ? 3600 : f >= 10 ? 900 : 0;
+			const sessionWindowSecs = rounds * roundTimeoutSecs;
+			return {
+				failures: f,
+				label: f === 10 ? '10 (Lock)' : `${f} fail${f === 1 ? '' : 's'}`,
+				rounds,
+				backoffSecs,
+				lockoutSecs,
+				sessionWindowSecs
+			};
+		});
+	});
+
+	const liveBruteForceStats = $derived.by(() => {
+		const choicesPerRound = decoyRoundsEnabled ? 5 : 4;
+		const baseCombos = Math.pow(choicesPerRound, effectiveBaseRounds);
+		const escalatedRounds = computeExponentialRounds(effectiveBaseRounds, 5); // 5 fails saturates 1-char -> 30
+		const escalatedCombos = Math.pow(choicesPerRound, escalatedRounds);
+		// Average time per attempt once escalated: 60s throttle backoff + ~2s/round interaction + amortized 15m/10-fail & 1h/20-fail lockouts
+		// 10 failures = 900s lockout (avg +90s/attempt), 20+ failures = 3600s tamper lockout (avg +180s/attempt)
+		const avgSecsPerAttemptAfterEscalation = 60 + escalatedRounds * 2 + 180;
+		const avgCrackSecs = (escalatedCombos / 2) * avgSecsPerAttemptAfterEscalation;
+		const unthrottledBaseSecs = (baseCombos / 2) * 2;
+		const firstFiveAttemptsWindowSecs =
+			computeThrottleBackoffSecs(0) +
+			computeThrottleBackoffSecs(1) +
+			computeThrottleBackoffSecs(2) +
+			computeThrottleBackoffSecs(3) +
+			computeThrottleBackoffSecs(4);
+
+		return {
+			choicesPerRound,
+			baseCombos,
+			escalatedRounds,
+			escalatedCombos,
+			avgCrackSecs,
+			unthrottledBaseSecs,
+			firstFiveAttemptsWindowSecs,
+			sessionWindowBaseSecs: effectiveBaseRounds * roundTimeoutSecs,
+			sessionWindowEscalatedSecs: escalatedRounds * roundTimeoutSecs
+		};
+	});
+
 	const gameTips = $derived<Record<StepNum, { badge: string; title: string; body: string }>>({
 		1: {
-			badge: 'STEP 1 • CHOOSE 4 COLORS OUT OF 12',
+			badge: `STEP 1 • CHOOSE 4 COLORS OUT OF ${ALL_COLOR_KEYS.length}`,
 			title: 'Pick any 4 distinct hues you can easily remember.',
-			body: 'The 1P* grid always shows all 12 hues uniformly. Only you and your Baochip know which 4 hues belong to your secret legend — the other 8 hues mean Skip (S). Nothing is saved to browser storage.'
+			body: `Your 4 colors are only your secret legend — challenge generation uses the full ${ALL_COLOR_KEYS.length}+ color pool (including extra distractor hues). The other colors mean Skip (S). Nothing is saved to browser storage.`
 		},
 		2: {
 			badge: 'STEP 2 • MEMORIZE ONCE (NEVER STORED IN BROWSER)',
@@ -131,7 +229,7 @@
 		4: {
 			badge: 'FINAL CHECK • SOLVE FROM MEMORY & SEAL',
 			title: `Verify ${verifyTotalRounds} rounds from memory before sealing your key.`,
-			body: 'Use your memorized 4-color → direction mapping against the 12-hue light-canvas grid (no legend will be displayed during auth). Once sealed, your secret palette & legend stay locked inside Baochip.'
+			body: `Use your memorized 4-color → direction mapping against the ${ALL_COLOR_KEYS.length}-hue light-canvas grid (no legend will be displayed during auth). Once sealed, your secret palette & legend stay locked inside Baochip.`
 		}
 	});
 
@@ -305,7 +403,8 @@
 					key_comment: keyComment.trim() || 'enterprise@humbled-chip',
 					legend: sealedLegend,
 					palette_colors: { ...paletteStore.hexMap },
-					round_timeout_secs: roundTimeoutSecs
+					round_timeout_secs: roundTimeoutSecs,
+					cvd_safe: cvdSafeMode
 				},
 				relayStore.apiBase
 			);
@@ -344,7 +443,8 @@
 			decoy_rounds_enabled: decoyRoundsEnabled,
 			key_comment: keyComment.trim() || 'wasm-sim@humbled-enclave',
 			legend: sealedLegend,
-			round_timeout_secs: roundTimeoutSecs
+			round_timeout_secs: roundTimeoutSecs,
+			cvd_safe: cvdSafeMode
 		});
 		isSealing = false;
 		if (!wasmRes.ok || !wasmRes.data) {
@@ -658,7 +758,7 @@ humbled ssh user@your-server</pre>
 					Initialize Your Dabao Key
 				</h2>
 				<p class="text-xs sm:text-sm text-on-surface-variant">
-					Pick 4 colors from 12, memorize your direction legend, set your 1P* passphrase, and seal them into Baochip once.
+					Pick 4 colors from {ALL_COLOR_KEYS.length}, memorize your direction legend, set your 1P* passphrase, and seal them into Baochip once.
 				</p>
 			</div>
 
@@ -744,7 +844,23 @@ humbled ssh user@your-server</pre>
 								<span>{catInfo.label}</span>
 							</button>
 						{/each}
-						<div class="ml-auto">
+						<div class="ml-auto flex items-center gap-2">
+							<label class="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border text-xs font-mono font-semibold cursor-pointer transition-all {cvdSafeMode
+								? 'bg-emerald-600 text-white border-emerald-600 shadow-sm'
+								: 'bg-slate-50 border-slate-200 text-slate-700 hover:border-slate-400'}">
+								<input
+									type="checkbox"
+									bind:checked={cvdSafeMode}
+									onchange={() => {
+										if (cvdSafeMode) {
+											selectedCategory = 'cvdSafe';
+											showAllColors = false;
+										}
+									}}
+									class="sr-only"
+								/>
+								<span>♿ Color Blind Safe Mode {cvdSafeMode ? 'ON' : 'OFF'}</span>
+							</label>
 							<button
 								type="button"
 								onclick={() => (showAllColors = !showAllColors)}
@@ -756,6 +872,20 @@ humbled ssh user@your-server</pre>
 							</button>
 						</div>
 					</div>
+
+					{#if cvdSafeMode}
+						<div class="p-3 rounded-xl border border-emerald-300 bg-emerald-50 text-xs font-mono text-emerald-950 space-y-1">
+							<div class="font-bold">♿ Color-Blind-Safe Evaluation Enabled (Full {ALL_COLOR_KEYS.length}+ Hue Grid Preserved)</div>
+							<p class="text-[11px] text-emerald-900">
+								All {ALL_COLOR_KEYS.length}+ hues still render uniformly during challenges so attackers never get a palette-size clue, while your target character is never placed on a Skip color confusable with your 4 legend hues.
+							</p>
+							{#if cvdConflicts.length > 0}
+								<p class="text-[11px] font-bold text-amber-700">
+									⚠ Confusable active colors selected ({cvdConflicts.join(', ')}). Pick 4 mutually distinct hues from the Color Blind Safe tab.
+								</p>
+							{/if}
+						</div>
+					{/if}
 
 					<!-- Light-Background Color Picker for Clear Color Perception -->
 					{#key colorShufflePulse + selectedCategory + showAllColors}
@@ -776,8 +906,8 @@ humbled ssh user@your-server</pre>
 										{@const sMeta = paletteStore.getColorMeta(sKey)}
 										{#if sMeta}
 											<span
-												class="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-bold text-white shadow-sm"
-												style="background-color: {sMeta.hex};"
+												class="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-bold shadow-sm"
+												style="background-color: {sMeta.hex}; color: {contrastTextHex(sMeta.hex)};"
 											>
 												{sMeta.name}
 											</span>
@@ -803,8 +933,8 @@ humbled ssh user@your-server</pre>
 											: ''}
 									>
 										<span
-											class="h-9 w-9 rounded-lg shrink-0 flex items-center justify-center text-white font-bold text-sm shadow-sm border border-black/10"
-											style="background-color: {activeHex};"
+											class="h-9 w-9 rounded-lg shrink-0 flex items-center justify-center font-bold text-sm shadow-sm border border-black/10"
+											style="background-color: {activeHex}; color: {contrastTextHex(activeHex)};"
 										>
 											{selected ? '✓' : ''}
 										</span>
@@ -876,52 +1006,49 @@ humbled ssh user@your-server</pre>
 				</div>
 			{:else if step === 2}
 				<div in:fade={{ duration: 180 }} class="space-y-6">
-					<div class="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-						<div class="space-y-1">
-							<h3 class="text-sm font-bold font-mono uppercase tracking-wider text-on-surface">
-								2. Assign &amp; Memorize Your 4-Color Direction Legend
-							</h3>
-							<p class="text-xs text-on-surface-variant">
-								Assign each of your 4 chosen colors to <strong class="text-on-surface">Up, Down, Left, Right</strong> and memorize it. This mapping is sealed inside Baochip once and never stored or displayed again.
-							</p>
-						</div>
-
-						<button
-							type="button"
-							onclick={shuffleDirections}
-							class="px-4 py-2 rounded-xl bg-primary-container hover:bg-primary text-on-primary-container font-mono text-xs font-semibold transition-all cursor-pointer flex items-center gap-2 active:scale-95 shrink-0"
-						>
-							<span class="inline-block transition-transform duration-300" style="transform: rotate({legendSpinCount * 180}deg);">↻</span>
-							<span>Shuffle Directions</span>
-						</button>
+					<div class="space-y-1">
+						<h3 class="text-sm font-bold font-mono uppercase tracking-wider text-on-surface">
+							2. Assign &amp; Memorize Your 4-Color Direction Legend
+						</h3>
+						<p class="text-xs text-on-surface-variant">
+							Manually assign each of your 4 chosen colors to <strong class="text-on-surface">Up, Down, Left, Right</strong> and memorize it. All 4 directions must be assigned before continuing.
+						</p>
 					</div>
 
 					<!-- Light-Background Direction-to-Color Mapping Selector -->
 					<div class="rounded-2xl border border-slate-200 bg-[#f8fafc] text-slate-900 p-4 sm:p-5 space-y-4">
 						<div class="flex flex-wrap items-center justify-between gap-2 text-[11px] font-mono text-slate-600">
 							<span>One-Time Human Memorization • Light Canvas</span>
-							<span class="text-amber-700 font-semibold">Not saved to browser storage</span>
+							<span class="text-amber-700 font-semibold">
+								{hasAllDirections ? 'All 4 directions assigned (not saved to browser storage)' : 'Select a unique color for each direction'}
+							</span>
 						</div>
 
 						<div class="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
 							{#each CARDINAL_DIRECTIONS as dir (dir)}
 								{@const assignedKey = paletteStore.directionToColor[dir]}
-								{@const assignedMeta = paletteStore.getColorMeta(assignedKey) || ALL_VISUAL_COLORS.yellow}
-								{@const assignedHex = assignedMeta.hex}
+								{@const assignedMeta = assignedKey ? paletteStore.getColorMeta(assignedKey) : undefined}
+								{@const assignedHex = assignedMeta?.hex || '#CBD5E1'}
 								<div
-									class="p-4 rounded-xl border-2 bg-white space-y-3 shadow-sm"
+									class="p-4 rounded-xl border-2 bg-white space-y-3 shadow-sm {assignedMeta ? '' : 'border-dashed'}"
 									style="border-color: {assignedHex};"
 								>
 									<div class="flex items-center justify-between gap-2">
 										<span class="font-mono text-sm font-bold text-slate-900">
 											{dirInfo[dir].arrow} {dirInfo[dir].label} ({dir})
 										</span>
-										<span
-											class="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-xs font-mono font-bold text-white"
-											style="background-color: {assignedHex};"
-										>
-											<span>{assignedMeta.name}</span>
-										</span>
+										{#if assignedMeta}
+											<span
+												class="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-xs font-mono font-bold border border-black/15"
+												style="background-color: {assignedHex}; color: {contrastTextHex(assignedHex)};"
+											>
+												<span>{assignedMeta.name}</span>
+											</span>
+										{:else}
+											<span class="inline-flex items-center px-2.5 py-1 rounded-full text-[11px] font-mono font-semibold bg-slate-100 text-slate-500 border border-slate-200">
+												Unassigned
+											</span>
+										{/if}
 									</div>
 
 									<div class="grid grid-cols-4 gap-1.5">
@@ -933,10 +1060,10 @@ humbled ssh user@your-server</pre>
 												type="button"
 												onclick={() => paletteStore.assignDirectionColor(dir, cKey)}
 												class="px-2 py-1.5 rounded-lg border text-[11px] font-mono font-semibold flex items-center justify-center gap-1.5 cursor-pointer transition-all {isAssigned
-													? 'text-white shadow-sm'
+													? 'shadow-sm'
 													: 'bg-slate-50 border-slate-200 text-slate-700 hover:border-slate-400'}"
 												style={isAssigned
-													? `background-color: ${cHex}; border-color: ${cHex};`
+													? `background-color: ${cHex}; border-color: ${cHex}; color: ${contrastTextHex(cHex)};`
 													: ''}
 												title="Assign {cMeta.name} to {dirInfo[dir].label}"
 											>
@@ -1002,7 +1129,7 @@ humbled ssh user@your-server</pre>
 										{sample}
 									</button>
 								{/each}
-								<span class="ml-auto text-primary">{passwordChars.length} chars</span>
+								<span class="ml-auto text-primary">{passwordChars.length} {passwordChars.length === 1 ? 'char' : 'chars'}</span>
 							</div>
 						</div>
 
@@ -1133,6 +1260,105 @@ humbled ssh user@your-server</pre>
 							Optional <strong class="text-on-surface">Trusted Devices &amp; WebAuthn Passkeys</strong> (<strong class="text-on-surface">Add Trusted Device</strong>, wrapped local workstation secrets, or optional 2FA) will let you further lock down the chip if desired.
 						</div>
 					</div>
+
+					<!-- Live 1P* Brute-Force Resistance & Activity Monitor Preview -->
+					<div class="p-4 sm:p-5 rounded-2xl border border-primary/35 bg-surface-container-lowest space-y-4 shadow-sm">
+						<div class="flex flex-wrap items-center justify-between gap-2">
+							<div class="flex items-center gap-2">
+								<span class="h-2.5 w-2.5 rounded-full bg-emerald-500 animate-pulse"></span>
+								<span class="font-mono text-xs font-bold uppercase tracking-wider text-on-surface">
+									Live Activity Monitor &amp; Brute-Force Resistance
+								</span>
+							</div>
+							<span class="px-2.5 py-0.5 rounded-full bg-primary/10 border border-primary/30 text-[10px] font-mono font-semibold text-primary">
+								{passwordChars.length || 1}-char • {effectiveBaseRounds}→{liveBruteForceStats.escalatedRounds} rounds
+							</span>
+						</div>
+
+						<!-- Live Approx Time to Brute Force -->
+						<div class="grid grid-cols-1 sm:grid-cols-3 gap-3">
+							<div class="p-3 rounded-xl border border-outline-variant/50 bg-surface-container/40 space-y-1">
+								<div class="text-[10px] font-mono uppercase tracking-wider text-on-surface-variant">
+									Approx. Brute-Force Time (1P* Live)
+								</div>
+								<div class="text-lg font-bold font-mono text-emerald-500">
+									{formatApproxDuration(liveBruteForceStats.avgCrackSecs)}
+								</div>
+								<div class="text-[10px] font-mono text-on-surface-variant">
+									{formatCombinationCount(liveBruteForceStats.escalatedCombos)} combos @ {liveBruteForceStats.escalatedRounds} rounds + lockouts
+								</div>
+							</div>
+
+							<div class="p-3 rounded-xl border border-outline-variant/50 bg-surface-container/40 space-y-1">
+								<div class="text-[10px] font-mono uppercase tracking-wider text-on-surface-variant">
+									Exponential Round Escalation
+								</div>
+								<div class="text-lg font-bold font-mono text-primary">
+									{effectiveBaseRounds} → {liveBruteForceStats.escalatedRounds} rounds
+								</div>
+								<div class="text-[10px] font-mono text-on-surface-variant">
+									2^f - 1 penalty (+1, +3, +7, +15, +28) in 5 fails
+								</div>
+							</div>
+
+							<div class="p-3 rounded-xl border border-outline-variant/50 bg-surface-container/40 space-y-1">
+								<div class="text-[10px] font-mono uppercase tracking-wider text-on-surface-variant">
+									Challenge Request Timeout
+								</div>
+								<div class="text-lg font-bold font-mono text-on-surface">
+									{liveBruteForceStats.sessionWindowBaseSecs}s → {liveBruteForceStats.sessionWindowEscalatedSecs}s
+								</div>
+								<div class="text-[10px] font-mono text-on-surface-variant">
+									{roundTimeoutSecs}s/round · timeouts also escalate!
+								</div>
+							</div>
+						</div>
+
+						<!-- Activity-Monitor-Style Escalation Bar Chart -->
+						<div class="p-3.5 rounded-xl border border-outline-variant/40 bg-surface-container/25 space-y-2.5">
+							<div class="flex flex-wrap items-center justify-between gap-2 text-[10px] font-mono text-on-surface-variant">
+								<span class="uppercase font-semibold">Activity Monitor Preview: Rounds &amp; Backoff per Failure</span>
+								<span>Step-down on valid auth: 30 → 10 → 5 → 3 → 2</span>
+							</div>
+
+							<div class="grid grid-cols-7 gap-1.5 items-end h-24 pt-2">
+								{#each escalationTimeline as pt (pt.failures)}
+									{@const heightPct = Math.max(18, Math.round((pt.rounds / 30) * 100))}
+									<div class="flex flex-col items-center gap-1 h-full justify-end">
+										<span class="text-[9px] font-mono font-bold {pt.rounds >= 30 ? 'text-red-400' : pt.rounds >= 9 ? 'text-amber-400' : 'text-primary'}">
+											{pt.rounds}r
+										</span>
+										<div
+											class="w-full rounded-t transition-all duration-300 {pt.lockoutSecs > 0 ? 'bg-red-500/85' : pt.rounds >= 15 ? 'bg-amber-500/85' : 'bg-primary/80'}"
+											style="height: {heightPct}%"
+											title="{pt.label}: {pt.rounds} rounds, {pt.backoffSecs}s backoff, {pt.sessionWindowSecs}s timeout"
+										></div>
+										<span class="text-[9px] font-mono text-on-surface-variant truncate max-w-full">
+											{pt.label}
+										</span>
+									</div>
+								{/each}
+							</div>
+
+							<div class="flex flex-wrap items-center justify-between gap-2 text-[10px] font-mono text-on-surface-variant pt-1 border-t border-outline-variant/30">
+								<span>Backoff: 2s → 4s → 8s → 16s → 32s → 60s</span>
+								<span>Lockouts: 15m @ 10 fails · 1h tamper @ 20 fails</span>
+							</div>
+						</div>
+
+						<!-- Password Length Non-Disclosure Notice -->
+						<div class="p-3.5 rounded-xl border border-emerald-500/35 bg-emerald-500/10 text-xs text-on-surface-variant leading-relaxed flex items-start gap-2.5">
+							<Icon name="shield" class="w-4 h-4 text-emerald-500 shrink-0 mt-0.5" />
+							<div class="space-y-1">
+								<div class="font-mono text-[11px] font-bold uppercase tracking-wider text-emerald-500">
+									Password Length Is Never Disclosed
+								</div>
+								<p>
+									1P* pads even a <strong class="text-on-surface">1-letter password</strong> to <code class="font-mono text-primary">{sshMinRounds}+</code> variadic rounds, indexes characters cyclically, and injects <strong class="text-on-surface">Skip (S)</strong> decoys. An attacker <strong class="text-on-surface">never learns your password length</strong> — so they cannot target a shorter search space or deduce how much strengthening is protecting your key.
+								</p>
+							</div>
+						</div>
+					</div>
 				</div>
 			{:else if step === 4}
 				<div in:fade={{ duration: 180 }} class="space-y-6">
@@ -1213,7 +1439,7 @@ humbled ssh user@your-server</pre>
 							Once you click <strong class="text-on-surface">Mint SSH Key &amp; Seal Device</strong>, your passphrase, chosen 4 colors, and direction mapping are sealed inside Baochip and wiped from browser memory. Neither Onboarding.app nor 1P* Auth.app will ever show them again.
 						</p>
 						<p>
-							<strong class="text-on-surface">Anti-Brute-Force Escalation:</strong> Rounds are variadic (starting at <code class="font-mono text-primary">2+</code>, latching <code class="font-mono text-primary">+1</code> per failure up to <code class="font-mono text-primary">30 rounds / 5^30</code> with zero time reset, stepping down exponentially per cleared login e.g. <code class="font-mono text-primary">30 → 10 → 5 → 3 → 2</code>).
+							<strong class="text-on-surface">Anti-Brute-Force Escalation:</strong> Rounds are variadic (starting at <code class="font-mono text-primary">2+</code>, escalating exponentially <code class="font-mono text-primary">+1, +3, +7, +15, +28</code> per failure or timed-out challenge up to <code class="font-mono text-primary">30 rounds / 5^30</code> with zero time reset, stepping down exponentially per cleared login e.g. <code class="font-mono text-primary">30 → 10 → 5 → 3 → 2</code>). Password length is never disclosed.
 						</p>
 					</div>
 
@@ -1262,7 +1488,7 @@ humbled ssh user@your-server</pre>
 				{#if step < 4}
 					<button
 						type="button"
-						disabled={step === 1 && !hasFourColors}
+						disabled={(step === 1 && !hasFourColors) || (step === 2 && !hasAllDirections)}
 						onclick={() => (step = (step + 1) as StepNum)}
 						class="px-5 py-2 rounded-lg bg-primary-container hover:bg-primary disabled:opacity-45 text-on-primary-container font-mono text-xs font-semibold cursor-pointer transition-colors"
 					>

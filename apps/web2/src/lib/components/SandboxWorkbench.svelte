@@ -81,11 +81,11 @@
 
 	function getStrengthLevel(entropyBits: number, passphraseLength: number): { level: string; color: string; bgColor: string; percent: number; rating: number; oddsDesc: string } {
 		// Based on entropy bits (each char = 2 bits in 1P*)
-		// Key protection: 1 failure = +1 round, 10 fails lockout for 15min
-		// Even 1-char has substantial protection via exponential round scaling
+		// Key protection: exponential escalation (0 -> +1 -> +3 -> +7 -> +15 -> 30 rounds), 10 fails lockout for 15min
+		// Even 1-char has substantial protection via exponential round scaling + hidden length
 		if (entropyBits === 0) return { level: 'None', color: 'text-gray-500', bgColor: 'bg-gray-500', percent: 0, rating: 0, oddsDesc: '—' };
-		// 1 char (2 bits): base 2 rounds, +1 round per failure → 12 rounds at lockout
-		if (entropyBits <= 2) return { level: 'Protected', color: 'text-yellow-500', bgColor: 'bg-yellow-500', percent: 30, rating: 3, oddsDesc: '2→12 rounds after 10 fails' };
+		// 1 char (2 bits): base 2 rounds, exponential escalation -> 30 rounds in 5 fails
+		if (entropyBits <= 2) return { level: 'Protected', color: 'text-yellow-500', bgColor: 'bg-yellow-500', percent: 35, rating: 3, oddsDesc: '2→30 rounds in 5 fails' };
 		// 2-4 chars: base rounds = chars, scales with failures
 		if (entropyBits < 10) return { level: 'Strong', color: 'text-green-500', bgColor: 'bg-green-500', percent: 55, rating: 4, oddsDesc: 'scaling rounds on failure' };
 		if (entropyBits < 20) return { level: 'Very Strong', color: 'text-emerald-500', bgColor: 'bg-emerald-500', percent: 80, rating: 5, oddsDesc: 'high round counts' };
@@ -112,10 +112,12 @@
 		return `${(n / 1e12).toFixed(1)}T`;
 	}
 
-	// Compute rounds after N failures (1P* exponential scaling)
+	// Compute rounds after N failures (1P* exponential scaling: 2^f - 1 penalty rounds)
 	function computeRoundsAfterFailures(passphraseLen: number, failures: number): number {
 		const base = Math.max(2, passphraseLen); // min 2 rounds, or passphrase length
-		return Math.min(30, base + failures); // cap at 30 rounds max
+		if (failures <= 0) return Math.min(30, base);
+		const penalty = Math.pow(2, Math.min(failures, 6)) - 1;
+		return Math.min(30, base + penalty); // cap at 30 rounds max
 	}
 
 	// Session config: 30s timeout, ~2s per round
