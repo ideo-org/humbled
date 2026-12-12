@@ -27,6 +27,7 @@ Hardware-backed authentication systems only deserve trust when their protocol as
 | **[v2-001](v2/001-dabao-console-and-hid-migration-audit.md)** | 2026-12-11 | `dabao-console` -> `humbled-enclave` | `dabao-console` 16-entry CDC queue stall, `1024`-byte `println!` truncation, swapless SRAM budget (`1.54 MB` -> `1.2 MB`), extraction to standalone Xous app + `HMBL-HID` (`0x1D50:0x6197`) | **Architectural migration complete** (`dabao-emu` PASS; physical `hid_read` fixed in `v2-002`) |
 | **[v2-002](v2/002-usb-hid-multipacket-overflow-and-rram-persistence.md)** | 2026-12-11 | `b4578eb25` (`xous-core`) | Physical silicon `GetPublicKey` (`10` packets) timeout after `seq=7` due to `u2f.write_report().ok()` FIFO overflow; fixed with `5 ms` IN pacing & verified RRAM persistence across hardware `RESET` | **Resolved & Verified on Silicon** (`2659/2659` blocks, persistent identity across `RESET`) |
 | **[v2-003](v2/003-v2-final-1p-star-and-silicon-security-audit.md)** | 2026-12-13 | Final v2 Audit (`b18da92`+) | `1P*` anti-correlation, `Begin*`/`CancelRequest` burst & lockout limiting, brute-force math (`1`-char vs `5+`-char), TRNG & `HB03` devchip key isolation | **Challenge limiting fixed & verified; full workspace green** |
+| **[v2-004](v2/004-failed-challenge-caching-and-timeout-replay-audit.md)** | 2026-12-13 | `ab967a3` | `get_session_status` timeout penalty bypass (`HMB-v2-006`) & Round-1 grid regeneration across failed/timed-out retries (`HMB-v2-007`) | **Verified in code; mitigation tracked in [`ROADMAP.md`](../../ROADMAP.md)** |
 
 ---
 
