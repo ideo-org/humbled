@@ -2,19 +2,23 @@
 
 **Application:** `apps/web2`  
 **Framework:** SvelteKit 5 + `@sveltejs/adapter-static` & `@sveltejs/adapter-cloudflare`  
-**Purpose:** Multi-page enterprise interface for single-use device PIN authorization, direct USB & ESP32 transport management, key configuration, and sandbox evaluation.
+**Purpose:** Multi-page interface for `1P*` onboarding, WebHID / Web Bluetooth / USB-C / Simulator device pairing, single-use device authorization, activity monitoring, key configuration, and WASM sandbox evaluation.
 
 ---
 
 ## 1. Overview & Routes
 
-`apps/web2` serves cleanly from `humbled-agent --http-listen`, the ESP32 SPIFFS flash partition (`<= 1.5 MB`), `apps/web/server.py`, or Cloudflare Pages:
-- `/` — Enterprise overview, enclave key status, and quick PIN launcher.
-- `/oauth/device` (`/auth/device` alias) — Clean 6-digit OAuth-style device confirmation (`Connect & Authorize` burns single-use PIN atomically via `POST /api/device/claim` in Dabao OWC memory).
-- `/usb` — Direct USB-C CDC-ACM hardware workflow (`/dev/cu.usbmodem*` on macOS, `/dev/ttyACM*` on Linux, zero ESP32 LCD required) and USB-only security policy toggle.
-- `/esp32` — ESP32 SPIFFS & wireless bridge management (automatically locked out when `USB Direct Only` mode is active).
-- `/settings` (`/configuration` alias) — Relay URL, transport mode policy (`both` / `usb` / `esp32`), on-chip SSH Key Manager, TOTP policy, and OpenSSH diagnostics wizard.
-- `/sandbox` (`/playground` alias) — Offline challenge simulator, glitch sensors, fault-injection attack console, and correlated event log.
+`apps/web2` serves cleanly from `humbled-agent --http-listen` (`127.0.0.1:44556` / `44557` / `9999`), `apps/web/server.py`, or Cloudflare Pages (`https://app.humbled.ideomind.org`):
+- `/` — Enterprise overview, enclave key status, brute-force alerts, and quick session launcher.
+- `/onboarding` — 4-step `1P*` provisioning wizard (4-color VIBGYOR/CVD-safe selection, manual `U`/`D`/`L`/`R` mapping, `1–64` char passphrase + live brute-force resistance preview, whole-password crack test, and write-once `CompleteOnboarding` RRAM sealing).
+- `/oauth/device` (`/auth/device` alias) — Clean 6-digit OAuth-style device confirmation (`Connect & Authorize` claims single-use PIN atomically via `POST /api/device/claim` in Dabao OWC memory).
+- `/sign` — Browser-mediated Web Bluetooth (`BLE GATT`) & WebHID signing view (`/sign#req=...&tok=...`).
+- `/activity` — Live `1P*` attempt, failure escalation, and lockout monitor (`GetActivityStats`).
+- `/usb` (`/settings/usb` alias) — Direct USB-C HID / CDC-ACM workflow and USB-only security policy toggle.
+- `/esp32` (`/settings/esp32` alias) — ESP32 BLE bridge management (`Humbled-ESP32-BLE` & `BLE Sim` on `localhost:8080`).
+- `/settings` (`/configuration` alias) — Relay URL, transport mode policy (`both` / `usb` / `esp32`), on-chip SSH Key Manager, TOTP/1P* policy, and OpenSSH diagnostics.
+- `/sandbox` (`/playground` alias) & `/sandbox-bao` — Offline WASM / simulator `1P*` workbench, exponential brute-force resistance visualization, glitch sensors, fault-injection attack console, and correlated event log.
+- `/terminal`, `/about`, `/mission`, `/github` — Interactive terminal walkthrough and product documentation views.
 
 ---
 
@@ -24,23 +28,33 @@
 apps/web2/
 ├── package.json
 ├── vite.config.ts             # Dual Cloudflare + static adapter
+├── static/
+│   └── llms.txt               # Agent install & v2 onboarding guide
 ├── src/
 │   ├── routes/
 │   │   ├── +layout.svelte     # Enterprise Obsidian shell & MPA navigation
-│   │   ├── +page.svelte       # Overview & quick PIN launcher
+│   │   ├── +page.svelte       # Overview & quick launcher
+│   │   ├── onboarding/        # 4-step 1P* provisioning & RRAM sealing
 │   │   ├── oauth/device/      # Single-use 6-digit PIN click-to-claim flow
-│   │   ├── usb/               # Direct USB Serial host hub (Mac/Linux USB-C)
-│   │   ├── esp32/             # ESP32 SPIFFS bridge configuration
+│   │   ├── sign/              # Web Bluetooth / direct hardware signing
+│   │   ├── activity/          # Attempt & escalation activity monitor
+│   │   ├── usb/               # Direct USB HID / serial host hub
+│   │   ├── esp32/             # ESP32 BLE bridge configuration
 │   │   ├── settings/          # Relay endpoint, transport policy, keys & wizard
-│   │   └── sandbox/           # Simulator, glitch sensors & attack console
+│   │   └── sandbox/           # WASM / simulator workbench & attack console
 │   └── lib/
+│       ├── hid/transport.ts   # Chrome WebHID HMBL-HID v1 transport (0x1D50:0x6197)
+│       ├── ble/transport.ts   # Web Bluetooth GATT & BLE Sim (localhost:8080)
+│       ├── wasm/              # Compiled crates/wasm-enclave bundle (`just wasm`)
 │       ├── types/protocol.ts  # Unified contract & transport types
 │       ├── stores/
-│       │   ├── api.ts         # REST client & standalone evaluation store
-│       │   ├── relay.svelte.ts# Dynamic relay URL & transport mode store
+│       │   ├── api.ts         # REST / WebHID / BLE / WASM transport router
+│       │   ├── device.svelte.ts # dApp-style device connection modal state
+│       │   ├── palette.svelte.ts # 16-hue VIBGYOR + Black/White & CVD-safe palette
+│       │   ├── relay.svelte.ts
 │       │   └── challenge.svelte.ts
-│       └── components/
-└── build/                     # Production static bundle (~790 KB total, < 1.5 MB SPIFFS)
+│       └── components/        # ConnectDeviceModal, ChallengeGrid, SandboxWorkbench, etc.
+└── build/                     # Production static bundle (`just web-build`)
 ```
 
 ---

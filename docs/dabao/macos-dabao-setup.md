@@ -12,8 +12,9 @@ The **Baochip Dabao** (`bao1x` RISC-V SoC) uses standard USB device classes supp
 
 | Interface | Mode | macOS Native Driver | Resulting Device / Mount |
 |---|---|---|---|
+| **USB HID (`HMBL-HID`)** | Primary `humbled-enclave` RPC (`0x1D50:0x6197`, `UsagePage=0xF1D0`) | Built-in `IOHIDManager` / `AppleUserUSBHostHIDDevice` | Accessed via `hidapi` (`--serial hid` / `auto`) & Chrome **WebHID** |
 | **USB Mass Storage** | UF2 Bootloader (`PROG` held on plug-in) | Built-in USB MSC | `/Volumes/BAOCHIP` (or `ALTCHIP`) |
-| **USB CDC-ACM** | Virtual Serial Console / REPL | Built-in `AppleUSBCDC` / `AppleUSBACM` | `/dev/cu.usbmodem*` |
+| **USB CDC-ACM** | Serial Console / `boot1` / Fallback | Built-in `AppleUSBCDC` / `AppleUSBACM` | `/dev/cu.usbmodem*` |
 | **External 3.3V UART** *(Optional)* | Physical debug pins (`PB13` RX / `PB14` TX) | Built-in Apple DriverKit FTDI / USB-Serial | `/dev/cu.usbserial*` |
 
 ---
@@ -33,19 +34,18 @@ brew install picocom socat
 brew install go-task
 ```
 
-### B. Rust Toolchain & RISC-V Target
-If you are building Humbled host binaries (`cargo build --workspace`) or Baochip/Xous firmware from source:
+### B. Rust Toolchain & Xous RISC-V Target
+If you are building Humbled host binaries (`cargo build --workspace`) or standalone `humbled-enclave` Baochip/Xous firmware from source:
 
 ```bash
-rustup update stable
-rustup target add riscv32imac-unknown-none-elf
+just setup-riscv
 ```
+This installs the Xous RISC-V toolchain (`cargo xtask install-toolkit`), provisions the required annotated SemVer tag in `lib/xous-core`, and adds `wasm32-unknown-unknown`.
 
-*(Optional, for firmware ELF/binary inspection & image generation)*:
+To build the firmware (`loader.uf2`, `xous.uf2`, and standalone `humbled-enclave` `apps.uf2`):
 
 ```bash
-cargo install cargo-binutils
-rustup component add llvm-tools-preview
+just bao-build
 ```
 
 ### C. Python Hardware & Serial Tools (`uv`)
@@ -80,7 +80,11 @@ uv run --with pyserial <script.py>
    ls -la /Volumes/BAOCHIP /dev/cu.usbmodem*
    ```
 4. **Flash firmware images (`loader.uf2`, `xous.uf2`, `apps.uf2`):**
-   - **Recommended on macOS (reliable serial UF2 transfer, avoids macOS FAT32 UMS buffering stalls):**
+   - **Recommended (`just bao-deploy`, uses `uf2send.py` and avoids macOS FAT32 UMS buffering stalls):**
+     ```bash
+     just bao-deploy
+     ```
+   - **Alternative (manual `uf2send.py` invocation):**
      ```bash
      REL_DIR="lib/xous-core/target/riscv32imac-unknown-xous-elf/release"
      PORT=$(ls /dev/cu.usbmodem* | head -n1)
@@ -90,11 +94,13 @@ uv run --with pyserial <script.py>
      done
      ```
    - **Alternative (USB Mass Storage):** Copy one `.uf2` at a time to `/Volumes/BAOCHIP/` and run `sync`.
-5. Boot into Xous OS (either tap `RESET` without holding `PROG`, or send `boot\r` over the `boot1` serial port):
+5. Boot into Xous OS (either tap `RESET` without holding `PROG`, or send `boot\r` over the `boot1` serial port; `flash_dabao.sh` sends `boot\r` automatically):
    ```bash
    uv run --with pyserial python3 -c "import serial; s=serial.Serial('/dev/cu.usbmodemZN1ZB01', 1000000); s.write(b'boot\r'); s.close()"
    ```
-   *(Note: After booting Xous, USB re-enumerates to the application console port, e.g. `/dev/cu.usbmodemZN1ZB03`.)*
+   *(Note: After booting Xous, `humbled-enclave` exposes USB HID `0x1D50:0x6197` (`UsagePage=0xF1D0`) alongside the CDC-ACM device `/dev/cu.usbmodem*`.)*
+
+> **Resetting Enclave State on v2:** Because `humbled-enclave` runs standalone (outside `dabao-console`), use `just bao-reset` (which issues USB HID `Opcode::ResetEnclave`) rather than `dabao-console` text commands.
 
 ### Mode 2: Serial REPL & Debug Console
 1. Verify macOS sees the USB device:
@@ -128,7 +134,7 @@ Host humbled
     HostName <your-server-ip-or-host>
     User humbled-test
     IdentityAgent /tmp/humbled-ssh-agent.sock
-    IdentityFile ~/.humbled/keys/demo.pub
+    IdentityFile ~/.ssh/humbled.pub
     IdentitiesOnly yes
     StrictHostKeyChecking no
 ```
@@ -144,42 +150,46 @@ ssh-add -l
 
 ## 5. Running the Humbled Stack on macOS
 
-### Option A: Using `Taskfile.yml`
+### Option A: `humbled` CLI (Recommended — USB HID First with CDC-ACM Fallback)
 ```bash
-task dev:mac     # Clean stale state, build Rust + web2, and start stack
-task down:mac    # Stop services and remove /tmp/humbled-ssh-agent.sock
+just install-dev
+humbled start     # Probes USB HID (0x1D50:0x6197) first, falls back to CDC-ACM
+# Or run in background:
+humbled daemon
+```
+Then open `http://127.0.0.1:44556/onboarding` (or `https://app.humbled.ideomind.org/onboarding`) to complete `1P*` onboarding (`HB03` KEK seals your key in RRAM so you never re-enter your passphrase after reboot).
+
+### Option B: `just stack-up` / `Taskfile.yml`
+```bash
+just stack-up    # Starts signer + agent + web2 UI on http://127.0.0.1:9999/
+just stack-down  # Stops signer + agent and removes /tmp/humbled-ssh-agent.sock
 ```
 
-### Option B: Manual Launch (Direct USB to Baochip Dabao + Built-in `web2` Host, No ESP32 Required)
-No physical ESP32 or LCD display is required when your Mac hosts the static `web2` bundle directly and communicates with Baochip Dabao over USB CDC-ACM (`--hardware`). You can keep both `/esp32` and `/usb` routes enabled (default) or pass `--transport usb` to disable ESP32 bridge routes and strictly enforce physical USB serial communication:
-
+### Option C: Manual Launch (USB HID / CDC-ACM + Built-in `web2` Host)
 ```bash
 # 1. Build workspace binaries and web2 static bundle
 cargo build --workspace
-(cd apps/web2 && bun install && bun run build:static)
+just web-build
 
-# 2. Start the Signer attached to physical Dabao silicon over USB (--hardware)
-./target/debug/humbled-signer --listen 127.0.0.1:44555 --hardware --secret-char K &
+# 2. Start the Signer attached to physical Dabao silicon (--serial auto prefers USB HID)
+./target/debug/humbled-signer --listen 127.0.0.1:44555 --serial auto &
 
 # 3. Start the Native SSH Agent with built-in HTTP bridge (--transport usb for USB-only isolation, or 'both')
 ./target/debug/humbled-agent \
   --signer 127.0.0.1:44555 \
   --socket /tmp/humbled-ssh-agent.sock \
-  --http-listen 127.0.0.1:9999 \
+  --http-listen 127.0.0.1:44556 \
   --web-dir apps/web2/build \
   --transport usb &
 ```
 
-When connecting via `humbled ssh humbled` (or stock `ssh humbled`), the terminal displays a single-use 6-digit PIN and opens `http://127.0.0.1:9999/oauth/device?code=XXXXXX`. The code is **not burned on load** — click **Connect & Authorize** in the browser to claim the session once in Dabao OWC memory and complete the visual verification matrix. Visit `http://127.0.0.1:9999/usb` at any time to check USB CDC-ACM status and toggle between Hybrid (`/esp32` + `/usb`) and Strict USB-Only modes.
-
-> **Visual Challenge Defaults & Legend:**
-> - Active Secret Character (when started with `--secret-char K`): **`K`** *(code default in `crates/protocol/src/lib.rs` `DEFAULT_SECRET_CHAR` is `'1'` if `--secret-char` is omitted)*.
-> - Direction Legend (`default_direction_legend()`): **Yellow → `U` (Up)**, **Green → `D` (Down)**, **Blue → `R` (Right)**, **Red → `L` (Left)**, **Skip → `S`**.
+When connecting via `humbled ssh humbled` (or stock `ssh humbled`), the terminal displays a single-use 6-digit PIN and opens `/oauth/device?code=XXXXXX`. The code is **not burned on load** — click **Connect & Authorize** in the browser to claim the session once in Dabao OWC memory and complete the `1P*` visual verification matrix (per-round rotated legend across 16+ hues / CVD-safe mode).
 
 ### Verify Agent & SSH Login
 ```bash
 SSH_AUTH_SOCK=/tmp/humbled-ssh-agent.sock ssh-add -l
-# Expected: 256 SHA256:... dabao@humbled-chip (ED25519)
+# Expected before onboarding: 256 SHA256:... dabao@humbled-chip (ED25519)
+# Expected after onboarding:  256 SHA256:... enterprise@humbled-chip (ED25519)
 
 ssh humbled
 ```

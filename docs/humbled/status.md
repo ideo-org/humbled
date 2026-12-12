@@ -1,8 +1,8 @@
 # Humbled Project Status & Release Acceptance Checklist
 
-- **Updated:** 2026-11-26
-- **Version:** v0.7.0 (Native SSH Agent, Live Hardware Telemetry, Cross-Platform CI & Pre-Hardware Freeze)
-- **Status:** **ALL PRE-HARDWARE SOFTWARE GATES COMPLETED & VERIFIED (PASS)**
+- **Updated:** 2026-12-13
+- **Version:** v2.0 (Standalone Xous `humbled-enclave`, `HMBL-HID` v1, `HB03` KEK Auto-Unseal & ESP32 UART2)
+- **Status:** **v2 Silicon USB HID, `HB03` RRAM Persistence & `dabao-emu` CI Verified (see [`V2_MIGRATION.md`](../../V2_MIGRATION.md))**
 
 ---
 
@@ -31,6 +31,9 @@
 | **v0.7** | Strict Port 9999 & Key Selection | **PASS** | Strict `127.0.0.1:9999` Web UI, Option A (`IdentityFile ~/.humbled/keys/demo.pub`) + Index-0 active key fallback + Windows `icacls` ACL lockdown |
 | **v0.7** | Playwright E2E (Local + Live + CI) | **PASS** | `apps/web2` UI suite (10 Playwright specs), Live GCP Playwright E2E, Cross-platform CI Full-Stack Playwright + OpenSSH (`test_ci_fullstack_e2e.py`) |
 | **v0.7** | GitHub Actions Full CI/CD | **PASS** | Multi-OS workflows (`ci.yml`: Linux/Windows/macOS Rust + doc + audit; `web-ci.yml`: TS contract + web2 + SPIFFS + Playwright; `e2e-fullstack.yml`; `release.yml`) |
+| **v2.0** | Standalone `humbled-enclave` + `dabao-emu` | **PASS** | Extracted from `dabao-console` (`~1.2 MB` `apps.uf2`); `build-dabao-xous.yml` + `test_hosted_dabao_emu_hid_roundtrip` (`127.0.0.1:6197`) |
+| **v2.0** | Physical Silicon USB HID & `HB03` RRAM | **PASS** | `HMBL-HID` v1 (`0x1D50:0x6197`) + 5 ms IN pacing; `2691/2691` blocks flashed, `HB03` KEK slot `199` auto-unseal (`41` `humbled-signer` tests), persistent across hardware `RESET` |
+| **v2.0** | Physical ESP32 BLE ↔ Baochip UART2 | **PARTIAL** | Live `Ping`, `GetDabaoTelemetry`, and `GetPublicKey` verified over `Humbled-ESP32-BLE`; full multi-round `CompleteOnboarding` + `1P*` BLE signing & post-reset `ssh humbled` bench check tracked in `TODO.md` |
 
 ---
 
@@ -49,8 +52,9 @@
 
 ---
 
-## Remaining Scope Requiring Physical Hardware
+## Remaining Physical Bench Validation
 
-All host-side, microkernel-simulation, browser, OpenSSH, and CI/CD pre-hardware items are closed. Only physical-board validation remains when hardware is connected:
-1. Flashing `firmware/esp32-ble-bridge/` (`pio run -t upload`) to a connected ESP32 board over USB serial wired via UART to Baochip Dabao.
-2. Deploying `services/signer` and `humbled-xous-bridge` onto physical Baochip-1x / Dabao silicon hardware running Xous OS.
+Host-side, `dabao-emu`, `HB03` unit/silicon persistence, and physical USB HID (`Ping`, `GetPublicKey`, `GetDabaoTelemetry`, `ResetEnclave`, `CompleteOnboarding`) are verified. Remaining physical bench checks (tracked in [`TODO.md`](../../TODO.md) & [`V2_MIGRATION.md`](../../V2_MIGRATION.md)):
+1. Tap physical `RESET` on `HB03`-onboarded Baochip and complete interactive `ssh humbled` → `/oauth/device` → `1P*` visual approval end-to-end (confirming zero passphrase prompt post-reboot).
+2. Complete direct Chrome **WebHID** pairing/onboarding on silicon without `humbled-agent`.
+3. Complete full multi-round `CompleteOnboarding` + `1P*` signing end-to-end over physical **ESP32 BLE ↔ UART2** in `apps/web2`.

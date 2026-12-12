@@ -16,7 +16,7 @@ Humbled is published under the **GNU General Public License v3.0 (GPLv3)**, whic
 
 ## Why Dev Chips Stay Reprogrammable
 
-Per [Security Audit 004 (`HMB-AUD-2026-004`)](../audit/004-baochip-dev-chip-security-audit.md), developer Baochip-1x boards intentionally keep `Slot 3` active:
+Per [Security Audit 004 (`HMB-AUD-2026-004`)](../audit/v1/004-baochip-dev-chip-security-audit.md), developer Baochip-1x boards intentionally keep `Slot 3` active:
 
 ```text
 +-----------------------------------------------------------------------------+

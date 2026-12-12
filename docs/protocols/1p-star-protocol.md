@@ -3,7 +3,7 @@
 - **Version:** 1.0 (Implemented on Humbled v0.7+ / post-`95f2142`)
 - **Supersedes:** Base 1P Protocol ([`1p-whitepaper.pdf`](1p-whitepaper.pdf))
 - **Status:** Implemented & Verified
-- **Related Audit:** [Security Audit 001](../audit/001-1p-protocol-security-audit.md) | [Remediation Verification 002](../audit/002-1p-star-remediation-verification.md)
+- **Related Audit:** [Security Audit 001](../audit/v1/001-1p-protocol-security-audit.md) | [Remediation Verification 002](../audit/v1/002-1p-star-remediation-verification.md)
 
 ---
 
@@ -25,7 +25,7 @@ The original **1P (1-Letter Password)** protocol introduced a zero-knowledge, So
 
 ### 2.1 System Roles & Direct USB / ESP32 Topology
 
-- **Verifier (Trusted Enclave):** `humbled-signer` (hosted Xous microkernel or Baochip-1x Dabao silicon over USB CDC-ACM). Holds the secret password $P = [c_0, c_1, \dots, c_{L-1}]$ ($1 \le L \le 64$), hardware TRNG (`DabaoTrng`), monotonic OWC (`DabaoOwc`), and Ed25519 signing keys.
+- **Verifier (Trusted Enclave):** Standalone `humbled-enclave` on Baochip-1x Dabao silicon (USB HID `HMBL-HID` v1 / UART2 BLE bridge) or hosted `humbled-signer`. Holds the secret password $P = [c_0, c_1, \dots, c_{L-1}]$ ($1 \le L \le 64$), hardware TRNG (`DabaoTrng` / `bao1x-hal-service`), monotonic OWC (`DabaoOwc`), and Ed25519 signing keys sealed in RRAM (`HB03` KEK slot `199`).
 - **Coordinator (`humbled-agent` / `apps/web/server.py`):** Relays opaque `HMBL` frames and attaches server-side RFC 6238 TOTP codes without ever exposing TOTP seeds or 1P\* secrets to the browser.
 - **Untrusted Display / Input Client (`apps/web2` / ESP32 SPIFFS):** Renders the ephemeral 64-character colored grid and the round's rotated legend, then submits only a single direction token (`U`, `D`, `L`, `R`, `S`).
 
@@ -35,7 +35,7 @@ The original **1P (1-Letter Password)** protocol introduced a zero-knowledge, So
 
 ### 3.1 Multi-Hue Distractor Grid & Hardware TRNG Subset Legend (`generate_1p_star_legend`)
 
-In every round $r \in \{1, \dots, n\}$, the Verifier draws fresh entropy from `DabaoTrng` (NIST SP 800-90B continuous health checks) to select **4 active colors** out of **12 distinct visual hues** (`yellow`, `green`, `blue`, `red`, `purple`, `orange`, `cyan`, `pink`, `lime`, `indigo`, `teal`, `coral`) and maps them bijectively onto $\{\text{U}, \text{D}, \text{L}, \text{R}\}$:
+In every round $r \in \{1, \dots, n\}$, the Verifier draws fresh entropy from `DabaoTrng` (NIST SP 800-90B continuous health checks) to select **4 active colors** from the 16-hue palette (`ALL_1P_STAR_COLORS`, plus `black` / `white` / `navy` and optional `cvd_safe` confusable-pair exclusion) and maps them bijectively onto $\{\text{U}, \text{D}, \text{L}, \text{R}\}$:
 
 $$\pi_r : \{c_{i_1}, c_{i_2}, c_{i_3}, c_{i_4}\} \xrightarrow{\text{TRNG random bijection}} \{\text{U}, \text{D}, \text{L}, \text{R}\}, \quad \pi_r(c_{\text{other}}) = \pi_r(\text{absent}) = \text{S}$$
 
@@ -76,7 +76,7 @@ Effective rounds for a session are computed **variadically** (`compute_rounds`),
 
 $$n = \min\Big(n_{\max},\; \max\big(n_{\min},\; L \cdot \mu\big) + f_{\text{recent}}\Big), \quad n_{\max} = 30$$
 
-- `SSH_SIGNING` is variadic: starts at **$n_{\min} = 2$** and auto-escalates `+1` round after every failure persistently up to $30$ rounds ($5^{30} \approx 9.31 \times 10^{20}$). Because time never clears $f_{\text{recent}}$, **no attacker ever gets repeated 2-round attempts**, even by waiting weeks between guesses. Every failed guess also emits `[SECURITY ALERT] BRUTEFORCE_ATTEMPT` / `BRUTEFORCE_LOCKOUT` events surfaced live in the Humbled console (`/` & `/settings`).
+- `SSH_SIGNING` is variadic: starts at **$n_{\min} = 2$** and auto-escalates **exponentially** on consecutive failures (`0 -> 1 -> 3 -> 7 -> 15 -> 28` extra rounds, reaching the $30$-round / $5^{30} \approx 9.31 \times 10^{20}$ ceiling within 5 failures; challenge request timeouts also escalate failed/abandoned `Challenging` sessions). Because time never clears $f_{\text{recent}}$, **no attacker ever gets repeated 2-round attempts**, even by waiting weeks between guesses. Every failed guess also emits `[SECURITY ALERT] BRUTEFORCE_ATTEMPT` / `BRUTEFORCE_LOCKOUT` events surfaced live in the Humbled console (`/` & `/settings`).
 - **Entangled Round Superposition (Zero Per-Round Oracle):** During intermediate rounds ($r < n$), `submit_response` evaluates the submitted move in constant time and folds it into `ActiveSession::all_rounds_valid` without branching, throttling, logging failure, or aborting early. Both valid and invalid intermediate moves advance smoothly to round $r + 1$ with identical latency, rotated legend, and neutral status (`"Round r recorded. Proceeding to round r+1 of n."`), indistinguishable from `ShadowSession` flows. The session collapses to `Authorized` or `Failed` (`AUTH_FAILED_CODE` + `+1` escalation) **strictly on the final round ($r = n$)**, denying brute-forcers any $O(5n)$ round-by-round probing oracle and preventing observers from isolating which round failed.
 - Wrong, consumed, or cancelled 6-digit device PIN claims are diverted into **constant-shape shadow sessions** (`ShadowSession`) that run all $n$ rounds and reject uniformly on the final round without leaking PIN validity or visual error details.
 - A full successful verification clears `consecutive_failures` and steps $f_{\text{recent}}$ down **exponentially** (`step_down_escalation`, e.g. from `30` rounds at base 2: **`30 -> 10 -> 5 -> 3 -> 2`**).

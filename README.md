@@ -29,7 +29,7 @@ Humbled protects developer SSH credentials so compromised host processes, backgr
 
 ---
 
-## Architecture Overview (v1.1.0)
+## Architecture Overview (v2 — Standalone `humbled-enclave` + `HMBL-HID`)
 
 ```
 +-------------------------------------------------------------------------+
@@ -40,23 +40,26 @@ Humbled protects developer SSH credentials so compromised host processes, backgr
 |  | (ssh / ssh-add)    |  Win Pipe: \\.\pipe\humbled-ssh-agent           |
 |  +--------------------+  Unix Sock: /tmp/humbled-ssh-agent.sock         |
 |                                                             |           |
-|  +--------------------+   Web Bluetooth / HTTP (:9999)      v           |
+|  +--------------------+   WebHID / Web Bluetooth / HTTP     v           |
 |  | app.humbled...     | <---> +--------------------------------------+  |
-|  | (apps/web2 + WASM) |       | humbled-agent / ESP32 BLE Bridge     |  |
-|  | & BLE /sign Flow   |       | (firmware/esp32-ble-bridge -> UART)  |  |
+|  | (apps/web2 + WASM) |       | humbled-agent / humbled-signer       |  |
+|  | WebHID & BLE /sign |       | or ESP32 BLE Bridge (UART2)          |  |
 |  +--------------------+       +--------------------------------------+  |
 +-------------------------------------------|-----------------------------+
-                                            | UART / Loopback TCP (:44555)
-                                            | HMBL v1 Binary Framing
+                                            | USB HID 64B (0x1D50:0x6197)
+                                            | UART2 (PB13/14) / TCP :6197
+                                            | HMBL v1 / HMBL-HID Framing
 +-------------------------------------------v-----------------------------+
-|                   XOUS ENCLAVE / DABAO SIGNER MICROKERNEL               |
+|            XOUS STANDALONE ENCLAVE (apps-dabao/humbled-enclave)         |
 |                                                                         |
 |  +----------------------+   +------------------+   +-----------------+  |
-|  | Visual + TOTP Engine |   | Dabao Silicon    |   | Retained Keys   |  |
-|  | (UTF-8 64-char grid) |   | TRNG / OWC / Mesh|   | (Never Exported)|  |
+|  | Visual 1P* + TOTP    |   | Baochip-1x/Dabao |   | HB03 RRAM Vault |  |
+|  | (64-char grid, KEK)  |   | TRNG / OWC / Mesh|   | Slots 199..264  |  |
 |  +----------------------+   +------------------+   +-----------------+  |
 +-------------------------------------------------------------------------+
 ```
+
+> **v2 Migration Guide:** See [`V2_MIGRATION.md`](V2_MIGRATION.md) for the full architecture and hardware bring-up story from `dabao-console` to standalone `humbled-enclave`, `HMBL-HID` v1, `HB03` KEK auto-unseal, and ESP32 BLE ↔ UART2.
 
 ---
 
@@ -75,8 +78,9 @@ Humbled protects developer SSH credentials so compromised host processes, backgr
    - `DabaoRram`: DPA power-analysis masking via 16 chaff key slots and 8 nuisance slots.
    - `DabaoOwc`: Strictly non-decreasing monotonic counter rejecting flash-rollback attacks (`ROLLBACK_REJECTED`).
    - `DabaoTamper`: Active shield / glitch breach immediately zeroes all key slots (`0` remaining) and locks signing fail-closed until `ResetEnclave`.
-4. **Wireless BLE GATT & Cloudflare Web Console (`apps/web2`, `firmware/esp32-ble-bridge`, `crates/wasm-enclave`):**
-   - ESP32 acts strictly as a lightweight **BLE GATT <-> UART bridge** (`firmware/esp32-ble-bridge`) to Baochip Dabao, while [`https://app.humbled.ideomind.org`](https://app.humbled.ideomind.org) serves the Cloudflare SvelteKit UI with dApp-style device wallet pairing (`BLE GATT`, `USB-C`, and an in-browser Rust WASM evaluation sandbox).
+4. **Standalone Xous Silicon Enclave, USB HID & Wireless BLE (`apps-dabao/humbled-enclave`, `apps/web2`, `firmware/esp32-ble-bridge`, `crates/wasm-enclave`):**
+   - `humbled-enclave` runs as a dedicated Xous OS process on Baochip-1x/Dabao silicon (~1.17–1.20 MB `apps.uf2`), talking binary 64-byte **USB HID (`HMBL-HID` v1)** (`0x1D50:0x6197`, `UsagePage=0xF1D0`) to `humbled-signer` / Chrome **WebHID**, persisting state across reboots in RRAM slots `199..264` (`HMBLB001` + `HB03` hardware KEK auto-unseal so users never re-enter their passphrase), and listening for ESP32 BLE GATT traffic over UART2 (`_humbled-enclave-uart2_`).
+   - [`https://app.humbled.ideomind.org`](https://app.humbled.ideomind.org) serves the SvelteKit UI with **WebHID**, **Web Bluetooth** (`Humbled-ESP32-BLE` & `BLE Sim` on `localhost:8080`), **`dabao-emu` / local simulator**, and an in-browser Rust WASM evaluation sandbox (`crates/wasm-enclave`).
 
 ---
 
@@ -141,35 +145,42 @@ If you have physical Baochip/Dabao hardware, complete this one-time setup:
 ```bash
 # 1. Connect your Baochip via USB-C (or use --ble for ESP32 bridge)
 
-# 2. Start the hardware stack
+# 2. Start the hardware stack (prefers USB HID, CDC-ACM fallback)
 humbled start
 
 # 3. Open the onboarding page
-# Browser opens automatically, or visit:
+# Visit local http://127.0.0.1:44556/onboarding or:
 open https://app.humbled.ideomind.org/onboarding
 
-# 4. Complete onboarding in the browser
-# - Click "Connect Hardware" (Web Bluetooth or USB-C)
-# - Create your device PIN (memorize this!)
-# - Onboarding seals your unique hardware key
+# 4. Complete 1P* onboarding in the browser
+# - Click "Connect Device" (WebHID, Connect USB-C, or Wireless BLE)
+# - Pick 4 visual colors (VIBGYOR + Black/White, Extended, or Color-Blind-Safe)
+# - Manually map each color to U / D / L / R
+# - Enter your 1P* passphrase (1-64 UTF-8 chars) & pass verification
+# - Click "Mint SSH Key & Seal Device" (HB03 KEK seals RRAM — you never re-enter the passphrase again)
 
-# 5. Done! You can now use SSH normally
+# 5. Done! You can now use SSH normally (key exported to ~/.ssh/humbled.pub)
 ssh humbled-target
 # Or use the helper:
 humbled ssh humbled-target
 ```
 
-After onboarding, your hardware key is sealed and ready for daily use.
+After onboarding, your hardware key is sealed in RRAM and auto-unseals on reboot while still requiring `1P*` visual collapse for every signature.
 
-### No Hardware? Try the Simulator
+### No Hardware? Try the Simulator or Xous `dabao-emu`
 
 ```bash
-# Start the Baochip simulator (no physical hardware needed)
+# Start the local Baochip simulator (no physical hardware needed)
 humbled simulator
 
 # Open the web console
 open https://app.humbled.ideomind.org
-# Or locally: open http://127.0.0.1:9999
+# Or locally: open http://127.0.0.1:44556
+
+# Or run the real Xous OS enclave in hosted emulation (`dabao-emu`):
+just bao-emu
+# In a second terminal:
+HUMBLED_DABAO_EMU=127.0.0.1:6197 humbled start
 ```
 
 ---
@@ -228,6 +239,7 @@ Every commit and PR is continuously validated across **Ubuntu Linux, Windows, an
 
 | Suite / Workflow | Coverage | Status |
 |---|---|---|
+| **[`.github/workflows/build-dabao-xous.yml`](.github/workflows/build-dabao-xous.yml)** | RISC-V Xous `loader.uf2`, `xous.uf2`, `apps.uf2` (`humbled-enclave`) builds & `dabao-emu` `HMBL-HID` round-trip E2E | Active |
 | **[`.github/workflows/ci.yml`](.github/workflows/ci.yml)** | `cargo fmt`, `clippy -D warnings`, `RUSTDOCFLAGS="-D warnings" cargo doc`, `cargo audit`, release builds & full Rust test matrix on **Linux + Windows + macOS** | Active |
 | **[`.github/workflows/web-ci.yml`](.github/workflows/web-ci.yml)** | `@humbled/client` TypeScript build & unit tests (`node --test`), `svelte-check`, static + Cloudflare `vite build`, Playwright UI specs (including WASM & `/sign`) | Active |
 | **[`.github/workflows/e2e-fullstack.yml`](.github/workflows/e2e-fullstack.yml)** | Repo hygiene & secret scan, `test_contract.py` (HMBL/REST), TOTP `enroll/rotate`, simulated ESP32 BLE GATT bridge (`test_ci_esp32_bridge.py`), and **Headless Playwright + Live Stock OpenSSH + Dabao Attack E2E** | Active |
@@ -247,15 +259,16 @@ task e2e:fullstack     # Self-contained OpenSSH + TOTP + Headless Playwright + D
 
 | Document | Purpose |
 |---|---|
+| **[V2_MIGRATION.md](V2_MIGRATION.md)** | **v2 Migration Guide:** Standalone `humbled-enclave`, `HMBL-HID` v1, `HB03` KEK auto-unseal, ESP32 UART2 & bench bring-up |
 | **[MOTIVATION.md](MOTIVATION.md)** | Why Humbled exists: developer workstation breaches, AI-era risk, and honest scope |
-| **[CHANGELOG.md](CHANGELOG.md)** | Version progression |
+| **[CHANGELOG.md](CHANGELOG.md)** | Version progression (`v0.1` .. `v2.0.0`) |
 | **[docs/README.md](docs/README.md)** | Full documentation index (`humbled/`, `protocols/`, `dabao/`, `baochip/`, `audit/`) |
 | **[docs/humbled/status.md](docs/humbled/status.md)** | Acceptance checklist & verified test evidence |
 | **[docs/humbled/architecture.md](docs/humbled/architecture.md)** | System topology, state machine, Key Option A/Fallback & `HMBL` opcode table |
 | **[docs/protocols/v1.1.0-ble-spec.md](docs/protocols/v1.1.0-ble-spec.md)** | **v1.1.0** Wireless Web Bluetooth (BLE GATT) bridge specification & paste fallback |
 | **[docs/humbled/humbled-litepaper.md](docs/humbled/humbled-litepaper.md)** | **Humbled Technical Lite Paper** — `1P*` multi-hue design, hardware silicon limits, lifetime brute-force math & exponential step-down |
-| **[docs/protocols/1p-star-protocol.md](docs/protocols/1p-star-protocol.md)** | **1P\*** hardened protocol specification (`12`-hue mosaic, `4`-active legend, zero-time-reset escalation & `/api/admin/policy`) |
-| **[docs/audit/README.md](docs/audit/README.md)** | Public security audit registry (`v0.7` .. `v1.3.0` reports `001`–`009`) |
+| **[docs/protocols/1p-star-protocol.md](docs/protocols/1p-star-protocol.md)** | **1P\*** hardened protocol specification (`16`-hue / CVD-safe mosaic, `4`-active legend, exponential escalation & `/api/admin/policy`) |
+| **[docs/audit/README.md](docs/audit/README.md)** | Public security audit registry (`001`–`010` + `v2/001`–`v2/002`) |
 | **[docs/humbled/threat-model.md](docs/humbled/threat-model.md)** | Threat matrix, constant-time dual-factor proofs & hosted scope boundaries |
 | **[docs/protocols/protocol.md](docs/protocols/protocol.md)** & **[docs/humbled/client-contract.md](docs/humbled/client-contract.md)** | Binary framing, JSON schemas, Multi-P cyclic indexing & REST contracts |
 | **[docs/protocols/authentication-v0.5.md](docs/protocols/authentication-v0.5.md)** & **[docs/dabao/development-seed-setup.md](docs/dabao/development-seed-setup.md)** | RFC 6238 TOTP augmentation, replay state & seed provisioning/rotation |
@@ -271,8 +284,8 @@ task e2e:fullstack     # Self-contained OpenSSH + TOTP + Headless Playwright + D
 ## Hardware Bring-Up Handoff
 
 Connecting physical hardware requires:
-1. Flashing [`firmware/esp32-ble-bridge/`](firmware/esp32-ble-bridge/src/main.cpp) (`pio run -t upload`) to an ESP32-WROOM-32 board for BLE GATT <-> UART bridging.
-2. Deploying the Xous signer service (`services/signer`) onto physical **Baochip-1x / Dabao** silicon.
+1. Building & flashing the standalone Xous OS firmware (`just setup-riscv && just bao-build && just bao-deploy`) onto physical **Baochip-1x / Dabao** silicon (`apps-dabao/humbled-enclave`).
+2. *(Optional for wireless BLE)* Flashing [`firmware/esp32-ble-bridge/`](firmware/esp32-ble-bridge/src/main.cpp) (`just deploy-esp32`, disconnecting `D2`/`PB14` while flashing) to an ESP32-WROOM-32 board for BLE GATT <-> UART2 bridging.
 
 ---
 
@@ -294,13 +307,16 @@ Connecting physical hardware requires:
 │   ├── web/                     # [DEPRECATED — AI ignore] Archival legacy UI/HTTP script (use apps/web2)
 │   └── web2/                    # SvelteKit 5 Console, Web Bluetooth /sign & WASM Sandbox
 ├── crates/
-│   ├── protocol/                # HMBL v1 framing, UTF-8 1P*/Multi-P, RFC 6238 TOTP
+│   ├── protocol/                # HMBL v1 & HMBL-HID framing, UTF-8 1P*/Multi-P, RFC 6238 TOTP
 │   ├── test-support/            # Independent Ed25519 & OpenSSH wire verification helpers
 │   └── wasm-enclave/            # Real Rust signer compiled to wasm32 for browser evaluation
-├── firmware/esp32-ble-bridge/   # ESP32 BLE GATT <-> UART bridge firmware (PIO)
+├── firmware/
+│   ├── bao-xous/                # Shared Xous target crate (`humbled-bao-xous`) for Dabao enclave
+│   └── esp32-ble-bridge/        # ESP32 BLE GATT <-> UART2 bridge firmware (PIO)
 ├── integration/xous/            # Host-to-Xous client bridge & CLI
+├── lib/xous-core/               # Xous OS submodule (`apps-dabao/humbled-enclave` + `dabao-emu`)
 ├── packages/client/             # Shared TypeScript contract package (@humbled/client)
-├── services/signer/             # Signer enclave, 1P* + TOTP engine & Dabao silicon model
+├── services/signer/             # Signer enclave, 1P* + TOTP engine, HB03 vault & HID/serial host
 ├── sim/esp32/                   # Virtual ESP32 BLE GATT simulator (`runner.py`)
 ├── tests/
 │   ├── client-contract/         # Wire & REST contract acceptance suite
@@ -308,12 +324,15 @@ Connecting physical hardware requires:
 │   └── integration/             # Rust unit, protocol, multi-key & acceptance suites
 ├── tools/
 │   ├── development-enrollment/  # TOTP seed enrollment & rotation tooling
+│   ├── hardware/                # Baochip UF2 flasher, HID reset (`erase_bao.py`) & macOS stack scripts
 │   ├── simulator/               # Baochip BIO simulation traces (.fst)
 │   ├── ssh/                     # Non-privileged asyncssh OpenSSH test server
 │   └── windows/                 # Portable PowerShell quickstart, doctor & acceptance scripts
 ├── CHANGELOG.md                 # Version progression
+├── V2_MIGRATION.md              # v2 standalone enclave, HMBL-HID & HB03 migration guide
+├── llms.txt                     # Machine-readable agent install & setup guide
 ├── Taskfile.yml                 # Cross-platform background service & E2E pipelines
-└── justfile                     # Fast developer tasks (`just ci`, `just wasm`, `just test`)
+└── justfile                     # Fast developer tasks (`just ci`, `just bao-build`, `just wasm`, `just test`)
 ```
 
 ---
@@ -328,6 +347,6 @@ Humbled is **open-source hardware security you own and control**. The GPLv3 lice
 
 We sell the silicon. **You own the stack.**
 
-Ambitious enterprises can fork this repository, build custom firmware images, adapt the 1P\* protocol to their compliance requirements, and flash their own Baochip-1x / Dabao boards — while every improvement flows back to the community. Dev chips remain reprogrammable via `Slot 3` by design ([Security Audit 004](docs/audit/004-baochip-dev-chip-security-audit.md)), so purchased silicon is never wasted: re-flash, re-provision, re-purpose.
+Ambitious enterprises can fork this repository, build custom firmware images, adapt the 1P\* protocol to their compliance requirements, and flash their own Baochip-1x / Dabao boards — while every improvement flows back to the community. Dev chips remain reprogrammable via `Slot 3` by design ([Security Audit 004](docs/audit/v1/004-baochip-dev-chip-security-audit.md)), so purchased silicon is never wasted: re-flash, re-provision, re-purpose.
 
 > *"Like Linux for the kernel, like Dabao's crossbar for the silicon — we believe security hardware must be open, auditable, and community-driven. That's the only way to earn real trust."*

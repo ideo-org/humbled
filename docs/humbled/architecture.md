@@ -1,39 +1,40 @@
-# Humbled System Architecture (v0.7)
+# Humbled System Architecture (v2)
 
 ## 1. High-Level Topology
 
-The Humbled architecture enforces strict key isolation: SSH private keys never enter the host laptop's SSH client address space or filesystem. Stock OpenSSH (`ssh.exe` / `ssh`, `ssh-add`, `git`) connects natively via OS IPC to `humbled-agent`, while all signing policy, visual-plus-TOTP challenges, monotonic counters, and cryptographic signatures remain inside the enclave signer.
+The Humbled architecture enforces strict key isolation: SSH private keys never enter the host laptop's SSH client address space or filesystem. Stock OpenSSH (`ssh.exe` / `ssh`, `ssh-add`, `git`) connects natively via OS IPC to `humbled-agent`, while all signing policy, `1P*` visual-plus-TOTP challenges, monotonic counters, hardware KEK sealing (`HB03`), and Ed25519 signatures remain inside the enclave signer (`apps-dabao/humbled-enclave` on physical Baochip-1x/Dabao silicon, `dabao-emu`, or local `humbled-signer`).
 
 ```
 +---------------------------------------------------------------------------------------------------+
-|                                      HOST WORKSTATION                                             |
+|                                      HOST WORKSTATION / BROWSER                                   |
 |                                                                                                   |
 |  +------------------------+      OpenSSH Agent Protocol        +-------------------------------+  |
 |  | Stock OpenSSH Client   | <--------------------------------> | humbled-agent                 |  |
 |  | (ssh.exe / ssh-add)    |   Win Pipe: \\.\pipe\humbled-ssh-agent                             |  |
 |  |                        |   Unix Sock: /tmp/humbled-ssh-agent.sock                           |  |
 |  +------------------------+                                    | - Mutex-serialized signing    |  |
-|                                                                | - Active key index-0 sorting  |  |
-|  +------------------------+      HTTP REST API (Port 9999)     | - NTFS ACL lockdown (icacls)  |  |
+|                                                                | - GetPublicKey sign fallback  |  |
+|  +------------------------+   WebHID / Web BLE / HTTP Bridge   | - NTFS ACL lockdown (icacls)  |  |
 |  | Browser Visual UI      | <--------------------------------> +---------------+---------------+  |
-|  | apps/web2 (SvelteKit)  |      Cloudflare / Web Bluetooth BLE or Coordinator HTTP            |  |
-|  | & crates/wasm-enclave  |      (firmware/esp32-ble-bridge or humbled-agent)                |  |
+|  | apps/web2 (SvelteKit)  |   Chrome WebHID (0x1D50:0x6197)                    |                  |
+|  | & crates/wasm-enclave  |   or Web Bluetooth / HTTP (:44556/:9999)           |                  |
 |  +------------------------+                    |                               |                  |
 +------------------------------------------------|-------------------------------|------------------+
-                                                 | Loopback TCP (127.0.0.1:44555)|
-                                                 | HMBL v1 Binary Wire Protocol  |
+                                                 | USB HID 64B (HMBL-HID v1)     | Loopback TCP :44555
+                                                 | or UART2 / dabao-emu (:6197)  |
 +------------------------------------------------v-------------------------------v------------------+
-|                             ENCLAVE SIGNER / MICROKERNEL (humbled-signer)                         |
+|           STANDALONE XOUS ENCLAVE (apps-dabao/humbled-enclave) / HOSTED SIGNER                    |
 |                                                                                                   |
 |  +-----------------------------+    +----------------------------+    +------------------------+  |
-|  | Visual 1P + Multi-P Engine  |    | RFC 6238 TOTP & Replay DB  |    | Dabao Silicon Enclave  |  |
-|  | - 64-char UTF-8 buckets     |    | - [T-1, T] step validation |    | - DabaoTrng (SP 800-90B|  |
-|  | - Proportional rounds * 60s |    | - replay_state.json        |    | - DabaoRram (DPA chaff)|  |
-|  +-----------------------------+    +----------------------------+    | - DabaoOwc (Monotonic) |  |
-|                                                                       | - DabaoTamper (Zeroize)|  |
-|                                                                       +------------------------+  |
+|  | Visual 1P* + Multi-P Engine |    | RRAM Persistence (HMBLB001)|    | Baochip-1x Silicon     |  |
+|  | - 64-char UTF-8 / CVD-safe  |    | - Slots 199..264           |    | - hardware TRNG        |  |
+|  | - Exponential escalation    |    | - HB03 KEK auto-unseal     |    | - OWC / Active Mesh    |  |
+|  | - Zero passphrase re-entry  |    | - Zeroized SRAM on Tamper  |    | - UART2 BLE listener   |  |
+|  +-----------------------------+    +----------------------------+    +------------------------+  |
 +---------------------------------------------------------------------------------------------------+
 ```
+
+> **v2 Migration Reference:** See [`../../V2_MIGRATION.md`](../../V2_MIGRATION.md) for the full transition from `dabao-console` to standalone `humbled-enclave`, `HMBL-HID` v1 framing, and `HB03` Keystore KEK auto-unseal.
 
 ---
 
@@ -69,23 +70,23 @@ stateDiagram-v2
 
 ## 3. OpenSSH Identity Selection Strategy (Option A + Fallback)
 
-1. **Option A (Explicit Pinning):** In `~/.ssh/config`, configure `IdentityAgent` plus `IdentityFile ~/.humbled/keys/demo.pub` and `IdentitiesOnly yes`. On startup, `humbled-agent` exports `demo.pub`, `default.pub`, and named `.pub` keys into `~/.humbled/keys/` and enforces strict owner-only NTFS ACL permissions on Windows (`icacls`).
-2. **Automatic Fallback (Zero `IdentityFile` Config):** When `IdentityFile` is omitted, `HostedBackend::get_identities()` sorts the active enclave key (`active_fingerprint`) to **index 0**, ensuring OpenSSH always offers the user-selected default key first.
+1. **Option A (Explicit Pinning):** In `~/.ssh/config`, configure `IdentityAgent` plus `IdentityFile ~/.ssh/humbled.pub` (or `~/.humbled/keys/demo.pub`) and `IdentitiesOnly yes`. Once onboarded, `humbled-agent` exports the sealed public key to `~/.ssh/humbled.pub` (while skipping `~/.ssh/humbled.pub` writes for un-onboarded `dabao@humbled-chip` dev keys) and enforces strict owner-only NTFS ACL permissions on Windows (`icacls`).
+2. **Automatic Fallback (`GetPublicKey` & Index-0 Sorting):** When `IdentityFile` is omitted, `HostedBackend::get_identities()` sorts the active enclave key (`active_fingerprint`) to **index 0** and falls back to `Opcode::GetPublicKey` when `ListKeys` is empty on a sealed Dabao; `sign_data()` likewise includes the `GetPublicKey` fallback so `ssh` succeeds cleanly against sealed hardware.
 
 ---
 
-## 4. Humbled Wire Framing Protocol (`HMBL` v1)
+## 4. Humbled Wire Framing Protocol (`HMBL` v1 & `HMBL-HID` v1)
 
-All host-to-microkernel requests use the 14-byte big-endian `HMBL` v1 binary frame (payload limit: `65,536` bytes):
+All host-to-enclave requests use the 14-byte big-endian `HMBL` v1 binary frame (payload limit: `65,536` bytes), transported over TCP (`127.0.0.1:44555`), 64-byte USB HID packets (`HMBL-HID` v1 in `crates/protocol/src/hid.rs`), or hex-framed UART2 lines (`_humbled-enclave-uart2_`):
 
 ```
 +-------------------+---------+--------+--------------------+--------------------+-----------------------+
 | Magic (4 bytes)   | Ver (1) | Op (1) | Request ID (4 B)   | Payload Length (4) | Payload (Variable)    |
-| 'H' 'M' 'B' 'L'   | 0x01    | 0..22  | Big-Endian uint32  | Big-Endian uint32  | Serialized JSON/Bytes |
+| 'H' 'M' 'B' 'L'   | 0x01    | 0..28  | Big-Endian uint32  | Big-Endian uint32  | Serialized JSON/Bytes |
 +-------------------+---------+--------+--------------------+--------------------+-----------------------+
 ```
 
-### Complete Opcode Map (`0x00`–`0x16`)
+### Complete Opcode Map (`0x00`–`0x1C`)
 
 | Hex | Opcode | Layer | Purpose |
 |---|---|---|---|
@@ -112,3 +113,9 @@ All host-to-microkernel requests use the 14-byte big-endian `HMBL` v1 binary fra
 | `0x14` | `ResetEnclave` | v0.7 Dabao | Clears tamper latch & reprovisions root identity |
 | `0x15` | `GetEventLog` | v0.7 Dabao | Returns correlated timeline with provenance labels |
 | `0x16` | `SimulateRollback` | v0.7 Dabao | Verifies `DabaoOwc` rejection of lower counter targets |
+| `0x17` | `ClaimDeviceCode` | v1.0 Device PIN | Atomically claims a single-use 6-digit device authorization code |
+| `0x18` | `GetAuthPolicy` | `1P*` Policy | Returns active `1P*` rounds, failures, lockout, and `cvd_safe` policy |
+| `0x19` | `UpdateAuthPolicy` | `1P*` Policy | Admin-token-gated update of `1P*` difficulty, decoys, `cvd_safe`, or secret |
+| `0x1A` | `CompleteOnboarding` | `1P*` Seal | Write-once provisioning of `1P*` palette, secret, `cvd_safe`, and hardware key |
+| `0x1B` | `GetActivityStats` | Telemetry | Returns cumulative attempt/failure/lockout activity counters |
+| `0x1C` | `UnlockVault` | `HB02` Vault | Unlocks passphrase-sealed `HB02` vaults (`HB03` auto-unseals via KEK slot `199`) |

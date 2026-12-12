@@ -80,16 +80,21 @@ task e2e:fullstack
 
 | Path | Description |
 |------|-------------|
-| `apps/agent/` | Native OpenSSH agent (Named Pipe / Unix socket) |
-| `apps/web2/` | SvelteKit 5 Console, Web Bluetooth `/sign`, WASM Sandbox (**active frontend**) |
+| `apps/agent/` | Native OpenSSH agent (`humbled-agent`) + `humbled` CLI + HTTP bridge |
+| `apps/web2/` | SvelteKit 5 Console, WebHID, Web Bluetooth `/sign`, WASM Sandbox (**active frontend**) |
 | `apps/web/` | **[DEPRECATED — AI IGNORE]** Legacy static UI/script kept archival-only (do NOT delete or modify; use `apps/web2/`) |
 | `apps/landing/` | Marketing site |
-| `crates/protocol/` | HMBL v1 framing, 1P* protocol, TOTP |
-| `crates/wasm-enclave/` | Rust signer compiled to wasm32 for browser |
-| `services/signer/` | Signer enclave, Dabao silicon model |
-| `firmware/esp32-ble-bridge/` | ESP32 BLE GATT <-> UART bridge |
+| `crates/protocol/` | `HMBL` v1 & `HMBL-HID` v1 framing, `1P*` protocol, TOTP |
+| `crates/wasm-enclave/` | Rust signer compiled to `wasm32` for browser |
+| `firmware/bao-xous/` | Shared Xous `no_std`/enclave wrapper crate (`humbled-bao-xous`) |
+| `firmware/esp32-ble-bridge/` | ESP32 BLE GATT <-> UART2 bridge |
+| `lib/xous-core/` | Xous OS submodule (`apps-dabao/humbled-enclave`, `usb-bao1x` HID & `dabao-emu`) |
+| `services/signer/` | Signer enclave, `HB02`/`HB03` vault, Dabao HID/serial host & simulator |
+| `sim/esp32/` | Virtual ESP32 BLE GATT HTTP simulator (`runner.py`) |
 | `tests/e2e/` | Playwright + OpenSSH E2E tests |
-| `docs/` | Protocol specs, architecture, audit reports |
+| `docs/` | Protocol specs, architecture, hardware setup, audit reports (`001`–`010`, `v2/`) |
+| `V2_MIGRATION.md` | v2 standalone enclave, `HMBL-HID`, `HB03` KEK & bench bring-up guide |
+| `llms.txt` | Machine-readable agent install & onboarding instructions |
 
 > **AI Agent Directive (`apps/web/`):** We no longer use `apps/web/`. Leave the code untouched (do **not** delete it), and **ignore `apps/web/`** for all new development, audits, and UI changes — always work in `apps/web2/` and `apps/agent/`.
 
@@ -99,35 +104,20 @@ task e2e:fullstack
 
 | Command | Purpose |
 |---------|---------|
-| `just ci` | Full CI: fmt, clippy, tests |
-| `just test` | Rust backend tests |
-| `just wasm` | Build WASM enclave |
-| `humbled start` | Start hardware stack (foreground) |
+| `just ci` | Full CI: `cargo check`, `cargo test`, `web-check`, `web-build` |
+| `just test` | Rust workspace tests |
+| `just wasm` | Build WASM enclave (`crates/wasm-enclave` -> `apps/web2/src/lib/wasm`) |
+| `just bao-build` | Build Dabao Xous UF2 images (`loader.uf2`, `xous.uf2`, `apps.uf2`) |
+| `just bao-emu` | Boot hosted `dabao-emu` with TCP HID bridge (`127.0.0.1:6197`) |
+| `just bao-deploy` | Flash UF2 images to Baochip Dabao (preserves Slot 3 `dev.key`) |
+| `just bao-reset` | Erase/reset enclave via USB HID `Opcode::ResetEnclave` |
+| `humbled start` | Start hardware stack in foreground (USB HID first, CDC-ACM fallback; or `--ble`) |
 | `humbled simulator` | Start Baochip simulator (no hardware) |
-| `humbled daemon` | Start in background |
-| `humbled status` | Check running processes |
+| `humbled daemon` | Start hardware stack in background |
+| `humbled status` | Check running processes & active auth code |
 | `humbled stop` | Stop all services |
-| `task dev` | Clean, build, start stack on port 9999 |
+| `task dev` | Clean, build, start stack on port `9999` |
 | `task e2e:fullstack` | Full E2E test suite |
-
----
-
-## MCP Integration (Experimental)
-
-Humbled can be used as an MCP (Model Context Protocol) server for SSH operations:
-
-```json
-{
-  "mcpServers": {
-    "humbled": {
-      "command": "humbled",
-      "args": ["mcp"]
-    }
-  }
-}
-```
-
-> ℹ️ MCP support is experimental. See `humbled mcp --help` for available tools.
 
 ---
 
@@ -135,20 +125,21 @@ Humbled can be used as an MCP (Model Context Protocol) server for SSH operations
 
 ### Rust
 
-- Run `cargo fmt` before committing
-- `cargo clippy -D warnings` must pass
+- Run `cargo fmt` (`just fmt`) before committing
+- `cargo clippy --workspace --all-targets -- -D warnings` (`just clippy`) must pass
 - Document public APIs with `///` doc comments
-- Use `tracing` for logging (not `println!`)
+- Never log secrets (`1P*` passphrases, TOTP seeds, private keys)
 
 ### TypeScript / SvelteKit
 
-- Use `@humbled/client` for shared types
-- Run `pnpm check` before committing
+- Use `@humbled/client` (`packages/client/`) for shared types
+- Run `just web-check` (`bun run --cwd apps/web2 check`) before committing
 - Prefer TypeScript strict mode
 
 ### Git Conventions
 
 - Conventional commits: `feat:`, `fix:`, `docs:`, `chore:`
+- If modifying `lib/xous-core` submodule, commit & push the submodule branch before root `HEAD` (see `lefthook.yml` `autopush-submodules`)
 - PRs should pass all CI workflows before merge
 - Squash merge preferred for feature branches
 
@@ -158,30 +149,30 @@ Humbled can be used as an MCP (Model Context Protocol) server for SSH operations
 
 ### "Add a new HMBL opcode"
 
-1. Add opcode constant in `crates/protocol/src/opcodes.rs`
-2. Implement handler in `services/signer/src/enclave.rs`
-3. Add unit tests in `crates/protocol/tests/`
-4. Update `docs/protocols/protocol.md`
+1. Add opcode constant in `crates/protocol/src/lib.rs` (`enum Opcode`)
+2. Implement handler in `services/signer/src/lib.rs` and `services/signer/src/xous_enclave.rs`
+3. Add unit tests in `crates/protocol/src/lib.rs` and `services/signer/`
+4. Update `docs/protocols/protocol.md` and `docs/humbled/architecture.md`
 
 ### "Fix a bug in the OpenSSH agent"
 
-1. Relevant code is in `apps/agent/src/`
-2. The agent speaks OpenSSH agent protocol (see RFC 4252)
+1. Relevant code is in `apps/agent/src/lib.rs` and `apps/agent/src/main.rs`
+2. The agent speaks OpenSSH agent protocol (see RFC 4252) and bridges to `humbled-signer` / BLE
 3. Test with `ssh-add -l` and `ssh humbled-target`
 4. Run `task e2e:contract` for protocol tests
 
 ### "Update the frontend"
 
-1. SvelteKit 5 code is in `apps/web2/src/`
-2. Shared types in `packages/client/`
-3. Run `pnpm --filter @humbled/web2 dev` for hot reload
-4. TypeScript types should match Rust types via `crates/wasm-enclave`
+1. SvelteKit 5 code is in `apps/web2/src/` (WebHID in `src/lib/hid/transport.ts`, BLE in `src/lib/ble/transport.ts`)
+2. Shared types in `packages/client/` and `apps/web2/src/lib/types/protocol.ts`
+3. Run `just web-dev` (`bun run --cwd apps/web2 dev`) for hot reload
+4. Rebuild WASM via `just wasm` if `crates/wasm-enclave` or `crates/protocol` changed
 
 ### "Add a new CLI command"
 
-1. Add command in `apps/agent/src/main.rs` (uses `clap`)
-2. Document in `README.md` and CLI help text
-3. Add test in `tests/integration/`
+1. Add command in `apps/agent/src/bin/humbled.rs` (for `humbled`) or `apps/agent/src/main.rs` (for `humbled-agent`)
+2. Document in `README.md`, `llms.txt`, and CLI `--help` output
+3. Add tests in `tests/integration/`
 
 ---
 
@@ -201,16 +192,17 @@ When working on security-sensitive code:
 
 | Issue | Solution |
 |-------|----------|
-| `humbled: command not found` | Run install script or `cargo install --path apps/agent` |
-| Port 9999 in use | `humbled stop && humbled start` |
+| `humbled: command not found` | Run install script, `just install-dev`, or `cargo install --path apps/agent` |
+| Port `44556`/`9999` in use | `humbled stop && humbled start` (or `task down`) |
 | SSH connection refused | Check `humbled status`, verify `IdentityAgent` in `~/.ssh/config` |
-| BLE not connecting | Use simulator mode: `humbled simulator` |
+| BLE / HID not connecting | Use simulator (`humbled simulator`), `BLE Sim` (`sim/esp32/runner.py`), or `just bao-emu` |
 | Tests failing | Run `just ci` for full diagnostics |
 
 ---
 
 ## Resources
 
+- **[v2 Migration Guide →](V2_MIGRATION.md)**
 - **[Full Documentation Index →](docs/README.md)**
 - **[Development Setup →](docs/DEV.md)**
 - **[Architecture Overview →](docs/humbled/architecture.md)**
@@ -224,10 +216,10 @@ When working on security-sensitive code:
 
 If your AI agent supports persistent memory, consider storing:
 
-1. **Project context**: Humbled = hardware SSH auth, Rust + SvelteKit, simulator available
-2. **Key commands**: `just ci`, `humbled simulator`, `task e2e:contract`
-3. **Security rules**: No logging secrets, constant-time comparisons, fail-safe security
-4. **File locations**: `apps/agent` (SSH), `apps/web2` (frontend), `crates/protocol` (wire format)
+1. **Project context**: Humbled = hardware SSH auth, standalone `humbled-enclave` on Baochip-1x/Dabao (`HMBL-HID` + `HB03` KEK auto-unseal) + Rust host + SvelteKit 5 (`apps/web2`)
+2. **Key commands**: `just ci`, `just bao-build`, `just bao-emu`, `humbled simulator`, `task e2e:contract`
+3. **Security rules**: No logging secrets, zero passphrase re-entry after onboarding (`HB03`), constant-time comparisons, fail-safe security
+4. **File locations**: `apps/agent` (SSH + CLI), `apps/web2` (frontend), `crates/protocol` (`HMBL` / `HMBL-HID` / `1P*`), `services/signer` (enclave + `HB03` vault), `lib/xous-core/apps-dabao/humbled-enclave` (silicon app)
 
 ---
 
