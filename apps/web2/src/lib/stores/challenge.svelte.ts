@@ -83,7 +83,7 @@ export class ChallengeStore {
 		this.timerInterval = setInterval(() => {
 			if (this.remainingSeconds > 0) {
 				this.remainingSeconds--;
-				if (this.remainingSeconds <= 0) {
+				if (this.remainingSeconds <= 0 && this.isMock) {
 					this.handleExpiration();
 				}
 			}
@@ -105,6 +105,10 @@ export class ChallengeStore {
 			try {
 				const res = await fetchSessionStatus(this.sessionId, this.apiBase);
 				if (res.ok && res.data) {
+					const serverRemaining = res.data.timeout_remaining_secs ?? res.data.expires_in_secs;
+					if (typeof serverRemaining === 'number' && Number.isFinite(serverRemaining)) {
+						this.remainingSeconds = Math.max(0, Math.floor(serverRemaining));
+					}
 					const state = (res.data.status || res.data.state || '').toLowerCase();
 					if (state.includes('authoriz') || state.includes('complete')) {
 						this.clearTimers();

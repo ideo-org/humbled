@@ -327,17 +327,24 @@ export async function fetchSignerInfo(apiBase?: string): Promise<ApiResponse<Sig
 	}
 }
 
+export type SessionStatusData = {
+	status?: string;
+	state?: string;
+	timeout_remaining_secs?: number;
+	expires_in_secs?: number;
+};
+
 export async function fetchSessionStatus(
 	sessionId: string,
 	apiBase?: string
-): Promise<ApiResponse<{ status?: string; state?: string }>> {
+): Promise<ApiResponse<SessionStatusData>> {
 	if (isBleActive(apiBase)) {
-		return callBleOpcode<{ status?: string; state?: string }>(WASM_OP.GET_SESSION_STATUS, {
+		return callBleOpcode<SessionStatusData>(WASM_OP.GET_SESSION_STATUS, {
 			session_id: sessionId
 		});
 	}
 	if (isWasmActive(apiBase)) {
-		return wasmEnclave.callOpcode<{ status?: string; state?: string }>(WASM_OP.GET_SESSION_STATUS, {
+		return wasmEnclave.callOpcode<SessionStatusData>(WASM_OP.GET_SESSION_STATUS, {
 			session_id: sessionId
 		});
 	}
@@ -350,7 +357,7 @@ export async function fetchSessionStatus(
 		if (!contentType.includes('application/json')) {
 			return { ok: false, error: 'Hardware relay offline' };
 		}
-		return (await res.json()) as ApiResponse<{ status?: string; state?: string }>;
+		return (await res.json()) as ApiResponse<SessionStatusData>;
 	} catch (err) {
 		return {
 			ok: false,
