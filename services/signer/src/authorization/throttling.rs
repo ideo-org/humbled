@@ -109,6 +109,16 @@ impl ExponentialThrottle {
         self.recent_failures = count;
     }
 
+    /// Returns `true` when time-based throttling is explicitly disabled (test harnesses).
+    pub fn is_zero_interval(&self) -> bool {
+        self.base_interval.is_zero()
+    }
+
+    /// Returns `true` when failures reached the high-abuse tamper lockout threshold.
+    pub fn is_tamper_lockout(&self) -> bool {
+        self.consecutive_failures >= TAMPER_LOCKOUT_THRESHOLD
+    }
+
     /// Returns remaining lockout seconds if currently locked out, else 0.
     pub fn lockout_remaining_secs(&mut self) -> u64 {
         if let Some(until) = self.lockout_until {

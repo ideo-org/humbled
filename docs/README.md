@@ -18,7 +18,7 @@ Brand and hardware marks live in [`assets/`](../assets/).
 | **[`baochip/`](baochip/)** | Upstream Baochip-1x / Dabao reference hub (`baochip.com`, interactive pinout, RTL, Xous OS) |
 | **[`humbled/hardware/`](humbled/hardware/)** | Humbled physical setup diagrams, USB HID, ESP32 <-> Dabao circuit & pinout (`PB13`/`PB14`), and flashing |
 | **[`dabao/`](dabao/)** | Baochip-1x / Dabao macOS hardware setup, BIO simulator, Xous hosted dev, seeds, and SSH test setup |
-| **[`audit/`](audit/)** | Public security audit registry (`v1/001`–`v1/010` and `v2/001`–`v2/002`) and remediation verifications |
+| **[`audit/`](audit/)** | Public security audit registry (`v1/001`–`v1/010` and `v2/001`–`v2/003`) and remediation verifications |
 | **[`hackathon/`](hackathon/)** | Dabao Hackathon reference links, timeline, judging criteria, and Office Hours No. 1 notes |
 | **[`decisions/`](decisions/)** | Architecture Decision Records (ADRs) |
 
@@ -56,7 +56,7 @@ Brand and hardware marks live in [`assets/`](../assets/).
 - **[SSH Test Setup](dabao/ssh-test-setup.md)** — Stock OpenSSH integration via `humbled-agent`
 
 ### Governance, Audits & Reference
-- **[Security Audit Registry](audit/README.md)** — Public security audits `v1/001`–`v1/010` & `v2/001`–`v2/002`
+- **[Security Audit Registry](audit/README.md)** — Public security audits `v1/001`–`v1/010` & `v2/001`–`v2/003`
 - **[ADR 0001: Signing Algorithm](decisions/0001-signing-algorithm.md)** — Ed25519 key selection
 - **[ADR 0002: BLE Sign URL vs. Device Code](decisions/0002-ble-sign-url-capability-vs-device-code.md)** — Why `/sign#req=...&tok=...` is used instead of a 4/6-digit code in BLE mode
 - **[Dabao Hackathon Reference](hackathon/README.md)** — Official links, timeline, judging criteria, and Office Hours No. 1 notes

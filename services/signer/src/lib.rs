@@ -200,6 +200,10 @@ fn generate_unique_device_code(trng: &DabaoTrng, owc: &DabaoOwc) -> String {
     format!("{:06}", trng.next_u32_hardware() % 1_000_000)
 }
 
+const CHALLENGE_REQUEST_WINDOW_SECS: u64 = 60;
+const MAX_CHALLENGE_REQUESTS_PER_WINDOW: usize = 6;
+const MAX_CHALLENGING_CANCELS_BEFORE_ESCALATION: usize = 2;
+
 struct SignerInner {
     keys: Vec<ManagedKey>,
     active_key_index: usize,
@@ -220,6 +224,8 @@ struct SignerInner {
     replay_state: ReplayState,
     throttle_ssh: ExponentialThrottle,
     throttle_admin: ExponentialThrottle,
+    challenge_request_timestamps: std::collections::VecDeque<u64>,
+    challenging_cancel_timestamps: std::collections::VecDeque<u64>,
     admin_manager: AdminSessionManager,
     enclave: DabaoEnclave,
     #[cfg(all(
@@ -262,6 +268,57 @@ impl SignerInner {
             self.events.pop_front();
         }
         self.events.push_back(event);
+    }
+
+    fn check_challenge_request_admission(
+        &mut self,
+        purpose: SessionPurpose,
+        now: u64,
+    ) -> Result<(), SignerError> {
+        let (lockout_secs, tamper_alert, bypass_window) = match purpose {
+            SessionPurpose::AdminAccess => (
+                self.throttle_admin.lockout_remaining_secs(),
+                self.throttle_admin.is_tamper_lockout(),
+                self.throttle_admin.is_zero_interval(),
+            ),
+            SessionPurpose::SshSigning => (
+                self.throttle_ssh.lockout_remaining_secs(),
+                self.throttle_ssh.is_tamper_lockout(),
+                self.throttle_ssh.is_zero_interval(),
+            ),
+        };
+        if lockout_secs > 0 {
+            return Err(SignerError::LockedOut(if tamper_alert {
+                format!(
+                    "High-abuse lockout active ({lockout_secs}s remaining): repeated failed attempts triggered security alert"
+                )
+            } else {
+                format!(
+                    "Authentication locked out ({lockout_secs}s remaining) after repeated failures"
+                )
+            }));
+        }
+        if !bypass_window {
+            while self
+                .challenge_request_timestamps
+                .front()
+                .is_some_and(|&ts| now.saturating_sub(ts) >= CHALLENGE_REQUEST_WINDOW_SECS)
+            {
+                self.challenge_request_timestamps.pop_front();
+            }
+            if self.challenge_request_timestamps.len() >= MAX_CHALLENGE_REQUESTS_PER_WINDOW {
+                self.record_event(
+                    "challenge-rate-limit",
+                    "[SECURITY ALERT]",
+                    "CHALLENGE_REQUEST_RATE_LIMITED",
+                    "Challenge request burst limit exceeded (max 6 requests per 60s window)",
+                    None,
+                );
+                return Err(SignerError::RateLimited);
+            }
+            self.challenge_request_timestamps.push_back(now);
+        }
+        Ok(())
     }
 
     fn max_ssh_escalation(&self) -> u32 {
@@ -582,6 +639,8 @@ impl SignerService {
                     admin_profile.lockout_threshold,
                     Duration::from_secs(admin_profile.lockout_duration_secs),
                 ),
+                challenge_request_timestamps: std::collections::VecDeque::new(),
+                challenging_cancel_timestamps: std::collections::VecDeque::new(),
                 admin_manager: AdminSessionManager::new(),
                 enclave: DabaoEnclave::new(),
                 #[cfg(all(not(target_arch = "wasm32"), not(target_os = "xous")))]
@@ -645,6 +704,8 @@ impl SignerService {
                     admin_profile.lockout_threshold,
                     Duration::from_secs(admin_profile.lockout_duration_secs),
                 ),
+                challenge_request_timestamps: std::collections::VecDeque::new(),
+                challenging_cancel_timestamps: std::collections::VecDeque::new(),
                 admin_manager: AdminSessionManager::new(),
                 enclave: DabaoEnclave::new(),
                 #[cfg(all(not(target_arch = "wasm32"), not(target_os = "xous")))]
@@ -691,6 +752,8 @@ impl SignerService {
         if let Ok(mut lock) = self.inner.lock() {
             lock.throttle_ssh.reset_for_test();
             lock.throttle_admin.reset_for_test();
+            lock.challenge_request_timestamps.clear();
+            lock.challenging_cancel_timestamps.clear();
         }
     }
 
@@ -1268,6 +1331,8 @@ impl SignerService {
             );
         }
 
+        lock.check_challenge_request_admission(SessionPurpose::SshSigning, now)?;
+
         let correlation_id = req.correlation_id.clone().unwrap_or_else(|| {
             let cid_num = lock.enclave.trng.next_u32_hardware();
             format!("req-{cid_num:08x}")
@@ -1431,6 +1496,8 @@ impl SignerService {
                 .owc
                 .consume_token(&format!("devcode:{old_code}"));
         }
+
+        lock.check_challenge_request_admission(SessionPurpose::AdminAccess, now)?;
 
         let session_num = lock.enclave.trng.next_u32_hardware();
         let challenge_num = lock.enclave.trng.next_u32_hardware();
@@ -2310,6 +2377,7 @@ impl SignerService {
             purpose,
             correlation_id,
             device_code,
+            was_challenging,
         ) = {
             let session = lock
                 .active_session
@@ -2320,6 +2388,7 @@ impl SignerService {
                 return Err(SignerError::InvalidSession(session_id.to_string()));
             }
 
+            let was_challenging = session.state == SessionState::Challenging;
             if session.state != SessionState::Completed {
                 session.state = SessionState::Cancelled;
             }
@@ -2333,12 +2402,33 @@ impl SignerService {
                 session.purpose,
                 session.correlation_id.clone(),
                 session.device_code.clone(),
+                was_challenging,
             )
         };
 
         lock.enclave
             .owc
             .consume_token(&format!("devcode:{device_code}"));
+
+        if was_challenging && !lock.throttle_ssh.is_zero_interval() {
+            let now = current_timestamp_secs();
+            while lock
+                .challenging_cancel_timestamps
+                .front()
+                .is_some_and(|&ts| now.saturating_sub(ts) >= CHALLENGE_REQUEST_WINDOW_SECS)
+            {
+                lock.challenging_cancel_timestamps.pop_front();
+            }
+            lock.challenging_cancel_timestamps.push_back(now);
+            if lock.challenging_cancel_timestamps.len() > MAX_CHALLENGING_CANCELS_BEFORE_ESCALATION
+            {
+                lock.record_bruteforce_failure(
+                    &correlation_id,
+                    purpose,
+                    "Repeated cancellation of active 1P* challenge",
+                );
+            }
+        }
 
         let key_fp = lock
             .keys
@@ -3292,6 +3382,8 @@ impl SignerService {
         lock.active_key_index = 0;
         lock.active_session = None;
         lock.shadow_sessions.clear();
+        lock.challenge_request_timestamps.clear();
+        lock.challenging_cancel_timestamps.clear();
         lock.custom_rounds = None;
         lock.round_timeout_secs = 30;
         lock.onboarded = false;
@@ -4806,5 +4898,72 @@ mod tests {
         let policy_after = signer.get_auth_policy();
         assert_eq!(policy_after.ssh_recent_failures, 1);
         assert_eq!(policy_after.ssh_effective_rounds, 5);
+    }
+
+    #[test]
+    fn test_begin_signing_request_enforces_lockout_and_burst_rate_limit() {
+        let signer = SignerService::dabao_static();
+        let payload = b"rate-limit-check";
+        let digest = hex::encode(Sha256::digest(payload));
+
+        // Up to 6 challenge requests within 60s are admitted; the 7th is rate-limited.
+        for _ in 0..MAX_CHALLENGE_REQUESTS_PER_WINDOW {
+            let begin = signer
+                .begin_signing_request(&BeginSigningRequestPayload::new(
+                    digest.clone(),
+                    payload.len(),
+                    60,
+                ))
+                .unwrap();
+            signer.cancel_request(&begin.session_id).unwrap();
+        }
+
+        let err = signer
+            .begin_signing_request(&BeginSigningRequestPayload::new(
+                digest.clone(),
+                payload.len(),
+                60,
+            ))
+            .unwrap_err();
+        assert_eq!(err, SignerError::RateLimited);
+
+        // If locked out, begin_signing_request MUST also reject with LockedOut.
+        {
+            let mut lock = signer.inner.lock().unwrap();
+            lock.challenge_request_timestamps.clear();
+            for _ in 0..10 {
+                lock.throttle_ssh.record_failure_with_cap(28);
+            }
+        }
+        let locked_err = signer
+            .begin_signing_request(&BeginSigningRequestPayload::new(digest, payload.len(), 60))
+            .unwrap_err();
+        assert!(matches!(locked_err, SignerError::LockedOut(_)));
+    }
+
+    #[test]
+    fn test_repeated_challenging_cancellations_trigger_escalation() {
+        let signer = SignerService::dabao_static();
+        let payload = b"cancel-harvest-check";
+        let digest = hex::encode(Sha256::digest(payload));
+
+        for idx in 0..3 {
+            let begin = signer
+                .begin_signing_request(&BeginSigningRequestPayload::new(
+                    digest.clone(),
+                    payload.len(),
+                    60,
+                ))
+                .unwrap();
+            // Fetching GetChallenge moves session to Challenging (grid exposed)
+            let _ = signer.get_challenge(&begin.session_id).unwrap();
+            signer.cancel_request(&begin.session_id).unwrap();
+
+            if idx < 2 {
+                assert_eq!(signer.get_auth_policy().ssh_recent_failures, 0);
+            } else {
+                assert_eq!(signer.get_auth_policy().ssh_recent_failures, 1);
+            }
+        }
     }
 }
