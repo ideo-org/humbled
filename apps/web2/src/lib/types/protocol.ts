@@ -55,6 +55,7 @@ export interface AuthPolicyInfo {
 	onboarded?: boolean;
 	palette_colors?: Record<string, string>;
 	round_timeout_secs?: number;
+	cvd_safe?: boolean;
 }
 
 export interface CompleteOnboardingPayload {
@@ -65,6 +66,7 @@ export interface CompleteOnboardingPayload {
 	palette_colors?: Record<string, string>;
 	legend?: Record<string, Direction>;
 	round_timeout_secs?: number;
+	cvd_safe?: boolean;
 }
 
 export interface CompleteOnboardingResponse {

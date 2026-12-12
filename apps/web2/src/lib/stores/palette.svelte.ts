@@ -18,23 +18,18 @@ export interface ExtendedColorMeta {
 export const COLOR_CATEGORIES = {
 	rainbow: {
 		label: '🌈 Rainbow',
-		description: 'Classic VIBGYOR spectrum',
-		keys: ['red', 'orange', 'yellow', 'green', 'blue', 'indigo', 'purple']
-	},
-	dark: {
-		label: '⬛ Dark',
-		description: 'High contrast dark colors',
-		keys: ['black', 'navy']
+		description: 'Classic VIBGYOR + Black & White',
+		keys: ['red', 'orange', 'yellow', 'green', 'blue', 'indigo', 'purple', 'black', 'white']
 	},
 	extended: {
 		label: '🎨 Extended',
 		description: 'Additional distinct hues',
-		keys: ['teal', 'pink', 'coral', 'lime', 'sky', 'magenta']
+		keys: ['navy', 'teal', 'pink', 'coral', 'lime', 'sky', 'magenta']
 	},
 	cvdSafe: {
 		label: '♿ Color Blind Safe',
-		description: 'High-contrast CVD-friendly',
-		keys: ['yellow', 'blue', 'teal', 'orange', 'black', 'navy', 'pink', 'coral', 'lime', 'sky']
+		description: 'Mutually CVD-distinct hues (full 16+ hue grid preserved)',
+		keys: ['yellow', 'blue', 'teal', 'black', 'white', 'sky', 'pink']
 	}
 } as const;
 
@@ -53,23 +48,23 @@ export type ColorCategory = keyof typeof COLOR_CATEGORIES;
  * Colors organized: rainbow (7) + dark high-contrast (2) + extended (7)
  */
 export const ALL_VISUAL_COLORS: Record<string, ExtendedColorMeta> = {
-	// VIBGYOR Rainbow (7 colors) - shown by default
-	red: { key: 'red', name: 'Crimson', hex: '#DC2626', textHex: '#7F1D1D', shape: '■' },
+	// VIBGYOR Rainbow + Black & White (9 basic colors) - shown by default
+	red: { key: 'red', name: 'Red', hex: '#DC2626', textHex: '#7F1D1D', shape: '■' },
 	orange: { key: 'orange', name: 'Orange', hex: '#EA580C', textHex: '#7C2D12', shape: '⬢' },
-	yellow: { key: 'yellow', name: 'Amber', hex: '#D97706', textHex: '#78350F', shape: '◆' },
-	green: { key: 'green', name: 'Emerald', hex: '#059669', textHex: '#064E3B', shape: '▲' },
-	blue: { key: 'blue', name: 'Cobalt', hex: '#2563EB', textHex: '#1E3A8A', shape: '●' },
+	yellow: { key: 'yellow', name: 'Yellow', hex: '#D97706', textHex: '#78350F', shape: '◆' },
+	green: { key: 'green', name: 'Green', hex: '#059669', textHex: '#064E3B', shape: '▲' },
+	blue: { key: 'blue', name: 'Blue', hex: '#2563EB', textHex: '#1E3A8A', shape: '●' },
 	indigo: { key: 'indigo', name: 'Indigo', hex: '#4F46E5', textHex: '#312E81', shape: '✦' },
 	purple: { key: 'purple', name: 'Violet', hex: '#9333EA', textHex: '#581C87', shape: '★' },
-	// Dark High-Contrast (2 colors) - critical for accessibility
-	black: { key: 'black', name: 'Obsidian', hex: '#1E1E1E', textHex: '#1E1E1E', shape: '▣' },
+	black: { key: 'black', name: 'Black', hex: '#1E1E1E', textHex: '#1E1E1E', shape: '▣' },
+	white: { key: 'white', name: 'White', hex: '#FFFFFF', textHex: '#0F172A', shape: '○' },
+	// Extended hues - distinct from rainbow
 	navy: { key: 'navy', name: 'Navy', hex: '#1E3A5F', textHex: '#0F1E2F', shape: '◀' },
-	// Extended hues (7 colors) - distinct from rainbow
 	teal: { key: 'teal', name: 'Teal', hex: '#0D9488', textHex: '#134E4A', shape: '◈' },
-	pink: { key: 'pink', name: 'Rose', hex: '#DB2777', textHex: '#831843', shape: '▼' },
-	coral: { key: 'coral', name: 'Coral', hex: '#F97316', textHex: '#7C2D12', shape: '✖' },  // Shifted to distinct orange-pink
+	pink: { key: 'pink', name: 'Pink', hex: '#DB2777', textHex: '#831843', shape: '▼' },
+	coral: { key: 'coral', name: 'Coral', hex: '#F97316', textHex: '#7C2D12', shape: '✖' },
 	lime: { key: 'lime', name: 'Lime', hex: '#65A30D', textHex: '#365314', shape: '✚' },
-	sky: { key: 'sky', name: 'Sky', hex: '#0EA5E9', textHex: '#0C4A6E', shape: '◎' },  // Lighter blue, distinct from cobalt
+	sky: { key: 'sky', name: 'Sky', hex: '#0EA5E9', textHex: '#0C4A6E', shape: '◎' },
 	magenta: { key: 'magenta', name: 'Magenta', hex: '#C026D3', textHex: '#701A75', shape: '★' }
 };
 
@@ -77,7 +72,7 @@ export const ALL_VISUAL_COLORS: Record<string, ExtendedColorMeta> = {
 export const RAINBOW_COLOR_KEYS: string[] = [...COLOR_CATEGORIES.rainbow.keys];
 
 /** Extended color keys - shown when user expands palette */
-export const EXTENDED_COLOR_KEYS: string[] = ['black', 'navy', ...COLOR_CATEGORIES.extended.keys];
+export const EXTENDED_COLOR_KEYS: string[] = [...COLOR_CATEGORIES.extended.keys];
 
 export const ALL_COLOR_KEYS: string[] = Object.keys(ALL_VISUAL_COLORS);
 
@@ -127,6 +122,26 @@ export function rgbToHex(r: number, g: number, b: number): string {
 }
 
 /**
+ * Returns true if the hex color is perceptually dark (WCAG relative luminance < 0.35),
+ * meaning light/white foreground text should be used on top of it.
+ */
+export function isDarkHex(hex: string): boolean {
+	const [r, g, b] = hexToRgb(hex).map((v) => {
+		const s = v / 255;
+		return s <= 0.03928 ? s / 12.92 : Math.pow((s + 0.055) / 1.055, 2.4);
+	});
+	const luminance = 0.2126 * r + 0.7152 * g + 0.0722 * b;
+	return luminance < 0.35;
+}
+
+/**
+ * Returns light (#F8FAFC) or dark (#0F172A) text hex for crisp contrast on a solid hex background.
+ */
+export function contrastTextHex(hex: string): string {
+	return isDarkHex(hex) ? '#F8FAFC' : '#0F172A';
+}
+
+/**
  * Get color keys filtered by category.
  */
 export function getColorsByCategory(category: ColorCategory): string[] {
@@ -147,6 +162,50 @@ export function pickRandomFourColors(): string[] {
 		[pool[i], pool[j]] = [pool[j], pool[i]];
 	}
 	return pool.slice(0, 4);
+}
+
+const CVD_CONFUSABLE_PAIRS = new Set<string>([
+	'brown:red',
+	'brown:green',
+	'brown:orange',
+	'coral:orange',
+	'coral:pink',
+	'coral:red',
+	'green:orange',
+	'green:red',
+	'green:teal',
+	'indigo:navy',
+	'indigo:purple',
+	'blue:indigo',
+	'blue:navy',
+	'blue:purple',
+	'lime:yellow',
+	'lime:green',
+	'magenta:pink',
+	'magenta:purple',
+	'orange:red',
+	'orange:yellow',
+	'sky:teal',
+	'black:slate',
+	'navy:slate'
+]);
+
+export function areCvdConfusable(a: string, b: string): boolean {
+	if (a === b) return true;
+	const pair = a < b ? `${a}:${b}` : `${b}:${a}`;
+	return CVD_CONFUSABLE_PAIRS.has(pair);
+}
+
+export function findCvdConflicts(selectedKeys: string[]): string[] {
+	const conflicts: string[] = [];
+	for (let i = 0; i < selectedKeys.length; i++) {
+		for (let j = i + 1; j < selectedKeys.length; j++) {
+			if (areCvdConfusable(selectedKeys[i], selectedKeys[j])) {
+				conflicts.push(`${selectedKeys[i]} ↔ ${selectedKeys[j]}`);
+			}
+		}
+	}
+	return conflicts;
 }
 
 export interface OnboardingSealRecord {
@@ -177,11 +236,12 @@ class PaletteStore {
 	selectedColors = $state<string[]>(import.meta.env.DEV ? ['yellow', 'green', 'blue', 'red'] : []);
 	customColors = $state<ExtendedColorMeta[]>([]);
 	private nextCustomIdx = 1;
-	directionToColor = $state<Record<CardinalDirection, string>>(
-		import.meta.env.DEV
-			? { U: 'yellow', D: 'green', R: 'blue', L: 'red' }
-			: { U: '', D: '', R: '', L: '' }
-	);
+	directionToColor = $state<Record<CardinalDirection, string>>({
+		U: '',
+		D: '',
+		R: '',
+		L: ''
+	});
 
 	// Non-secret completion metadata (persisted in localStorage ONLY for WASM write-once lock; zero colors or legend)
 	onboardingSeal = $state<OnboardingSealRecord | null>(null);
@@ -291,24 +351,16 @@ class PaletteStore {
 
 	private reconcileDirectionMapping() {
 		const valid = this.selectedColors;
-		if (valid.length < 4) return;
-		const next: Partial<Record<CardinalDirection, string>> = {};
+		const next: Record<CardinalDirection, string> = { U: '', D: '', L: '', R: '' };
 		const used = new Set<string>();
 		for (const dir of CARDINAL_DIRECTIONS) {
 			const current = this.directionToColor[dir];
-			if (valid.includes(current) && !used.has(current)) {
+			if (current && valid.includes(current) && !used.has(current)) {
 				next[dir] = current;
 				used.add(current);
 			}
 		}
-		const remaining = valid.filter((c) => !used.has(c));
-		let idx = 0;
-		for (const dir of CARDINAL_DIRECTIONS) {
-			if (!next[dir]) {
-				next[dir] = remaining[idx++] ?? valid[0];
-			}
-		}
-		this.directionToColor = next as Record<CardinalDirection, string>;
+		this.directionToColor = next;
 	}
 
 	assignDirectionColor(dir: CardinalDirection, colorKey: string) {
@@ -318,8 +370,8 @@ class PaletteStore {
 			(d) => d !== dir && this.directionToColor[d] === colorKey
 		);
 		const next = { ...this.directionToColor, [dir]: colorKey };
-		if (otherDir && previousColor) {
-			next[otherDir] = previousColor;
+		if (otherDir) {
+			next[otherDir] = previousColor || '';
 		}
 		this.directionToColor = next;
 	}

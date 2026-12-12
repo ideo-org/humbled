@@ -212,6 +212,7 @@ struct SignerInner {
     custom_rounds: Option<u32>,
     round_timeout_secs: u64,
     decoy_rounds_enabled: bool,
+    cvd_safe: bool,
     direction_legend: HashMap<String, String>,
     onboarded: bool,
     palette_colors: HashMap<String, String>,
@@ -396,7 +397,7 @@ impl SignerInner {
             } else {
                 generate_1p_star_legend(&mut self.enclave.trng)
             };
-            let (data, expected) = generate_multip_challenge_with_decoy(
+            let (data, expected) = generate_multip_challenge_with_decoy_and_cvd(
                 session_id,
                 challenge_id,
                 payload_digest,
@@ -407,6 +408,7 @@ impl SignerInner {
                 round,
                 total_rounds,
                 &legend,
+                self.cvd_safe,
                 &mut self.enclave.trng,
             );
             if candidate_is_decoy {
@@ -564,6 +566,7 @@ impl SignerService {
                 custom_rounds: None,
                 round_timeout_secs: 30,
                 decoy_rounds_enabled: true,
+                cvd_safe: false,
                 direction_legend: default_direction_legend(),
                 onboarded: false,
                 palette_colors: default_color_hex_map(),
@@ -626,6 +629,7 @@ impl SignerService {
                 custom_rounds: None,
                 round_timeout_secs: 30,
                 decoy_rounds_enabled: true,
+                cvd_safe: false,
                 direction_legend: default_direction_legend(),
                 onboarded: false,
                 palette_colors: default_color_hex_map(),
@@ -1229,7 +1233,8 @@ impl SignerService {
 
         // Enforce single active pending request rule
         let mut expired_code_to_burn: Option<String> = None;
-        if let Some(ref session) = lock.active_session {
+        let mut expired_challenge_timeout: Option<(String, SessionPurpose)> = None;
+        if let Some(ref mut session) = lock.active_session {
             let is_terminal = matches!(
                 session.state,
                 SessionState::Completed
@@ -1239,6 +1244,11 @@ impl SignerService {
             );
             if !is_terminal {
                 if now >= session.expires_at {
+                    if session.state == SessionState::Challenging {
+                        expired_challenge_timeout =
+                            Some((session.correlation_id.clone(), session.purpose));
+                    }
+                    session.state = SessionState::Expired;
                     expired_code_to_burn = Some(session.device_code.clone());
                 } else {
                     return Err(SignerError::Busy);
@@ -1249,6 +1259,13 @@ impl SignerService {
             lock.enclave
                 .owc
                 .consume_token(&format!("devcode:{old_code}"));
+        }
+        if let Some((cid, purpose)) = expired_challenge_timeout {
+            lock.record_bruteforce_failure(
+                &cid,
+                purpose,
+                "Challenge request timed out before completion",
+            );
         }
 
         let correlation_id = req.correlation_id.clone().unwrap_or_else(|| {
@@ -1740,11 +1757,21 @@ impl SignerService {
         }
 
         if now >= session.expires_at {
+            let was_challenging = session.state == SessionState::Challenging;
+            let cid = session.correlation_id.clone();
+            let purpose = session.purpose;
             session.state = SessionState::Expired;
             let expired_code = session.device_code.clone();
             lock.enclave
                 .owc
                 .consume_token(&format!("devcode:{expired_code}"));
+            if was_challenging {
+                lock.record_bruteforce_failure(
+                    &cid,
+                    purpose,
+                    "Challenge request timed out before completion",
+                );
+            }
             return Err(SignerError::SessionExpired);
         }
 
@@ -1948,7 +1975,17 @@ impl SignerService {
             }
 
             if now >= session.expires_at {
+                let was_challenging = session.state == SessionState::Challenging;
+                let cid = session.correlation_id.clone();
+                let purpose = session.purpose;
                 session.state = SessionState::Expired;
+                if was_challenging {
+                    lock.record_bruteforce_failure(
+                        &cid,
+                        purpose,
+                        "Challenge request timed out during round submission",
+                    );
+                }
                 return Err(SignerError::SessionExpired);
             }
 
@@ -2384,7 +2421,17 @@ impl SignerService {
                 .ok_or(SignerError::AuthorizationRequired)?;
 
             if now >= session.expires_at {
+                let was_challenging = session.state == SessionState::Challenging;
+                let cid = session.correlation_id.clone();
+                let purpose = session.purpose;
                 session.state = SessionState::Expired;
+                if was_challenging {
+                    lock.record_bruteforce_failure(
+                        &cid,
+                        purpose,
+                        "Challenge request timed out during round submission",
+                    );
+                }
                 return Err(SignerError::SessionExpired);
             }
 
@@ -2892,10 +2939,8 @@ impl SignerService {
                 Response::ok(request.req_id, payload)
                     .unwrap_or_else(|e| Response::error(request.req_id, &e.to_string()))
             }
-            Opcode::UnlockVault => {
-                Response::ok(request.req_id, br#"{"unlocked":true}"#.to_vec())
-                    .unwrap_or_else(|e| Response::error(request.req_id, &e.to_string()))
-            }
+            Opcode::UnlockVault => Response::ok(request.req_id, br#"{"unlocked":true}"#.to_vec())
+                .unwrap_or_else(|e| Response::error(request.req_id, &e.to_string())),
         }
     }
 
@@ -2931,6 +2976,7 @@ impl SignerService {
             onboarded: lock.onboarded,
             palette_colors: None,
             round_timeout_secs: lock.round_timeout_secs,
+            cvd_safe: lock.cvd_safe,
         }
     }
 
@@ -2955,6 +3001,7 @@ impl SignerService {
                 onboarded: false,
                 palette_colors: None,
                 round_timeout_secs: 60,
+                cvd_safe: false,
             }
         }
     }
@@ -2990,6 +3037,9 @@ impl SignerService {
             }
             if let Some(timeout_s) = req.round_timeout_secs {
                 lock.round_timeout_secs = timeout_s.clamp(10, 60);
+            }
+            if let Some(cvd) = req.cvd_safe {
+                lock.cvd_safe = cvd;
             }
             if let Some(decoys) = req.decoy_rounds_enabled {
                 lock.decoy_rounds_enabled = decoys;
@@ -3079,6 +3129,9 @@ impl SignerService {
         }
         if let Some(decoys) = req.decoy_rounds_enabled {
             lock.decoy_rounds_enabled = decoys;
+        }
+        if let Some(cvd) = req.cvd_safe {
+            lock.cvd_safe = cvd;
         }
 
         // Enterprise single-key model: mint one immutable hardware Ed25519 key in RRAM.
@@ -4019,7 +4072,7 @@ mod tests {
         assert_eq!(initial_policy.ssh_effective_rounds, 2);
         assert_eq!(initial_policy.admin_effective_rounds, 6);
 
-        // Cause 2 failed SSH attempts -> effective SSH rounds must escalate from 2 -> 4
+        // Cause 2 failed SSH attempts -> effective SSH rounds must escalate exponentially from 2 -> 3 -> 5
         for i in 0..2 {
             let payload = format!("fail-{i}");
             let digest = hex::encode(Sha256::digest(payload.as_bytes()));
@@ -4031,8 +4084,8 @@ mod tests {
         }
 
         let escalated = signer.get_auth_policy();
-        assert_eq!(escalated.ssh_recent_failures, 2);
-        assert_eq!(escalated.ssh_effective_rounds, 4);
+        assert_eq!(escalated.ssh_recent_failures, 3);
+        assert_eq!(escalated.ssh_effective_rounds, 5);
         let events = signer.get_event_log(None, Some(25));
         assert!(
             events
@@ -4042,8 +4095,8 @@ mod tests {
             "Expected BRUTEFORCE_ATTEMPT security alert telemetry event"
         );
 
-        // Completing a valid escalated SSH session steps down failure penalty exponentially (2 -> 1 -> 0)
-        for (expected_rounds, expected_penalty_after) in [(4u32, 1u32), (3u32, 0u32)] {
+        // Completing a valid escalated SSH session steps down failure penalty exponentially (3 -> 1 -> 0)
+        for (expected_rounds, expected_penalty_after) in [(5u32, 1u32), (3u32, 0u32)] {
             let ok_payload = format!("recover-session-{expected_rounds}");
             let ok_digest = hex::encode(Sha256::digest(ok_payload.as_bytes()));
             let begin_ok = signer
@@ -4077,6 +4130,7 @@ mod tests {
                 new_password: Some("ha".to_string()),
                 palette_colors: None,
                 round_timeout_secs: None,
+                cvd_safe: None,
             })
             .unwrap_err();
         assert_eq!(unauth_err, SignerError::InvalidAdminToken);
@@ -4095,6 +4149,7 @@ mod tests {
                 new_password: Some("ha".to_string()),
                 palette_colors: None,
                 round_timeout_secs: Some(25),
+                cvd_safe: None,
             })
             .unwrap();
         assert_eq!(updated.ssh_min_rounds, 4);
@@ -4402,6 +4457,7 @@ mod tests {
                 palette_colors: Some(custom_palette),
                 legend: Some(user_legend.clone()),
                 round_timeout_secs: Some(30),
+                cvd_safe: None,
             })
             .expect("initial one-time onboarding succeeds");
 
@@ -4488,6 +4544,7 @@ mod tests {
                 palette_colors: None,
                 legend: None,
                 round_timeout_secs: None,
+                cvd_safe: None,
             })
             .unwrap_err();
         assert_eq!(dup_err, SignerError::NotPermitted);
@@ -4510,6 +4567,7 @@ mod tests {
                 palette_colors: None,
                 legend: None,
                 round_timeout_secs: Some(5), // below 10s clamps to 10s
+                cvd_safe: None,
             })
             .unwrap();
         assert_eq!(res.policy.ssh_min_rounds, 30);
@@ -4571,6 +4629,7 @@ mod tests {
                     palette_colors: None,
                     legend: None,
                     round_timeout_secs: Some(30),
+                    cvd_safe: None,
                 })
                 .unwrap();
 
@@ -4669,6 +4728,7 @@ mod tests {
                 palette_colors: None,
                 legend: None,
                 round_timeout_secs: Some(30),
+                cvd_safe: None,
             })
             .unwrap();
 

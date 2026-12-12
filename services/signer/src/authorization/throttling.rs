@@ -185,6 +185,8 @@ impl ExponentialThrottle {
 
     /// Records a failed verification attempt while capping persistent round escalation at
     /// `max_escalation` (so reaching the 30-round ceiling does not trap recovery above 30).
+    /// Escalates round penalty exponentially (`0 -> 1 -> 3 -> 7 -> 15 -> 28`) so even a
+    /// single-character password reaches the 30-round ceiling within 5 failures.
     /// Escalated rounds NEVER reset after 24 hours; only clearing sessions steps them down.
     /// Returns `true` if the tamper-level lockout threshold was reached.
     pub fn record_failure_with_cap(&mut self, max_escalation: u32) -> bool {
@@ -193,6 +195,7 @@ impl ExponentialThrottle {
         self.last_verified_round = None;
         self.recent_failures = self
             .recent_failures
+            .saturating_mul(2)
             .saturating_add(1)
             .min(max_escalation.min(MAX_ESCALATION_PENALTY));
 
@@ -248,6 +251,17 @@ mod tests {
         assert_eq!(throttle.recent_failures(), 1);
         throttle.record_success();
         assert_eq!(throttle.recent_failures(), 0);
+    }
+
+    #[test]
+    fn test_exponential_failure_escalation_for_single_char_password() {
+        let mut throttle = ExponentialThrottle::new(Duration::ZERO);
+        // Base 2 rounds (1-char password): max escalation penalty is 28 (2 + 28 = 30 rounds)
+        let expected = [1, 3, 7, 15, 28, 28];
+        for exp in expected {
+            throttle.record_failure_with_cap(28);
+            assert_eq!(throttle.recent_failures(), exp);
+        }
     }
 
     #[test]
