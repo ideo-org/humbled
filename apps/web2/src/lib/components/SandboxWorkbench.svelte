@@ -118,6 +118,29 @@
 		return Math.min(30, base + failures); // cap at 30 rounds max
 	}
 
+	// Session config: 30s timeout, ~2s per round
+	const SESSION_TIMEOUT_SECS = 30;
+	const TIME_PER_ROUND_SECS = 2;
+	const LOCKOUT_FAILURES = 10;
+	const LOCKOUT_DURATION_SECS = 900; // 15 min
+
+	// Compute if attempt fits in session timeout
+	function attemptFitsInSession(rounds: number): boolean {
+		return rounds * TIME_PER_ROUND_SECS <= SESSION_TIMEOUT_SECS;
+	}
+
+	// Generate data for all passphrase lengths 1-12
+	function generateResistanceData(): { len: number; roundsAtLockout: number; fits: boolean; timeSecs: number }[] {
+		const data = [];
+		for (let len = 1; len <= 12; len++) {
+			const rounds = computeRoundsAfterFailures(len, LOCKOUT_FAILURES);
+			const timeSecs = rounds * TIME_PER_ROUND_SECS;
+			const fits = attemptFitsInSession(rounds);
+			data.push({ len, roundsAtLockout: rounds, fits, timeSecs });
+		}
+		return data;
+	}
+
 	const bruteForceEstimate = $derived(estimateBruteForceTime(passphrase));
 	const onePEntropyBits = $derived(2 * passphrase.length);
 	const strengthInfo = $derived(getStrengthLevel(onePEntropyBits, passphrase.length));
@@ -133,6 +156,10 @@
 	const roundsAfter1Fail = $derived(computeRoundsAfterFailures(passphrase.length, 1));
 	const roundsAfter5Fails = $derived(computeRoundsAfterFailures(passphrase.length, 5));
 	const roundsAtLockout = $derived(computeRoundsAfterFailures(passphrase.length, 10));
+	const currentFits = $derived(attemptFitsInSession(roundsAtLockout));
+	
+	// Dynamic resistance chart data
+	const resistanceData = $derived(generateResistanceData());
 
 	const samplePassphrases = [
 		{ value: 'ha', label: '2-Char' },
@@ -458,11 +485,74 @@
 					</div>
 				</div>
 
-				<!-- Math Explanation with Failure Scaling -->
-				<div class="text-[10px] font-mono text-on-surface-variant bg-surface-container/30 rounded-lg px-3 py-2">
-					<strong>Why strong?</strong> Base {minRounds} rounds = {minRounds} × 2s = {minRounds * 2}s per attempt.
-					Each failure: <code class="bg-surface-container px-1 rounded">+1 round</code> (exponential).
-					At 10 fails: <code class="bg-surface-container px-1 rounded">{roundsAtLockout} rounds × 2s = {roundsAtLockout * 2}s per attempt</code> + 15min lockout.
+				<!-- Dynamic Brute-Force Resistance Chart -->
+				<div class="space-y-2">
+					<div class="flex items-center justify-between text-[10px] font-mono">
+						<span class="text-on-surface-variant uppercase">Crack Difficulty by Passphrase Length</span>
+						<span class="text-on-surface-variant">
+							<span class="text-emerald-600">●</span> Fits in 30s
+							<span class="text-red-500 ml-2">●</span> Times out (impossible)
+						</span>
+					</div>
+					
+					<!-- Horizontal stacked bar chart -->
+					<div class="relative h-24 bg-surface-container/20 rounded-lg overflow-hidden">
+						<!-- Y-axis labels (passphrase length) -->
+						<div class="absolute left-0 top-0 bottom-0 w-6 flex flex-col justify-between py-1 text-[9px] font-mono text-on-surface-variant text-right pr-1">
+							{#each resistanceData as d}
+								<span class:font-bold={d.len === passphrase.length} class:text-primary={d.len === passphrase.length}>{d.len}</span>
+							{/each}
+						</div>
+						
+						<!-- Chart area -->
+						<div class="ml-6 mr-2 h-full flex flex-col justify-between py-1">
+							{#each resistanceData as d}
+								{@const maxTimeSecs = 60}
+								{@const barWidth = Math.min(100, (d.timeSecs / maxTimeSecs) * 100)}
+								{@const isCurrent = d.len === passphrase.length}
+								<div class="flex items-center gap-1 h-3">
+									<!-- Time bar -->
+									<div 
+										class="h-full rounded-sm transition-all duration-300 {d.fits ? 'bg-emerald-400' : 'bg-red-400'} {isCurrent ? 'ring-1 ring-primary' : ''}"
+										style="width: {barWidth}%"
+									></div>
+									<!-- Time label -->
+									<span class="text-[8px] font-mono whitespace-nowrap {d.fits ? 'text-emerald-600' : 'text-red-500'}">
+										{d.timeSecs}s
+									</span>
+								</div>
+							{/each}
+						</div>
+						
+						<!-- 30s threshold line -->
+						<div class="absolute right-8 top-0 bottom-0 w-px bg-black/30 border-l border-dashed border-black/20" style="left: calc(30/60*100% + 24px)"></div>
+					</div>
+					
+					<!-- X-axis labels -->
+					<div class="flex justify-between text-[8px] font-mono text-on-surface-variant px-8">
+						<span>0s</span>
+						<span>15s</span>
+						<span class="text-primary font-bold">30s (session limit)</span>
+						<span>45s</span>
+						<span>60s</span>
+					</div>
+					
+					<!-- Current passphrase analysis -->
+					<div class="mt-2 text-[10px] font-mono text-on-surface-variant bg-surface-container/30 rounded-lg px-3 py-2">
+						<div class="flex items-center gap-4">
+							<span>
+								<strong>{passphrase.length}-char</strong> needs <span class="text-primary font-bold">{roundsAtLockout} rounds</span> @ lockout
+							</span>
+							<span>×</span>
+							<span>
+								<span class="font-bold">{roundsAtLockout * TIME_PER_ROUND_SECS}s</span> to complete
+							</span>
+							<span>→</span>
+							<span class="{currentFits ? 'text-emerald-600' : 'text-red-500 font-semibold'}">
+								{currentFits ? '⚠ Fits (theoretically crackable)' : '❌ Times out (impossible to brute-force!)'}
+							</span>
+						</div>
+					</div>
 				</div>
 
 				<!-- Make It Harder Suggestions -->
