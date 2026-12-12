@@ -68,3 +68,5 @@ replay_state.json
 
 
 local.justfile
+packages/client/.DS_Store
+packages/.DS_Store
