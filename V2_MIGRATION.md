@@ -1,8 +1,8 @@
 # Humbled v2 Migration Guide: From `dabao-console` to Standalone `humbled-enclave`
 
-> **Comprehensive Engineering Postmortem, Architecture Specification & Issue Log**
+> **Comprehensive Engineering Postmortem, Architecture Specification & Hardware Bring-Up Story**
 >
-> Covers the end-to-end migration of Humbled's authoritative `1P*` superposition state machine onto **Baochip-1x (Dabao / Xous OS)** silicon: moving out of the `dabao-console` serial text shell into a standalone Xous application (`humbled-enclave`) modeled on [`RailBao`](.ai/references/RailBao/README.md), replacing hex-over-CDC-ACM with binary 64-byte USB HID (`HMBL-HID`), sealing RRAM persistence with a PBKDF2 + AES-256-GCM vault (`HB02`), bridging ESP32 BLE over UART2, hardening host/browser UX, and bringing up physical hardware.
+> Covers the end-to-end migration of Humbled's authoritative `1P*` superposition state machine onto **Baochip-1x (Dabao / Xous OS)** silicon: the battles inside `dabao-console`, pivoting to a standalone Xous application (`humbled-enclave`) modeled on [`RailBao`](.ai/references/RailBao/README.md), replacing hex-over-CDC-ACM with binary 64-byte USB HID (`HMBL-HID`), evolving at-rest RRAM sealing from `HB01` → `HB02` → `HB03` so users **never** re-enter their passphrase after onboarding, bringing up the ESP32 BLE ↔ UART2 bridge, and fighting through physical silicon bench debugging without a hardware UART dongle.
 
 ---
 
@@ -14,8 +14,8 @@ Humbled's security guarantee — *"Your laptop can ask. The chip decides."* — 
 
 1. **Standalone Xous Enclave (`apps-dabao/humbled-enclave`):** Extracted the `1P*` engine out of `dabao-console` into a dedicated Xous process with swapless SRAM footprint reduced from **`1.54 MB` → `1.17–1.2 MB`** (`apps.uf2`), talking directly to `usb-bao1x` HID, `keystore::Keystore` (RRAM slots `200..264`), and `bao1x-hal-service` hardware TRNG.
 2. **Binary 64-Byte USB HID Transport (`HMBL-HID` v1):** Replaced text-line hex framing over USB CDC-ACM (`dabao-console` REPL) with length-prefixed 64-byte HID packets over `RawFidoReport` (`VID=0x1D50`, `PID=0x6197`, `UsagePage=0xF1D0`), plus a hosted-mode TCP HID bridge (`127.0.0.1:6197`) in `usb-bao1x::main_hosted`.
-3. **KDF-Sealed RRAM Vault (`HB02`) & SRAM Zeroization:** Replaced plaintext compact state (`HB01`) with `PBKDF2-HMAC-SHA256` + `HKDF-SHA256` + `AES-256-GCM` sealing (`HB02`), keeping Ed25519 signing keys absent from volatile SRAM when locked and wiping them on lock or `TriggerTamper`. Added `Opcode::UnlockVault` (`28`) and `POST /api/unlock`.
-4. **Dual-Transport BLE Bridge (UART2 + ESP32 Sim + Onboarding):** Kept hardware ESP32 BLE GATT connectivity alive alongside USB HID via a dedicated `_humbled-enclave-uart2_` listener thread on Xous UART2 (`PB13`/`PB14`), wired `sim/esp32/runner.py` (`localhost:8080`) into `apps/web2`, and enabled `CompleteOnboarding` over BLE.
+3. **At-Rest RRAM Sealing (`HB02` → `HB03`) & Zero Passphrase Disclosure:** Replaced plaintext compact state (`HB01`) first with a passphrase-derived `PBKDF2-HMAC-SHA256` + `AES-256-GCM` vault (`HB02` + `Opcode::UnlockVault`), and then evolved it to **`HB03`** — wrapping both the Ed25519 seed and `1P*` password under a **hardware-bound 32-byte Keystore KEK (`HMBL_KEK_SLOT = 199`)**. That eliminates `/unlock` prompts after reboot so users **never** disclose their `1P*` passphrase again while still gating every signature behind full `1P*` challenge collapse.
+4. **Dual-Transport BLE Bridge (UART2 + ESP32 Sim + Onboarding):** Kept hardware ESP32 BLE GATT connectivity alive alongside USB HID via a dedicated `_humbled-enclave-uart2_` listener thread on Xous UART2 (`PB13`/`PB14`), verified `Ping`, `GetDabaoTelemetry`, and `GetPublicKey` live over BLE GATT ↔ UART2, wired `sim/esp32/runner.py` (`localhost:8080`) into `apps/web2`, and enabled `CompleteOnboarding` over BLE.
 5. **Browser Direct Hardware (`WebHID`), CI & Tooling:** Added `WebHidSession` to `apps/web2`, automated RISC-V `apps.uf2` builds + `dabao-emu` E2E tests in GitHub Actions, added `setup-riscv`/`bao-build`/`bao-emu` recipes to `justfile`, and configured Lefthook submodule auto-push + enclave checks.
 6. **1P* Security & Accessibility Refinements:** Added exponential failure escalation (`0 → 1 → 3 → 7 → 15 → 28` extra rounds), challenge request timeout escalation, CVD-safe (`cvd_safe`) target placement without palette shrinkage, basic VIBGYOR + Black/White onboarding palette with manual-only direction assignment, live brute-force/Activity Monitor onboarding preview, explicit passphrase selection in `SandboxWorkbench`, and disabled syncing static un-onboarded `~/.ssh/humbled.pub` keys.
 
@@ -44,6 +44,41 @@ Humbled's security guarantee — *"Your laptop can ask. The chip decides."* — 
 | `humbled` | `a755e7f` | Skipped exporting static `~/.ssh/humbled.pub` for un-onboarded `dabao@humbled-chip` dev keys |
 | `humbled` | `bc64dfb`..`aff58ca` | Hardened `SandboxWorkbench.svelte` (explicit passphrase gate, brute-force resistance & throttling charts) |
 | `humbled` | `8fde864` | Exponential `1P*` failure escalation, CVD-safe palette checks, and live onboarding monitor (`wasm-enclave` rebuilt) |
+| `humbled` + `xous-core` | *(post-`8fde864`)* | Added `GetPublicKey` signing fallback in `apps/agent`, caught `HB02` passphrase-disclosure flaw, upgraded RRAM vault to `HB03` (Keystore KEK slot `199`), removed `/unlock`, flashed `2691/2691` blocks & onboarded silicon |
+
+---
+
+## 1.5. The Human & Hardware Bench Story (What It Actually Took)
+
+Code diffs alone don't capture how brutal migrating a stateful cryptographic enclave onto real, swapless RISC-V silicon actually was:
+
+### 1. The `dabao-console` Trap & The Hackathon Fork in the Road
+Early prototypes shoved `SignerService` and `serde_json` directly into `dabao-console` because it offered an instant serial shell (`humbled info`). In isolation, single commands worked — hiding three ticking time bombs: a tiny 16-entry USB CDC console queue that wedged `AppleUSBCDC` on macOS as soon as the web UI sent two requests back-to-back; `~1024`-byte `println!` truncation slicing hex `1P*` challenges in half; and `apps.uf2` bloating to `1.54 MB` on hardware with zero swap memory.
+
+At the hardest point — blocked on persistent RRAM storage vs. a hackathon clock — the team faced an ugly choice: either strip persistence and revert to volatile dev-mode inside `dabao-console`, or rip everything out and build a standalone Xous OS process modeled on [`RailBao`](.ai/references/RailBao/README.md). Checking directly with the Baochip founder confirmed two crucial truths: Dabao's `keystore` is **permissive** across multiple app connections, and uninitialized RRAM app slots safely read back `0`. Persistence wasn't the blocker — `dabao-console` was. Taking the harder `RailBao` path paid off: standalone `humbled-enclave` fits cleanly (`~1.2–1.3 MB`) and owns USB HID directly.
+
+### 2. Blind Bench Debugging Without a UART Adapter
+When `humbled-enclave` first booted on physical Baochip silicon, `dabao-emu` in hosted mode passed 100%, yet real hardware hit a brick wall: `humbled-signer --serial hid` simply printed `Timed out waiting for Dabao HID response`. With no dedicated hardware USB-UART adapter on the bench, there was no kernel/log console to see whether the chip had panicked in `Trng::new`, stalled in `Keystore`, or never reached the HID loop — while every firmware test required putting the board into `PROG` mode (often fighting UF2 block mismatches like blocks 51–56 when bootloader timing drifted) and waiting ~34 seconds to flash ~2,660+ blocks.
+
+To see inside silicon, we injected CDC boot breadcrumbs (`step1`–`step7` + `rx u2f pkt`) and probed raw HID opcodes one by one from Python (`hidapi`). That revealed a surgical clue:
+- `Ping` (`op=0`, 1 packet) → OK
+- `GetVersion` (`op=1`, 4 packets) → OK
+- `GetDabaoTelemetry` (`op=18`, 7 packets) → OK
+- `GetPublicKey` (`op=4`, 10 packets) → received `seq=0..7` and **died silently before `seq=8`**!
+
+Because `usb-bao1x`'s `FidoTx` interrupt handler fires `u2f.write_report(...).ok()` in a tight loop, bursting >8 HID IN packets outpaced the macOS 1 ms USB poll interval and silently dropped packets `8` and `9`. Adding a `5 ms` inter-packet pace in `humbled-enclave` instantly unlocked physical silicon over USB HID.
+
+### 3. The `HB02` Security Realization: Never Ask for the Passphrase Again (`HB03`)
+When `HB02` at-rest AES-256-GCM sealing landed, it seemed like textbook security: encrypt the Ed25519 seed in RRAM with the user's `1P*` passphrase so volatile SRAM boots locked (`VAULT_LOCKED_PASS_REQUIRED`). We even built `Opcode::UnlockVault`, `POST /api/unlock`, and a browser `/unlock` page so `ssh humbled` would prompt for the passphrase after a reboot.
+
+The moment we tested that flow end-to-end, the user caught the contradiction: **a core invariant of `1P*` is that users NEVER enter or disclose their passphrase after onboarding** — authentication is strictly via `1P*` grid directions (`U`/`D`/`L`/`R`/`S`), never plaintext keyboard entry! Requiring a passphrase prompt after every chip reboot undermined the whole protocol.
+
+We immediately redesigned persistence as **`HB03`**: `humbled-enclave` creates and stores a 32-byte hardware-bound wrapping key (KEK) in RRAM Keystore slot `199` (`HMBL_KEK_SLOT`), sealing both the Ed25519 seed and the `1P*` password with AES-256-GCM inside Baochip silicon. On reboot, `humbled-enclave` unseals `HB03` automatically inside silicon SRAM — zero host/browser passphrase entry, while every SSH signature still requires full `1P*` superposition collapse.
+
+### 4. OpenSSH & ESP32 Wire Realities Only Caught End-to-End
+- **Why `ssh humbled` rejected valid keys (`Key not found` & `invalid format`):** First, on a sealed Dabao where `ListKeys` returned empty (`[]`), `humbled-agent`'s `ssh-add -L` fell back to `GetPublicKey` while `sign_data()` only searched `ListKeys`, failing with `Key not found`. Second, whenever `~/.ssh/humbled.pub` held a stale `dabao@humbled-chip` dev key instead of the onboarded `enterprise@humbled-chip` key, OpenSSH fell back to reading `~/.ssh/humbled.pub` as a private key and threw `Load key "~/.ssh/humbled.pub": invalid format`. Fixing `sign_data()`'s `GetPublicKey` fallback and skipping `~/.ssh/humbled.pub` writes for un-onboarded dev keys solved both.
+- **Role split post-migration:** Even with `1P*` living entirely on the Baochip, **`humbled-agent` remains essential** on the host because stock OpenSSH only speaks Unix socket / Windows Named Pipe, never USB HID or BLE GATT. Meanwhile `humbled-signer` has shrunk into a thin HID/TCP transport relay and simulator host.
+- **ESP32 BLE ↔ UART2 & Reset Gotchas:** Flashing the ESP32 failed until `D2` (`GPIO 2`) was physically disconnected from Baochip `PB14` (strapping pin pulled HIGH), and BLE GATT tests initially seemed offline until wires `D4/D2/GND` ↔ `PB13/PB14/GND` were seated and framed with the bridge's 4-byte length prefix — at which point `Ping` (`dabao_online: true`), `GetDabaoTelemetry` (live hardware TRNG/OWC/mesh status), and the exact RRAM-sealed `enterprise@humbled-chip` key all came back over Bluetooth. Similarly, `just bao-reset` (which writes ASCII commands to CDC-ACM) cannot reset standalone `humbled-enclave`; hardware reset must go through `Opcode::ResetEnclave` (`20`) over USB HID.
 
 ---
 
@@ -57,8 +92,8 @@ Humbled's security guarantee — *"Your laptop can ask. The chip decides."* — 
 | **Host <-> Chip Transport** | Text lines (`humbled hmbl_rx <hex>`, `humbled hmbl_exec`, `humbled hmbl_tx <offset>`) over USB CDC-ACM (`dabao_serial.rs`) | Binary 64-byte USB HID `RawFidoReport` (`HMBL-HID` v1) via `hidapi` (`dabao_hid.rs`) + WebHID (`transport.ts`), with `--serial auto` CDC-ACM fallback |
 | **Hosted Emulation** | Limited console shims; `usb-bao1x` lacked HID TCP forwarding | `cargo xtask dabao-emu` exposes raw 64-byte HID frames over TCP `127.0.0.1:6197` (`HUMBLED_DABAO_EMU`) |
 | **Flash / SRAM Image (`apps.uf2`)** | `~1.54 MB` bundled inside `dabao-console` on swapless SRAM | `~1.17–1.20 MB` standalone binary |
-| **Persistent State Storage** | Initially volatile `seed: None` in `HumbledCmd::new()`; later compact binary slots | `keystore::Keystore` RRAM slots `200..264` (`HMBLB001` CRC-32 header + `HB02` AES-256-GCM vault); hosted shim file `.humbled_dabao_emu_rram.bin` |
-| **At-Rest Key Material** | Plaintext seed inside compact snapshot (`HB01`) | Encrypted `SealedSeedVault` (`HB02`); volatile SRAM zeroized when locked or tampered (`Opcode::UnlockVault`) |
+| **Persistent State Storage** | Initially volatile `seed: None` in `HumbledCmd::new()`; later compact binary slots | `keystore::Keystore` RRAM slots `199..264` (`HMBL_KEK_SLOT = 199`, `HMBLB001` CRC-32 header + `HB03`/`HB02` AES-256-GCM vault); hosted shim file `.humbled_dabao_emu_rram.bin` |
+| **At-Rest Key Material** | Plaintext seed inside compact snapshot (`HB01`) | `HB03` seals both seed & `1P*` password under hardware Keystore KEK (`slot 199`) for seamless boot auto-unseal inside silicon (`HB02` kept for passphrase-locked tests); SRAM wiped on `TriggerTamper` |
 | **BLE Bridge (ESP32)** | Shared serial console text injection on UART2 | Dedicated `_humbled-enclave-uart2_` background thread subscribed to `xous-log` / `keyboard_bouncer` + `Sim` HTTP hook in `web2` |
 | **Silicon Capabilities Flag** | `hardware_key_protection` was `false` on `target_os = "xous"` | `hardware_key_protection = true` on `target_os = "xous"` (`services/signer/src/lib.rs`) |
 
@@ -67,7 +102,7 @@ Humbled's security guarantee — *"Your laptop can ask. The chip decides."* — 
 ```mermaid
 flowchart LR
     SSH["Stock OpenSSH\n(ssh / ssh-add / git)"] -->|"IPC Pipe / Unix Socket"| Agent["humbled-agent\n(HTTP bridge :9999)"]
-    Web["apps/web2\n(Console / Onboarding)"] -->|"HTTP :9999\nPOST /api/unlock"| Agent
+    Web["apps/web2\n(Console / Onboarding)"] -->|"HTTP :44556\n/oauth/device & API"| Agent
     Web -->|"Chrome WebHID\n0x1D50:0x6197 (0xF1D0)"| UsbHw
     Web -->|"Web Bluetooth GATT\n7a540001-...0001"| Esp32["ESP32 BLE Bridge\n(or sim/esp32 :8080)"]
 
@@ -81,7 +116,7 @@ flowchart LR
     UsbHw -->|"RawFidoReport 64B\nHMBL-HID v1"| Enclave["humbled-enclave\nDabaoConsoleEnclave + SignerService"]
     Emu -->|"64B packet IPC"| Enclave
 
-    Enclave <-->|"Slots 200..264\nHMBLB001 + HB02"| RRAM["keystore::Keystore\n(Baochip RRAM / .humbled_dabao_emu_rram.bin)"]
+    Enclave <-->|"Slots 199..264\nKEK + HMBLB001 + HB03"| RRAM["keystore::Keystore\n(Baochip RRAM / .humbled_dabao_emu_rram.bin)"]
     Enclave <--"Mix words before\n1P* & vault KDF"--> TRNG["bao1x-hal-service TRNG\n(Thread-local ChaCha/RO)"]
 ```
 
@@ -285,6 +320,15 @@ Every bug and architectural failure encountered during the v2 migration is recor
       3. Added `#94A3B8` stroke / `rgba(241, 245, 249, 0.9)` fill for `#FFFFFF` cells in `ChallengeGrid.svelte`, `border-black/15` on Step 2 pills, `isDarkHex` / `contrastTextHex` contrast calculation in `palette.svelte.ts`, and synced Step 4's hue count to `{ALL_COLOR_KEYS.length}`.
       4. Cleared default/auto-filled directions in `palette.svelte.ts`, removed `Shuffle Directions`, and gated Step 2's `Next Step →` button on manual assignment of all 4 unique cardinal directions.
 
+25. **`HB02` Passphrase Lock Contradicting `1P*` Non-Disclosure (`HB03` Upgrade):**
+    - *Symptom:* Rebooting an onboarded Baochip left `HB02` sealed (`volatile_locked = true`), rejecting `ssh humbled` with `VAULT_LOCKED_PASS_REQUIRED`. Even after adding `Opcode::UnlockVault` (`28`) and a `/unlock` web prompt (`POST /api/unlock`), forcing users to type their plaintext `1P*` passphrase into a form after every reboot violated `1P*`'s core non-disclosure guarantee.
+    - *Fix:* Upgraded RRAM serialization to **`HB03`** (`export_compact_state_with_kek` / `from_compact_state_with_kek`), storing a 32-byte TRNG-derived Keystore KEK in RRAM slot `199` (`HMBL_KEK_SLOT`) and auto-unsealing both the Ed25519 seed and `1P*` password inside silicon SRAM on boot (`volatile_locked = false` unless tampered). Removed `/unlock` from `apps/agent` and `apps/web2`.
+
+26. **OpenSSH `ssh humbled` Rejections (`Key not found` & `~/.ssh/humbled.pub: invalid format`):**
+    - *Symptom:* `ssh-add -L` displayed `enterprise@humbled-chip` via `GetPublicKey`, yet `ssh humbled` failed with `sign_and_send_pubkey: signing failed ... agent refused operation` (`Key not found`) or `Load key "~/.ssh/humbled.pub": invalid format`.
+    - *Root Cause:* `apps/agent/src/lib.rs` `sign_data()` only searched `ListKeys` (empty when sealed) without falling back to `GetPublicKey`; separately, a stale un-onboarded `dabao@humbled-chip` key in `~/.ssh/humbled.pub` caused OpenSSH to parse `.pub` as a private key when it mismatched the agent.
+    - *Fix:* Added `Opcode::GetPublicKey` fallback to `sign_data()` in `apps/agent/src/lib.rs` and skipped writing `dabao@humbled-chip` to `~/.ssh/humbled.pub`.
+
 ---
 
 ## 6. Build, Emulation, Flash & Verification Reference
@@ -315,9 +359,10 @@ Every bug and architectural failure encountered during the v2 migration is recor
 
 - **Verified Passing on Silicon & Emulators:**
   - `dabao-emu` hosted-mode `HMBL-HID` round-trip (`127.0.0.1:6197`) and `.humbled_dabao_emu_rram.bin` persistence.
-  - Physical Dabao silicon (`0x1D50:0x6197`) post-`b4578eb25`: multi-packet `GetPublicKey`, `CompleteOnboarding`, hardware `RESET` survival via `HMBLB001` RRAM slots `200..264` (`SHA256:7lXT/T...`).
+  - Physical Dabao silicon (`0x1D50:0x6197`) USB HID: multi-packet `GetPublicKey`, `GetDabaoTelemetry`, `ResetEnclave` (`op=20`), `CompleteOnboarding`, hardware `RESET` RRAM persistence (`HMBLB001` slots `200..264`), `HB03` firmware flash (`2691/2691` blocks) + onboarding (`SHA256:0VsfNC...`), and `ssh-add -l` / `ssh humbled` server key acceptance.
+  - Physical **ESP32 BLE GATT (`Humbled-ESP32-BLE`) ↔ Baochip Dabao UART2 (`PB13`/`PB14`)**: live `Ping` (`dabao_online: true`), `GetDabaoTelemetry`, and `GetPublicKey` returning the RRAM-sealed identity over Bluetooth.
+  - All 41 `humbled-signer` unit tests (including `test_hb03_auto_unseal_without_passphrase_disclosure`), `cargo check -p humbled-agent`, `just web-check`, and `just web-build`.
 - **Remaining Physical Bench / Post-Reset Checks (see `TODO.md`):**
-  - Full `humbled start` → `ssh-add -l` → `ssh` visual/TOTP interactive signing test on physical Dabao over USB HID.
-  - Physical `HB02` lock/unlock (`POST /api/unlock` / `Opcode::UnlockVault`) reboot cycle on silicon.
+  - Tap physical `RESET` on the `HB03`-onboarded Baochip and complete full interactive `ssh humbled` → `/oauth/device?code=...` → `1P*` visual approval → shell login end-to-end (confirming zero passphrase prompt post-reboot).
   - Chrome **WebHID** (`apps/web2`) direct browser pairing on silicon without `humbled-agent`.
-  - Physical **ESP32 BLE GATT ↔ Dabao UART2 (`PB13`/`PB14`)** multi-round `CompleteOnboarding` + signing verification on hardware wires.
+  - Full multi-round `CompleteOnboarding` + `1P*` signing end-to-end over **ESP32 BLE ↔ UART2** in `apps/web2`.
