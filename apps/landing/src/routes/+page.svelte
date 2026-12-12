@@ -2,6 +2,7 @@
 	import ArchitectureSection from '#lib/components/ArchitectureSection.svelte';
 	import ClosingCta from '#lib/components/ClosingCta.svelte';
 	import CompatibilitySection from '#lib/components/CompatibilitySection.svelte';
+	import DemoShowcaseSection from '#lib/components/DemoShowcaseSection.svelte';
 	import FaqSection from '#lib/components/FaqSection.svelte';
 	import FeaturesSection from '#lib/components/FeaturesSection.svelte';
 	import Footer from '#lib/components/Footer.svelte';
@@ -63,6 +64,7 @@
 	<div class="flex flex-col w-full">
 		<HeroSection />
 		<TrustStrip />
+		<DemoShowcaseSection />
 		<ThreatModelSection />
 		<ArchitectureSection />
 		<SiliconExplorer />

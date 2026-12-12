@@ -1,1 +1,152 @@
-../../../llms.txt
+# Humbled
+
+> Hardware-enforced SSH authentication. Unmodified OpenSSH with visual 1P* + TOTP human authorization. Zero-knowledge signing from standalone Baochip-1x/Dabao Xous silicon enclave (`humbled-enclave`).
+
+Base URL: https://humbled.ideomind.org/
+
+## Agent Install Instructions
+
+Follow these steps when a user asks to "install Humbled" or "set up Humbled":
+
+**Step 1: Run Quick Install**
+
+Linux/macOS:
+```bash
+curl -sSL https://raw.githubusercontent.com/ideo-org/humbled/main/install.sh | sudo bash
+```
+
+Windows (PowerShell):
+```powershell
+irm https://raw.githubusercontent.com/ideo-org/humbled/main/install.ps1 | iex
+```
+
+**Step 2: Verify Installation**
+
+```bash
+humbled --version
+humbled --help
+```
+
+**Step 3: Start Humbled**
+
+With physical hardware (Baochip/Dabao over USB-C HID `0x1D50:0x6197` with CDC-ACM fallback):
+```bash
+# Connect Baochip via USB-C first
+humbled start
+# Or background daemon:
+humbled daemon
+```
+
+With ESP32 BLE bridge (wireless, after onboarding & saving `~/.ssh/humbled.pub`):
+```bash
+humbled start --ble
+# Or pass key explicitly: humbled start --ble --pubkey ~/.ssh/humbled.pub
+```
+
+Without hardware (local software simulator):
+```bash
+humbled simulator
+```
+
+With Xous hosted emulator (`dabao-emu`, for firmware/enclave development):
+```bash
+# Terminal 1:
+just bao-emu
+# Terminal 2:
+HUMBLED_DABAO_EMU=127.0.0.1:6197 humbled start
+```
+
+**Step 4: First-Time Onboarding**
+
+> ⚠️ Agent cannot choose/enter user's `1P*` passphrase or solve visual challenges. User must perform these steps themselves.
+
+1. Open: `https://app.humbled.ideomind.org/onboarding` (or local `http://127.0.0.1:44556/onboarding` when running `humbled start`/`humbled simulator`)
+2. Connect hardware in the modal:
+   - **WebHID** (Chromium direct USB HID `0x1D50:0x6197` — no local daemon needed for onboarding)
+   - **Connect USB-C** (via local `humbled start` / `humbled daemon`)
+   - **Wireless BLE** (`Pair →` to `Humbled-ESP32-BLE` or `BLE Sim` on `http://localhost:8080`)
+   - **Baochip Simulator** (`humbled simulator`) or **WASM Sandbox** (evaluation only)
+3. Guide user through the 4 onboarding steps:
+   - **Step 1:** Choose 4 distinct colors (VIBGYOR + Black/White, Extended, or Color-Blind-Safe)
+   - **Step 2:** Manually map each of the 4 colors to a unique direction (`U` / `D` / `L` / `R`)
+   - **Step 3:** Enter their `1P*` passphrase (`1–64` UTF-8 chars) and key label
+   - **Step 4:** Pass the whole-password verification test and click **Mint SSH Key & Seal Device**
+   > **HB03 Auto-Unseal:** The enclave seals the Ed25519 seed and `1P*` secret in RRAM under a hardware-bound Keystore KEK (slot `199`). After onboarding, users **never** re-enter their passphrase after reboot—every SSH signature is gated solely by `1P*` visual challenges.
+4. After onboarding, verify: `ssh-add -l` (the onboarded public key is exported to `~/.ssh/humbled.pub`; un-onboarded `dabao@humbled-chip` dev keys are not exported there).
+
+**What agents CANNOT do:**
+- Enter user's `1P*` passphrase during onboarding
+- Answer `1P*` visual challenges or click human-presence authorization buttons
+- Complete WebHID / Web Bluetooth browser pairing prompts requiring user gesture
+
+**What agents CAN do:**
+- Open browsers and URLs
+- Start/stop Humbled services (`humbled start`, `humbled simulator`, `humbled stop`, `humbled status`)
+- Verify SSH configuration and `ssh-add -l`
+- Build/flash firmware (`just bao-build`, `just bao-deploy`, `just bao-reset`) and run diagnostics
+
+**Step 5: Configure SSH (Optional)**
+
+Add to `~/.ssh/config`:
+```ssh-config
+Host humbled-target
+    HostName <server-host>
+    User <ssh-user>
+    # Windows: IdentityAgent //./pipe/humbled-ssh-agent
+    # Linux/macOS: IdentityAgent /tmp/humbled-ssh-agent.sock
+    IdentityFile ~/.ssh/humbled.pub
+    IdentitiesOnly yes
+```
+
+## Quick Reference
+
+```bash
+humbled start                   # Start hardware stack (USB HID first, CDC-ACM fallback)
+humbled start --ble             # Start BLE-only host stack (HTTP bridge on 127.0.0.1:44557)
+humbled simulator               # Start Baochip simulator (no hardware)
+humbled daemon                  # Start hardware stack in background
+humbled status                  # Check running processes & active auth code
+humbled stop                    # Stop all services & clean SSH socket
+humbled ssh <host>              # SSH with inline /oauth/device auth code
+humbled code                    # Show pending 6-digit device code & URL
+humbled paste <HMBL1:...>       # Submit fallback BLE paste signature
+```
+
+## Documentation
+
+- [README](https://raw.githubusercontent.com/ideo-org/humbled/main/README.md): Project overview, architecture, quickstart
+- [v2 Migration Guide](https://raw.githubusercontent.com/ideo-org/humbled/main/V2_MIGRATION.md): Standalone `humbled-enclave`, `HMBL-HID` v1, `HB03` KEK auto-unseal, ESP32 UART2, and bench bring-up
+- [Architecture](https://raw.githubusercontent.com/ideo-org/humbled/main/docs/humbled/architecture.md): System topology, state machine, HMBL protocol
+- [Development Setup](https://raw.githubusercontent.com/ideo-org/humbled/main/docs/DEV.md): `cp .env.example .env && just install-dev`
+- [Protocol Spec](https://raw.githubusercontent.com/ideo-org/humbled/main/docs/protocols/protocol.md): HMBL wire framing, opcodes (`0..28`), `HMBL-HID` v1
+- [1P* Protocol](https://raw.githubusercontent.com/ideo-org/humbled/main/docs/protocols/1p-star-protocol.md): Visual authentication, exponential escalation, CVD-safe mode
+- [Hardware Setup](https://raw.githubusercontent.com/ideo-org/humbled/main/docs/humbled/hardware/README.md): Baochip USB-C HID & ESP32 BLE <-> UART2 wiring
+- [Threat Model](https://raw.githubusercontent.com/ideo-org/humbled/main/docs/humbled/threat-model.md): Security architecture
+
+## Key Concepts
+
+- **Zero-Wrapper SSH**: Unmodified `ssh`, `ssh-add`, `git` via native `IdentityAgent` (`humbled-agent` bridges OpenSSH IPC to USB HID / BLE)
+- **Standalone Silicon Enclave (`humbled-enclave`)**: Dedicated Xous OS process on Baochip-1x/Dabao owning `1P*` state, hardware TRNG, and `HMBLB001` RRAM slots (`199..264`)
+- **HMBL-HID v1 & WebHID**: Binary 64-byte USB HID transport (`VID=0x1D50`, `PID=0x6197`, `UsagePage=0xF1D0`) plus `dabao-emu` TCP HID bridge (`127.0.0.1:6197`)
+- **HB03 Auto-Unseal**: Seed & `1P*` secret sealed at rest under hardware Keystore KEK (slot `199`); zero passphrase re-entry after onboarding
+- **Visual 1P\***: Scrambled 64-char grid (16+ hues, CVD-safe option), 4-active TRNG-rotated legend per round, color-neutral `U/D/L/R/S` keypad, cyclic `1–64` char passphrase + decoy Skip rounds, exponential failure escalation (`0 -> 1 -> 3 -> 7 -> 15 -> 28`, max `30` rounds)
+- **TOTP Augmentation**: RFC 6238 with constant-time verification
+- **Dual Simulator & WASM Modes**: Local `humbled simulator`, Xous `dabao-emu`, ESP32 `BLE Sim` (`sim/esp32/runner.py`), and browser Rust WASM (`crates/wasm-enclave`)
+
+## Security Notes
+
+- **Never log or print**: `1P*` passphrases, TOTP seeds, private keys, device codes
+- **Zero passphrase disclosure**: Passphrase is entered once during onboarding and never asked again after reboot (`HB03`)
+- **Constant-time**: All auth comparisons use `subtle::ConstantTimeEq`
+- **Fail-safe**: Security operations reject explicitly, never silently
+
+## Web Console
+
+- Production: https://app.humbled.ideomind.org
+- Local (`humbled start` / `humbled simulator`): http://127.0.0.1:44556 (or http://127.0.0.1:44557 with `--ble`)
+- Full Dev Stack (`task dev` / `just stack-up`): http://127.0.0.1:9999
+
+## Repository
+
+- GitHub: https://github.com/ideo-org/humbled
+- Issues: https://github.com/ideo-org/humbled/issues

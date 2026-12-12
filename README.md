@@ -18,6 +18,15 @@ Humbled protects developer SSH credentials so compromised host processes, backgr
 
 ---
 
+## Live Demo: `1P*` Onboarding & SSH Auth
+
+<video src="assets/humbled-onboarding-auth-demo.mp4" controls width="100%"></video>
+
+- **Full Onboarding + SSH Auth (`42s`):** [`assets/humbled-onboarding-auth-demo.mp4`](assets/humbled-onboarding-auth-demo.mp4)
+- **1P\* Visual Auth Flavours:** [`assets/1p-star-auth-1.mp4`](assets/1p-star-auth-1.mp4) · [`assets/1p-star-auth-2.mp4`](assets/1p-star-auth-2.mp4)
+
+---
+
 ## Why Humbled?
 
 | Legacy Hardware Tokens / Software Agents | Humbled v0.7 |
