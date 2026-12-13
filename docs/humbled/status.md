@@ -33,7 +33,7 @@
 | **v0.7** | GitHub Actions Full CI/CD | **PASS** | Multi-OS workflows (`ci.yml`: Linux/Windows/macOS Rust + doc + audit; `web-ci.yml`: TS contract + web2 + SPIFFS + Playwright; `e2e-fullstack.yml`; `release.yml`) |
 | **v2.0** | Standalone `humbled-enclave` + `dabao-emu` | **PASS** | Extracted from `dabao-console` (`~1.2 MB` `apps.uf2`); `build-dabao-xous.yml` + `test_hosted_dabao_emu_hid_roundtrip` (`127.0.0.1:6197`) |
 | **v2.0** | Physical Silicon USB HID & `HB03` RRAM | **PASS** | `HMBL-HID` v1 (`0x1D50:0x6197`) + 5 ms IN pacing; `2691/2691` blocks flashed, `HB03` KEK slot `199` auto-unseal (`41` `humbled-signer` tests), persistent across hardware `RESET` |
-| **v2.0** | Physical ESP32 BLE ↔ Baochip UART2 | **PARTIAL** | Live `Ping`, `GetDabaoTelemetry`, and `GetPublicKey` verified over `Humbled-ESP32-BLE`; full multi-round `CompleteOnboarding` + `1P*` BLE signing & post-reset `ssh humbled` bench check tracked in `TODO.md` |
+| **v2.0** | Physical ESP32 BLE ↔ Baochip UART2 | **PARTIAL** | Live `Ping`, `GetDabaoTelemetry`, and `GetPublicKey` verified over `Humbled-ESP32-BLE`; full multi-round `CompleteOnboarding` + `1P*` BLE signing & post-reset `ssh humbled` bench check tracked in `V2_MIGRATION.md` |
 
 ---
 
@@ -54,7 +54,7 @@
 
 ## Remaining Physical Bench Validation
 
-Host-side, `dabao-emu`, `HB03` unit/silicon persistence, and physical USB HID (`Ping`, `GetPublicKey`, `GetDabaoTelemetry`, `ResetEnclave`, `CompleteOnboarding`) are verified. Remaining physical bench checks (tracked in [`TODO.md`](../../TODO.md) & [`V2_MIGRATION.md`](../../V2_MIGRATION.md)):
+Host-side, `dabao-emu`, `HB03` unit/silicon persistence, and physical USB HID (`Ping`, `GetPublicKey`, `GetDabaoTelemetry`, `ResetEnclave`, `CompleteOnboarding`) are verified. Remaining physical bench checks (tracked in [`V2_MIGRATION.md`](../../V2_MIGRATION.md)):
 1. Tap physical `RESET` on `HB03`-onboarded Baochip and complete interactive `ssh humbled` → `/oauth/device` → `1P*` visual approval end-to-end (confirming zero passphrase prompt post-reboot).
 2. Complete direct Chrome **WebHID** pairing/onboarding on silicon without `humbled-agent`.
 3. Complete full multi-round `CompleteOnboarding` + `1P*` signing end-to-end over physical **ESP32 BLE ↔ UART2** in `apps/web2`.
