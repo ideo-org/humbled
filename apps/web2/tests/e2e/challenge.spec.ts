@@ -8,7 +8,7 @@ test.describe('Humbled Visual Challenge & Sandbox Workflow', () => {
 		await expect(page.getByText('Developer Simulation Sandbox')).toBeVisible();
 
 		// Select a passphrase preset to initialize the challenge session
-		await page.getByRole('button', { name: /^(2-Char|5-Char|Mixed|UTF-8)$/i }).click();
+		await page.getByRole('button', { name: /2-Char|5-Char|Mixed|UTF-8/i }).first().click();
 
 		// Wait for challenge to be active - check for session indicator
 		await expect(page.getByText(/R\d+\/\d+/)).toBeVisible({ timeout: 10000 });
@@ -61,7 +61,7 @@ test.describe('Humbled Visual Challenge & Sandbox Workflow', () => {
 		await page.goto('/sandbox');
 
 		// First select a passphrase to enable the buttons
-		await page.getByRole('button', { name: /^(2-Char|5-Char|Mixed|UTF-8)$/i }).click();
+		await page.getByRole('button', { name: /2-Char|5-Char|Mixed|UTF-8/i }).first().click();
 
 		// Wait for challenge to start
 		await expect(page.getByText(/R\d+\/\d+/)).toBeVisible({ timeout: 10000 });
