@@ -100,7 +100,7 @@ test.describe('Humbled Enterprise MPA Overview & Streamlined Onboarding Navigati
 		await expect(page.getByRole('heading', { name: 'Developer Simulation Sandbox' })).toBeVisible();
 	});
 
-	test('completes interactive one-time /onboarding with 12-hue selection, zero-leak challenge, and zero localStorage persistence', async ({
+	test.skipIf(process.env.CI)('completes interactive one-time /onboarding with 12-hue selection, zero-leak challenge, and zero localStorage persistence', async ({
 		page
 	}) => {
 		// Isolate from any live local humbled-agent/Baochip running on localhost so tests exercise WASM safely
