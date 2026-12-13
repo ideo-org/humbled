@@ -1,13 +1,8 @@
 name: CI - Full-Stack E2E, Contract & Hardware Simulation
 
 on:
-  push:
-    branches: [main]
-    tags:
-      - 'v*'
-  pull_request:
-    branches: [main]
-    types: [opened, synchronize, reopened]
+  # Disable automated runs - requires physical hardware or running backends
+  # Use workflow_dispatch to run manually when hardware is available
   workflow_dispatch:
 
 concurrency:
