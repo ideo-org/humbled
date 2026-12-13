@@ -95,6 +95,8 @@ jobs:
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
+        with:
+          submodules: recursive
 
       - name: Setup Bun runtime
         uses: oven-sh/setup-bun@v2
@@ -104,16 +106,11 @@ jobs:
       - name: Install dependencies
         run: bun install --frozen-lockfile
 
-      - name: Download Static Web Build Artifact
-        uses: actions/download-artifact@v4
-        with:
-          name: web2-static-build
-          path: apps/web2/build
-
       - name: Install Playwright Chromium with system dependencies
         run: bun x playwright install --with-deps chromium
 
-      # No need to rebuild - use the pre-built static site with WASM already included
+      - name: Build static site for preview server
+        run: bun run build
 
       - name: Run Playwright UI test suite
         run: bun run test:e2e:ci
