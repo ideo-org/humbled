@@ -501,9 +501,7 @@ fn resolve_web_ui_url(http_addr: &str, offline_mode: bool) -> String {
     if offline_mode {
         return local_url;
     }
-    let candidate = env::var("HUMBLED_WEB_UI_URL")
-        .or_else(|_| env::var("HUMBLED_APP_URL"))
-        .or_else(|_| env::var("APP_URL"))
+    let candidate = env::var("HUMBLED_APP_URL")
         .unwrap_or_default()
         .trim()
         .trim_end_matches('/')
