@@ -496,6 +496,57 @@ fn stop_stack(_args: &[String]) -> i32 {
     0
 }
 
+fn resolve_web_ui_url(http_addr: &str, offline_mode: bool) -> String {
+    let local_url = format!("http://{}", http_addr);
+    if offline_mode {
+        return local_url;
+    }
+    let candidate = env::var("HUMBLED_WEB_UI_URL")
+        .or_else(|_| env::var("HUMBLED_APP_URL"))
+        .or_else(|_| env::var("APP_URL"))
+        .unwrap_or_default()
+        .trim()
+        .trim_end_matches('/')
+        .to_string();
+    if candidate.is_empty() || candidate == local_url {
+        return local_url;
+    }
+
+    // Quick 1.5s TCP reachability probe on APP_URL host:port
+    let (default_port, rest) = if let Some(r) = candidate.strip_prefix("https://") {
+        (443u16, r)
+    } else if let Some(r) = candidate.strip_prefix("http://") {
+        (80u16, r)
+    } else {
+        return local_url;
+    };
+    let host_port = rest.split('/').next().unwrap_or("");
+    let (host, port) = if let Some((h, p)) = host_port.rsplit_once(':') {
+        (h, p.parse::<u16>().unwrap_or(default_port))
+    } else {
+        (host_port, default_port)
+    };
+
+    use std::net::{TcpStream, ToSocketAddrs};
+    let reachable = (host, port)
+        .to_socket_addrs()
+        .ok()
+        .and_then(|mut addrs| addrs.next())
+        .map(|addr| TcpStream::connect_timeout(&addr, Duration::from_millis(1500)).is_ok())
+        .unwrap_or(false);
+
+    if reachable {
+        println!("[humbled] Using APP_URL: {}", candidate);
+        candidate
+    } else {
+        println!(
+            "[humbled] APP_URL ({}) unreachable/slow — falling back to local offline UI ({})",
+            candidate, local_url
+        );
+        local_url
+    }
+}
+
 fn start_stack(args: &[String], daemonize: bool, allow_simulator: bool) -> i32 {
     let mut signer_addr = "127.0.0.1:44555".to_string();
     let mut http_addr = "127.0.0.1:44556".to_string();
@@ -504,6 +555,7 @@ fn start_stack(args: &[String], daemonize: bool, allow_simulator: bool) -> i32 {
     let mut ble_mode = false;
     let mut skip_1p = false;
     let mut use_totp = false;
+    let mut offline_mode = false;
     let mut daemon_flag = daemonize;
     let mut serial_override: Option<String> = None;
     let mut pubkey_override: Option<String> = None;
@@ -515,6 +567,7 @@ fn start_stack(args: &[String], daemonize: bool, allow_simulator: bool) -> i32 {
             "--daemon" | "-d" => daemon_flag = true,
             "--skip-1p" => skip_1p = true,
             "--totp" => use_totp = true,
+            "--offline" => offline_mode = true,
             "--signer" | "-s" => {
                 if i + 1 < args.len() {
                     signer_addr = args[i + 1].clone();
@@ -652,6 +705,7 @@ fn start_stack(args: &[String], daemonize: bool, allow_simulator: bool) -> i32 {
         return 1;
     }
 
+    let web_ui_url = resolve_web_ui_url(&http_addr, offline_mode);
     let mut agent_args = vec![
         "--signer".to_string(),
         signer_addr.clone(),
@@ -660,7 +714,7 @@ fn start_stack(args: &[String], daemonize: bool, allow_simulator: bool) -> i32 {
         "--http-listen".to_string(),
         http_addr.clone(),
         "--web-ui".to_string(),
-        format!("http://{}", http_addr),
+        web_ui_url,
     ];
     if ble_mode {
         agent_args.push("--ble".to_string());
@@ -914,6 +968,7 @@ fn main() {
             );
             println!("  --ble                       Enable v1.1.0 BLE browser signing flow (HTTP bridge on 127.0.0.1:44557)");
             println!("  --http-listen, -H <ADDR>    Web UI / API listen address (default: 127.0.0.1:44556, or 44557 with --ble)");
+            println!("  --offline                   Force local offline web2 UI (skip APP_URL reachability probe)");
             println!("  --socket, -S <PATH>         Unix SSH_AUTH_SOCK path (default: /tmp/humbled-ssh-agent.sock)");
             println!(
                 "  --serial <PORT>             Baochip Dabao serial port (default: auto-detect)"
