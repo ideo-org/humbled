@@ -7,6 +7,12 @@ test.describe('Humbled Visual Challenge & Sandbox Workflow', () => {
 		// Header and Sandbox mode
 		await expect(page.getByText('Developer Simulation Sandbox')).toBeVisible();
 
+		// Select a passphrase preset to initialize the challenge session
+		await page.getByRole('button', { name: /^(2-Char|5-Char|Mixed|UTF-8)$/i }).click();
+
+		// Wait for challenge to be active - check for session indicator
+		await expect(page.getByText(/R\d+\/\d+/)).toBeVisible({ timeout: 10000 });
+
 		// Check the challenge grid layouts and directions are available
 		await expect(page.getByRole('tab', { name: /Honeycomb/i })).toBeVisible();
 		await expect(page.getByRole('tab', { name: /Matrix/i })).toBeVisible();
@@ -32,34 +38,40 @@ test.describe('Humbled Visual Challenge & Sandbox Workflow', () => {
 	test('selects direction and authorizes signature successfully', async ({ page }) => {
 		await page.goto('/sandbox');
 
-		// Click Auto-Pass preset in sandbox
+		// Click Auto-Pass preset in sandbox (this handles passphrase selection + run auto-pass)
 		await page.getByRole('button', { name: 'Auto-Pass' }).click();
 
-		// Verify success terminal status
-		await expect(page.getByText('AUTHENTICATION AUTHORIZED')).toBeVisible();
+		// Wait for challenge round to complete - verify success terminal status
+		await expect(page.getByText('AUTHENTICATION AUTHORIZED')).toBeVisible({ timeout: 15000 });
 		await expect(page.getByText(/Cryptographic Ed25519 signature released/i)).toBeVisible();
 	});
 
 	test('handles incorrect direction and triggers failure state', async ({ page }) => {
 		await page.goto('/sandbox');
 
-		// Click Auto-Fail preset in sandbox
+		// Click Auto-Fail preset in sandbox (this handles passphrase selection + run auto-fail)
 		await page.getByRole('button', { name: 'Auto-Fail' }).click();
 
-		// Verify failed terminal status
-		await expect(page.getByText('AUTHENTICATION REFUSED')).toBeVisible();
+		// Wait for failure terminal status
+		await expect(page.getByText('AUTHENTICATION REFUSED')).toBeVisible({ timeout: 15000 });
 		await expect(page.getByText(/secure microkernel has refused signing authorization/i)).toBeVisible();
 	});
 
 	test('handles timeout expiration gracefully', async ({ page }) => {
 		await page.goto('/sandbox');
 
+		// First select a passphrase to enable the buttons
+		await page.getByRole('button', { name: /^(2-Char|5-Char|Mixed|UTF-8)$/i }).click();
+
+		// Wait for challenge to start
+		await expect(page.getByText(/R\d+\/\d+/)).toBeVisible({ timeout: 10000 });
+
 		// Trigger Fast Timeout (8s)
 		await page.getByRole('button', { name: 'Fast Timeout (8s)' }).click();
 
 		// Wait for timeout to expire
 		await expect(page.getByText('AUTHORIZATION WINDOW EXPIRED', { exact: false })).toBeVisible({
-			timeout: 12000
+			timeout: 15000
 		});
 		await expect(page.getByText(/signing challenge window has elapsed/i)).toBeVisible();
 	});

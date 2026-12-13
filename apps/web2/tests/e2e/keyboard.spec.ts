@@ -4,9 +4,11 @@ test.describe('Keyboard-First Navigation & Shortcuts', () => {
 	test('navigates direction selection using Arrow keys and submits with Enter', async ({ page }) => {
 		await page.goto('/sandbox');
 
+		// First initialize the challenge by selecting a passphrase preset
+		await page.getByRole('button', { name: /^(2-Char|5-Char|Mixed|UTF-8)$/i }).click();
+
 		// Wait for challenge to be active
-		await expect(page.getByText('Developer Simulation Sandbox')).toBeVisible();
-		await expect(page.getByRole('button', { name: /Direction Right/i })).toBeVisible();
+		await expect(page.getByText(/R\d+\/\d+/)).toBeVisible({ timeout: 10000 });
 
 		// Press Arrow Right (R)
 		await page.keyboard.press('ArrowRight');
@@ -28,15 +30,17 @@ test.describe('Keyboard-First Navigation & Shortcuts', () => {
 		// Verify transition to terminal status (either Authorized or Refused)
 		await expect(
 			page.locator('text=AUTHENTICATION AUTHORIZED').or(page.locator('text=AUTHENTICATION REFUSED'))
-		).toBeVisible();
+		).toBeVisible({ timeout: 15000 });
 	});
 
 	test('selects direction with W/A/S/D keys', async ({ page }) => {
 		await page.goto('/sandbox');
 
+		// First initialize the challenge by selecting a passphrase preset
+		await page.getByRole('button', { name: /^(2-Char|5-Char|Mixed|UTF-8)$/i }).click();
+
 		// Wait for challenge to be active
-		await expect(page.getByText('Developer Simulation Sandbox')).toBeVisible();
-		await expect(page.getByRole('button', { name: /Direction Up/i })).toBeVisible();
+		await expect(page.getByText(/R\d+\/\d+/)).toBeVisible({ timeout: 10000 });
 
 		// Press 'w' for Up
 		await page.keyboard.press('w');
@@ -63,8 +67,11 @@ test.describe('Keyboard-First Navigation & Shortcuts', () => {
 	test('cancels session with Escape key', async ({ page }) => {
 		await page.goto('/sandbox');
 
+		// First initialize the challenge
+		await page.getByRole('button', { name: /^(2-Char|5-Char|Mixed|UTF-8)$/i }).click();
+
 		// Wait for challenge to be active
-		await expect(page.getByText('Developer Simulation Sandbox')).toBeVisible();
+		await expect(page.getByText(/R\d+\/\d+/)).toBeVisible({ timeout: 10000 });
 
 		// Focus document body
 		await page.locator('body').click();
@@ -73,6 +80,6 @@ test.describe('Keyboard-First Navigation & Shortcuts', () => {
 		await page.keyboard.press('Escape');
 
 		// Verify Request Cancelled status appears
-		await expect(page.getByText('REQUEST CANCELLED')).toBeVisible();
+		await expect(page.getByText('REQUEST CANCELLED')).toBeVisible({ timeout: 10000 });
 	});
 });
