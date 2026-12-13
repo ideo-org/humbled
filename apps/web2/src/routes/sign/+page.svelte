@@ -538,7 +538,7 @@
 	focused
 	badge={mode === 'device' ? 'BLE GATT' : 'SIMULATOR'}
 >
-<div class="max-w-2xl mx-auto py-1 sm:py-2 space-y-5" in:fade={{ duration: 200 }}>
+<div class="max-w-3xl mx-auto py-1 sm:py-2 space-y-5" in:fade={{ duration: 200 }}>
 	<!-- Compact Focused Header -->
 	<div class="flex items-center justify-between gap-3">
 		<div class="space-y-0.5">
@@ -726,38 +726,39 @@
 				{/if}
 
 				<div class="flex flex-wrap sm:flex-nowrap items-center gap-2.5">
-					<button
-						type="button"
-						data-testid="connect-device-btn"
-						onclick={connectBleDevice}
-						disabled={isBusy}
-						class="px-3.5 py-2.5 rounded-xl border border-outline-variant/70 bg-surface-container hover:bg-surface-container-high text-on-surface font-mono text-xs font-semibold inline-flex items-center gap-2 transition-colors cursor-pointer disabled:opacity-50 whitespace-nowrap"
-					>
-						<Icon name="bluetooth" class="w-4 h-4 text-primary shrink-0" />
-						<span>
-							{#if effectiveSession}
-								{effectiveSession.deviceName}
-							{:else if mode === 'device'}
-								Connect Humbled BLE Bridge
-							{:else}
-								Connect Virtual GATT Emulator
-							{/if}
-						</span>
-					</button>
+					{#if effectiveSession}
+						<div class="px-3.5 py-2.5 rounded-xl border border-primary/30 bg-primary/10 text-on-surface font-mono text-xs font-semibold inline-flex items-center gap-2 whitespace-nowrap">
+							<Icon name="bluetooth" class="w-4 h-4 text-primary shrink-0" />
+							<span>{effectiveSession.deviceName}</span>
+						</div>
 
-					<button
-						type="button"
-						data-testid="approve-ble-btn"
-						onclick={approveAndSign}
-						disabled={!canSignNow}
-						class="flex-1 sm:flex-none px-4 py-2.5 rounded-xl font-mono text-xs font-semibold inline-flex items-center justify-center gap-2 transition-all cursor-pointer disabled:cursor-not-allowed whitespace-nowrap
-						{canSignNow
-							? 'bg-primary-container hover:bg-primary text-on-primary-container shadow-[0_0_24px_rgba(34,229,139,0.28)]'
-							: 'bg-surface-container-high border border-outline-variant/70 text-on-surface-variant opacity-80'}"
-					>
-						<Icon name="verified" class="w-4 h-4 shrink-0" />
-						<span>{isBusy ? 'Signing...' : 'Approve & Sign SSH'}</span>
-					</button>
+						<button
+							type="button"
+							data-testid="approve-ble-btn"
+							onclick={approveAndSign}
+							disabled={!canSignNow}
+							class="flex-1 sm:flex-none px-4 py-2.5 rounded-xl font-mono text-xs font-semibold inline-flex items-center justify-center gap-2 transition-all cursor-pointer disabled:cursor-not-allowed whitespace-nowrap
+							{canSignNow
+								? 'bg-primary-container hover:bg-primary text-on-primary-container shadow-[0_0_24px_rgba(34,229,139,0.28)]'
+								: 'bg-surface-container-high border border-outline-variant/70 text-on-surface-variant opacity-80'}"
+						>
+							<Icon name="verified" class="w-4 h-4 shrink-0" />
+							<span>{isBusy ? 'Signing...' : 'Approve & Sign SSH'}</span>
+						</button>
+					{:else}
+						<button
+							type="button"
+							data-testid="connect-device-btn"
+							onclick={connectBleDevice}
+							disabled={isBusy}
+							class="px-3.5 py-2.5 rounded-xl border border-outline-variant/70 bg-surface-container hover:bg-surface-container-high text-on-surface font-mono text-xs font-semibold inline-flex items-center gap-2 transition-colors cursor-pointer disabled:opacity-50 whitespace-nowrap"
+						>
+							<Icon name="bluetooth" class="w-4 h-4 text-primary shrink-0" />
+							<span>
+								{mode === 'device' ? 'Connect Humbled BLE Bridge' : 'Connect Virtual GATT Emulator'}
+							</span>
+						</button>
+					{/if}
 
 					<button
 						type="button"
@@ -861,4 +862,83 @@
 		</div>
 	{/if}
 </div>
+
+{#if params && !effectiveSession && !deliveredViaHttp && !pasteFallback}
+	<div
+		class="fixed inset-0 z-50 flex items-center justify-center p-4 bg-surface/75 backdrop-blur-md"
+		role="dialog"
+		aria-modal="true"
+		aria-labelledby="ble-connect-dialog-title"
+		transition:fade={{ duration: 180 }}
+	>
+		<div
+			class="w-full max-w-md rounded-2xl border border-outline-variant/70 bg-surface-container-low p-6 sm:p-7 shadow-2xl space-y-5 text-center"
+			in:fly={{ y: 12, duration: 220, easing: cubicOut }}
+		>
+			<div class="mx-auto flex h-14 w-14 items-center justify-center rounded-2xl border border-primary/35 bg-primary/15 text-primary shadow-[0_0_24px_rgba(34,229,139,0.2)]">
+				<Icon name="bluetooth" class="w-7 h-7" />
+			</div>
+
+			<div class="space-y-1.5">
+				<h3 id="ble-connect-dialog-title" class="text-lg font-bold tracking-tight text-on-surface">
+					Connect Humbled Device
+				</h3>
+				<p class="text-xs text-on-surface-variant leading-relaxed">
+					An SSH signing request (<code class="font-mono text-primary font-semibold">{params.reqId}</code>) is waiting. Connect your BLE hardware before starting 1P* verification.
+				</p>
+			</div>
+
+			{#if errorMessage}
+				<div class="rounded-xl border border-error/40 bg-error-container/20 px-3.5 py-2.5 text-xs font-mono text-error text-left">
+					{errorMessage}
+				</div>
+			{/if}
+
+			<div class="space-y-2.5">
+				<button
+					type="button"
+					onclick={connectBleDevice}
+					disabled={isBusy}
+					class="w-full px-4 py-3 rounded-xl bg-primary-container hover:bg-primary text-on-primary-container font-mono text-xs font-semibold inline-flex items-center justify-center gap-2 shadow-[0_0_24px_rgba(34,229,139,0.28)] transition-all cursor-pointer disabled:opacity-50"
+				>
+					<Icon name="bluetooth" class="w-4 h-4 shrink-0" />
+					<span>
+						{isBusy
+							? 'Connecting...'
+							: mode === 'device'
+								? 'Connect Humbled BLE Bridge'
+								: 'Connect Virtual GATT Emulator'}
+					</span>
+				</button>
+
+				<button
+					type="button"
+					onclick={cancelRequest}
+					disabled={isBusy}
+					class="w-full px-4 py-2.5 rounded-xl border border-outline-variant/60 bg-surface-container hover:bg-surface-container-high text-on-surface-variant font-mono text-xs font-semibold transition-colors cursor-pointer disabled:opacity-50"
+				>
+					Reject Request
+				</button>
+			</div>
+
+			<div class="pt-2 border-t border-outline-variant/30 flex items-center justify-center gap-2 text-[10px] font-mono text-on-surface-variant">
+				<button
+					type="button"
+					onclick={() => handleSwitchMode('device')}
+					class="px-2 py-1 rounded-md cursor-pointer {mode === 'device' ? 'bg-primary/15 text-primary font-semibold' : 'hover:text-on-surface'}"
+				>
+					Physical BLE
+				</button>
+				<span>·</span>
+				<button
+					type="button"
+					onclick={() => handleSwitchMode('simulator')}
+					class="px-2 py-1 rounded-md cursor-pointer {mode === 'simulator' ? 'bg-[var(--color-wasm-bg)] text-[var(--color-wasm)] font-semibold' : 'hover:text-on-surface'}"
+				>
+					Dev Simulator
+				</button>
+			</div>
+		</div>
+	</div>
+{/if}
 </WindowFrame>
