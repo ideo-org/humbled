@@ -5,7 +5,7 @@ test.describe('Keyboard-First Navigation & Shortcuts', () => {
 		await page.goto('/sandbox');
 
 		// First initialize the challenge by selecting a passphrase preset
-		await page.getByRole('button', { name: /^(2-Char|5-Char|Mixed|UTF-8)$/i }).click();
+		await page.getByRole('button', { name: /2-Char|5-Char|Mixed|UTF-8/i }).first().click();
 
 		// Wait for challenge to be active
 		await expect(page.getByText(/R\d+\/\d+/)).toBeVisible({ timeout: 10000 });
@@ -37,7 +37,7 @@ test.describe('Keyboard-First Navigation & Shortcuts', () => {
 		await page.goto('/sandbox');
 
 		// First initialize the challenge by selecting a passphrase preset
-		await page.getByRole('button', { name: /^(2-Char|5-Char|Mixed|UTF-8)$/i }).click();
+		await page.getByRole('button', { name: /2-Char|5-Char|Mixed|UTF-8/i }).first().click();
 
 		// Wait for challenge to be active
 		await expect(page.getByText(/R\d+\/\d+/)).toBeVisible({ timeout: 10000 });
@@ -68,7 +68,7 @@ test.describe('Keyboard-First Navigation & Shortcuts', () => {
 		await page.goto('/sandbox');
 
 		// First initialize the challenge
-		await page.getByRole('button', { name: /^(2-Char|5-Char|Mixed|UTF-8)$/i }).click();
+		await page.getByRole('button', { name: /2-Char|5-Char|Mixed|UTF-8/i }).first().click();
 
 		// Wait for challenge to be active
 		await expect(page.getByText(/R\d+\/\d+/)).toBeVisible({ timeout: 10000 });
