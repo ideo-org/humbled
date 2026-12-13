@@ -712,10 +712,12 @@ fn start_stack(args: &[String], daemonize: bool, allow_simulator: bool) -> i32 {
         "--http-listen".to_string(),
         http_addr.clone(),
         "--web-ui".to_string(),
-        web_ui_url,
+        web_ui_url.clone(),
     ];
     if ble_mode {
         agent_args.push("--ble".to_string());
+        agent_args.push("--app-origin".to_string());
+        agent_args.push(web_ui_url);
     }
     if skip_1p {
         agent_args.push("--skip-1p".to_string());
