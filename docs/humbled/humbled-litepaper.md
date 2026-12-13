@@ -19,7 +19,7 @@ Modern developer workstations cache unencrypted or unlock-once SSH private keys 
 
 ## 2. v2 Baochip-1x Silicon & Transport Architecture
 
-In v2, Humbled moved out of the shared `dabao-console` text shell into a dedicated, swapless Xous OS process (`~1.17–1.20 MB` `apps.uf2`) modeled on [`RailBao`](../../.ai/references/RailBao/README.md):
+In v2, Humbled moved out of the shared `dabao-console` text shell into a dedicated, swapless Xous OS process (`~1.17–1.20 MB` `apps.uf2`) modeled on the standalone `RailBao` architecture pattern:
 
 | Layer | Hardware / Runtime Role | Repository Implementation |
 |---|---|---|

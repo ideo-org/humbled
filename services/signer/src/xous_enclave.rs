@@ -637,8 +637,8 @@ impl DabaoConsoleEnclave {
             let pw_bytes = cipher
                 .decrypt(Nonce::from_slice(&nonce), pw_ct)
                 .map_err(|_| "HB03 pw decrypt failed".to_string())?;
-            let pw_str = std::str::from_utf8(&pw_bytes)
-                .map_err(|_| "HB03 invalid utf8 pw".to_string())?;
+            let pw_str =
+                std::str::from_utf8(&pw_bytes).map_err(|_| "HB03 invalid utf8 pw".to_string())?;
             signer
                 .load_from_seed(*seed, &comment)
                 .map_err(|e| e.to_string())?;
@@ -1359,7 +1359,7 @@ mod tests {
     #[test]
     fn test_hb03_auto_unseal_without_passphrase_disclosure() {
         let kek = [0x42u8; 32];
-        let mut enclave = DabaoConsoleEnclave::with_seed_or_ephemeral(None, &[0x1357_2468]);
+        let enclave = DabaoConsoleEnclave::with_seed_or_ephemeral(None, &[0x1357_2468]);
         {
             let mut lock = enclave.signer().inner.lock().unwrap();
             lock.onboarded = true;
@@ -1382,7 +1382,14 @@ mod tests {
                 .to_bytes(),
             secret_seed
         );
-        let restored_pw: String = restored.signer().inner.lock().unwrap().password.iter().collect();
+        let restored_pw: String = restored
+            .signer()
+            .inner
+            .lock()
+            .unwrap()
+            .password
+            .iter()
+            .collect();
         assert_eq!(restored_pw, "secret-1p-pw");
 
         // BeginSigningRequest must succeed immediately without ever calling unlock_vault()
@@ -1401,8 +1408,7 @@ mod tests {
             .write_to(&mut req_bytes)
             .unwrap();
         let resp_bytes = restored.dispatch_raw_hmbl(&req_bytes).unwrap();
-        let resp =
-            humbled_protocol::Response::read_from(&mut Cursor::new(&resp_bytes)).unwrap();
+        let resp = humbled_protocol::Response::read_from(&mut Cursor::new(&resp_bytes)).unwrap();
         assert_eq!(resp.status, StatusCode::Ok);
     }
 }
