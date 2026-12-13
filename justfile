@@ -96,12 +96,26 @@ monitor-esp32 port="":
     pio device monitor -d firmware/esp32-ble-bridge -b 115200 {{if port != "" { "--port " + port } else { "" }}}
 
 # Build & install PRODUCTION binaries (loads .env.prod -> https://app.humbled.ideomind.org) into ~/.cargo/bin
+# Performs clean build to ensure fresh artifacts
 install:
+    @echo "[INFO] Cleaning build artifacts..."
+    cargo clean
+    bunx rimraf apps/web2/.svelte-kit apps/web2/build apps/web2/dist apps/web2/node_modules/.vite apps/web2/src/lib/wasm/*.wasm apps/web2/src/lib/wasm/*.js
+    @echo "[INFO] Building SvelteKit static client..."
+    bun run --cwd apps/web2 build:static
+    @echo "[INFO] Installing Rust binaries..."
     bash -c 'set -a && [ -f .env.prod ] && . ./.env.prod && set +a && cargo install --offline --path apps/agent --force --locked && cargo install --offline --path services/signer --force --locked'
     @echo "[OK] Installed PRODUCTION binaries into ~/.cargo/bin (HUMBLED_APP_URL=https://app.humbled.ideomind.org): humbled, humbled-agent, humbled-signer"
 
 # Build & install DEV binaries (loads .env -> local dev URL) into ~/.cargo/bin
+# Performs clean build to ensure fresh artifacts
 install-dev:
+    @echo "[INFO] Cleaning build artifacts..."
+    cargo clean
+    bunx rimraf apps/web2/.svelte-kit apps/web2/build apps/web2/dist apps/web2/node_modules/.vite apps/web2/src/lib/wasm/*.wasm apps/web2/src/lib/wasm/*.js
+    @echo "[INFO] Building SvelteKit static client..."
+    bun run --cwd apps/web2 build:static
+    @echo "[INFO] Installing Rust binaries..."
     bash -c 'set -a && [ -f .env ] && . ./.env && set +a && cargo install --offline --path apps/agent --force --locked && cargo install --offline --path services/signer --force --locked'
     @echo "[OK] Installed DEV binaries into ~/.cargo/bin (loaded from .env): humbled, humbled-agent, humbled-signer"
 
