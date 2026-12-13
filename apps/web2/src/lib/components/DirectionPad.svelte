@@ -15,11 +15,11 @@
 	// 1P* Surveillance Hardening: Direction buttons are strictly color-neutral so no 1:1
 	// visual color-to-direction cue exists on the keypad under camera observation.
 	const directions: { dir: Direction; label: string; arrow: string; hotkey: string }[] = [
-		{ dir: 'U', label: 'Up', arrow: '↑', hotkey: 'W / ↑' },
-		{ dir: 'D', label: 'Down', arrow: '↓', hotkey: 'S / ↓' },
-		{ dir: 'R', label: 'Right', arrow: '→', hotkey: 'D / →' },
-		{ dir: 'L', label: 'Left', arrow: '←', hotkey: 'A / ←' },
-		{ dir: 'S', label: 'Skip', arrow: '⏭', hotkey: 'X' }
+		{ dir: 'U', label: 'Up', arrow: '↑', hotkey: '↑' },
+		{ dir: 'D', label: 'Down', arrow: '↓', hotkey: '↓' },
+		{ dir: 'R', label: 'Right', arrow: '→', hotkey: '→' },
+		{ dir: 'L', label: 'Left', arrow: '←', hotkey: '←' },
+		{ dir: 'S', label: 'Skip', arrow: '⏭', hotkey: '' }
 	];
 </script>
 
@@ -116,9 +116,7 @@
 	</div>
 
 	<div class="flex flex-wrap items-center justify-center gap-3 text-[11px] text-outline font-mono py-1">
-		<span>Select: <kbd class="px-1.5 py-0.5 rounded bg-surface-container text-on-surface border border-outline-variant/50">W/A/S/D</kbd> or <kbd class="px-1.5 py-0.5 rounded bg-surface-container text-on-surface border border-outline-variant/50">Arrows</kbd></span>
-		<span>•</span>
-		<span>Skip: <kbd class="px-1.5 py-0.5 rounded bg-surface-container text-on-surface border border-outline-variant/50">X</kbd></span>
+		<span>Select: <kbd class="px-1.5 py-0.5 rounded bg-surface-container text-on-surface border border-outline-variant/50">↑↓←→</kbd></span>
 		<span>•</span>
 		<span>Submit: <kbd class="px-1.5 py-0.5 rounded bg-surface-container text-on-surface border border-outline-variant/50">Enter</kbd></span>
 		<span>•</span>

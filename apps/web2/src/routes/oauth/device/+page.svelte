@@ -91,22 +91,23 @@
 
 	function handleChallengeKeydown(e: KeyboardEvent) {
 		if (store.status !== 'Challenging') return;
+		// Don't intercept keys when typing in input fields
+		const tag = (e.target as HTMLElement | null)?.tagName;
+		if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT') return;
+
 		const key = e.key;
-		if (key === 'ArrowUp' || key === 'w' || key === 'W') {
+		if (key === 'ArrowUp') {
 			e.preventDefault();
 			store.selectDirection('U');
-		} else if (key === 'ArrowDown' || key === 's' || key === 'S') {
+		} else if (key === 'ArrowDown') {
 			e.preventDefault();
 			store.selectDirection('D');
-		} else if (key === 'ArrowLeft' || key === 'a' || key === 'A') {
+		} else if (key === 'ArrowLeft') {
 			e.preventDefault();
 			store.selectDirection('L');
-		} else if (key === 'ArrowRight' || key === 'd' || key === 'D') {
+		} else if (key === 'ArrowRight') {
 			e.preventDefault();
 			store.selectDirection('R');
-		} else if (key === 'x' || key === 'X') {
-			e.preventDefault();
-			store.selectDirection('S');
 		} else if (key === 'Enter' || key === ' ') {
 			e.preventDefault();
 			if (store.canSubmit) {

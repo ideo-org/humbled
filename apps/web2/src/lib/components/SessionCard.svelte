@@ -6,7 +6,7 @@
 		fingerprint: string;
 		digest: string;
 		remainingSeconds: number;
-		urgency: 'normal' | 'warning' | 'critical';
+		urgency: 'normal' | 'warning' | 'critical' | 'timeout';
 		round?: number;
 		totalRounds?: number;
 		status?: SessionStatus;
@@ -123,34 +123,40 @@
 
 	<div
 		class="flex items-center justify-between px-4 py-3 rounded-lg border transition-all duration-300
-		{urgency === 'critical'
+		{urgency === 'timeout'
 			? 'bg-error/20 border-error/50 text-error'
-			: urgency === 'warning'
-				? 'bg-amber-500/20 border-amber-500/50 text-amber-100'
-				: 'bg-surface-container-lowest border-outline-variant/40 text-on-surface'}"
+			: urgency === 'critical'
+				? 'bg-error/20 border-error/50 text-error'
+				: urgency === 'warning'
+					? 'bg-amber-500/20 border-amber-500/50 text-amber-100'
+					: 'bg-surface-container-lowest border-outline-variant/40 text-on-surface'}"
 	>
 		<div class="flex items-center gap-2.5">
 			<span
 				class="h-2 w-2 rounded-full
-				{urgency === 'critical'
+				{urgency === 'timeout'
 					? 'bg-error animate-ping'
-					: urgency === 'warning'
-						? 'bg-amber-400 animate-pulse'
-						: 'bg-primary animate-pulse'}"
+					: urgency === 'critical'
+						? 'bg-error animate-ping'
+						: urgency === 'warning'
+							? 'bg-amber-400 animate-pulse'
+							: 'bg-primary animate-pulse'}"
 			></span>
 			<span class="text-xs uppercase font-mono tracking-wider text-on-surface-variant">
-				Authorization Window {status !== 'Challenging' ? `(${status})` : ''}
+				{urgency === 'timeout' ? 'Authorization Timeout' : 'Authorization Window'}{status !== 'Challenging' ? ` (${status})` : ''}
 			</span>
 		</div>
 
 		<div class="flex items-baseline gap-1.5 font-mono">
 			<span
 				class="text-xl sm:text-2xl font-bold tabular-nums tracking-tight
-				{urgency === 'critical'
+				{urgency === 'timeout'
 					? 'text-error animate-pulse'
-					: urgency === 'warning'
-						? 'text-[var(--color-wasm)]'
-						: 'text-primary'}"
+					: urgency === 'critical'
+						? 'text-error animate-pulse'
+						: urgency === 'warning'
+							? 'text-[var(--color-wasm)]'
+							: 'text-primary'}"
 			>
 				{remainingSeconds}
 			</span>
