@@ -381,7 +381,8 @@
 					challengeError = 'Unexpected direction response state';
 				}
 			} else {
-				challengeError = res.error || 'Authentication failed. Check your memorized passphrase and 4-color legend.';
+				challengeError =
+					res.error || 'Unable to reach local agent. Check that humbled-agent is running.';
 			}
 		} catch (err) {
 			challengeError = err instanceof Error ? err.message : 'Challenge submission error';
@@ -531,6 +532,25 @@
 		content="default-src 'self'; script-src 'self' 'unsafe-inline' 'wasm-unsafe-eval'; style-src 'self' 'unsafe-inline'; connect-src 'self' http://127.0.0.1:*; object-src 'none'; base-uri 'none'; form-action 'none';"
 	/>
 </svelte:head>
+
+{#if challengeError}
+	<div
+		role="alert"
+		transition:fly={{ x: 320, duration: 240, easing: cubicOut }}
+		class="fixed top-4 right-4 z-50 max-w-sm rounded-xl border border-error/40 bg-surface-container-high/95 backdrop-blur-md px-4 py-3 shadow-lg flex items-start gap-3"
+	>
+		<Icon name="warning" class="w-4 h-4 text-error shrink-0 mt-0.5" />
+		<p class="font-mono text-xs text-error flex-1 leading-relaxed">{challengeError}</p>
+		<button
+			type="button"
+			onclick={() => (challengeError = null)}
+			aria-label="Dismiss error"
+			class="text-on-surface-variant hover:text-on-surface transition-colors shrink-0"
+		>
+			<Icon name="close" class="w-4 h-4" />
+		</button>
+	</div>
+{/if}
 
 <WindowFrame
 	title="BleSign.app"
@@ -701,10 +721,6 @@
 						onSubmit={handleSubmit1pChallenge}
 						onCancel={handleCancel1pChallenge}
 					/>
-
-					{#if challengeError}
-						<p class="font-mono text-xs text-error">{challengeError}</p>
-					{/if}
 
 					<PassphraseRoundHint round={v11Challenge.round} totalRounds={v11Challenge.total_rounds || 1} />
 				</div>
