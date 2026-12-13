@@ -58,8 +58,14 @@ export class ChallengeStore {
 		this.selectedDirection !== null && this.status === 'Challenging' && !this.isSubmitting
 	);
 
-	timerUrgency = $derived<'normal' | 'warning' | 'critical'>(
-		this.remainingSeconds <= 9 ? 'critical' : this.remainingSeconds <= 29 ? 'warning' : 'normal'
+	timerUrgency = $derived<'normal' | 'warning' | 'critical' | 'timeout'>(
+		this.remainingSeconds <= 0
+			? 'timeout'
+			: this.remainingSeconds <= 9
+				? 'critical'
+				: this.remainingSeconds <= 29
+					? 'warning'
+					: 'normal'
 	);
 
 	selectDirection(direction: Direction) {
@@ -91,9 +97,12 @@ export class ChallengeStore {
 	}
 
 	private handleExpiration() {
+		// Don't change status to 'Expired' - let user attempt to submit
+		// The backend will return an error if the session actually expired
+		// This just stops the timer and shows timeout urgency in the UI
 		this.clearTimers();
 		this.remainingSeconds = 0;
-		this.status = 'Expired';
+		// Status remains 'Challenging' so user can attempt to submit
 	}
 
 	startPolling() {
