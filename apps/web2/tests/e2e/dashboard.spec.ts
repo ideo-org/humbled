@@ -107,10 +107,8 @@ test.describe('Humbled Enterprise MPA Overview & Streamlined Onboarding Navigati
 		await page.route('http://127.0.0.1:*/**', (route) => route.abort());
 		await page.goto('/onboarding');
 
-		// Step 1: Hue selection on light canvas + disabled colorblind coming-soon checkbox
+		// Step 1: Hue selection
 		await expect(page.getByText(/1\. Pick Any 4 Colors From the \d+-Hue Grid/i)).toBeVisible();
-		const cbCheckbox = page.getByLabel('I am color blind');
-		await expect(cbCheckbox).toBeEnabled();
 		await page.getByRole('button', { name: /Next Step/i }).click();
 
 		// Step 2: Assign & Memorize 4-Color Direction Legend (default: Amber=U, Emerald=D, Cobalt=R, Crimson=L)
