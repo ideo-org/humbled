@@ -404,44 +404,46 @@
 				</section>
 			{/if}
 
-			<!-- Authorize SSH PIN Card (Single clean action strip for CLI logins) -->
-			<section
-				aria-label="Quick 6-Digit PIN Authorization"
-				class="rounded-2xl border border-primary/35 bg-surface-container-low/90 backdrop-blur-xl p-5 shadow-lg space-y-3"
-			>
-				<div class="flex items-center justify-between gap-2">
-					<div class="flex items-center gap-2">
-						<Icon name="pin" class="w-4 h-4 text-primary shrink-0" />
-						<h2 class="text-xs sm:text-sm font-bold uppercase tracking-wider font-mono text-on-surface">
-							Authorize SSH Request
-						</h2>
+			{#if isPhysicalConnected}
+				<!-- Authorize SSH PIN Card (Single clean action strip for CLI logins) -->
+				<section
+					aria-label="Quick 6-Digit PIN Authorization"
+					class="rounded-2xl border border-primary/35 bg-surface-container-low/90 backdrop-blur-xl p-5 shadow-lg space-y-3"
+				>
+					<div class="flex items-center justify-between gap-2">
+						<div class="flex items-center gap-2">
+							<Icon name="pin" class="w-4 h-4 text-primary shrink-0" />
+							<h2 class="text-xs sm:text-sm font-bold uppercase tracking-wider font-mono text-on-surface">
+								Authorize SSH Request
+							</h2>
+						</div>
+						<span class="text-[11px] font-mono text-primary whitespace-nowrap">One-Time 6-Digit PIN</span>
 					</div>
-					<span class="text-[11px] font-mono text-primary whitespace-nowrap">One-Time 6-Digit PIN</span>
-				</div>
 
-				<form onsubmit={handleOpenDeviceCode} class="space-y-2">
-					<div class="flex flex-col sm:flex-row gap-2.5">
-						<input
-							type="text"
-							inputmode="numeric"
-							maxlength={7}
-							bind:value={devicePinInput}
-							placeholder="6-digit PIN (e.g. 482910)"
-							aria-label="Enter 6-digit device authorization code"
-							class="flex-1 px-3.5 py-2.5 bg-surface-container-lowest border border-outline-variant/60 rounded-xl text-xs sm:text-sm font-mono tracking-[0.18em] text-on-surface placeholder:tracking-normal placeholder:text-outline focus:outline-none focus:border-primary tabular-nums"
-						/>
-						<button
-							type="submit"
-							class="px-5 py-2.5 rounded-xl bg-primary-container hover:bg-primary text-on-primary-container font-mono text-xs font-semibold transition-colors cursor-pointer whitespace-nowrap"
-						>
-							Authorize PIN →
-						</button>
-					</div>
-					{#if pinError}
-						<p class="text-xs font-mono text-error">{pinError}</p>
-					{/if}
-				</form>
-			</section>
+					<form onsubmit={handleOpenDeviceCode} class="space-y-2">
+						<div class="flex flex-col sm:flex-row gap-2.5">
+							<input
+								type="text"
+								inputmode="numeric"
+								maxlength={7}
+								bind:value={devicePinInput}
+								placeholder="6-digit PIN (e.g. 482910)"
+								aria-label="Enter 6-digit device authorization code"
+								class="flex-1 px-3.5 py-2.5 bg-surface-container-lowest border border-outline-variant/60 rounded-xl text-xs sm:text-sm font-mono tracking-[0.18em] text-on-surface placeholder:tracking-normal placeholder:text-outline focus:outline-none focus:border-primary tabular-nums"
+							/>
+							<button
+								type="submit"
+								class="px-5 py-2.5 rounded-xl bg-primary-container hover:bg-primary text-on-primary-container font-mono text-xs font-semibold transition-colors cursor-pointer whitespace-nowrap"
+							>
+								Authorize PIN →
+							</button>
+						</div>
+						{#if pinError}
+							<p class="text-xs font-mono text-error">{pinError}</p>
+						{/if}
+					</form>
+				</section>
+			{/if}
 		</div>
 
 		<!-- Right Column: Traditional Unboxed macOS Desktop Folder & App Icons -->
