@@ -159,7 +159,7 @@
 	}
 
 	const effectiveBaseRounds = $derived(
-		Math.min(30, Math.max(sshMinRounds, Math.max(1, passwordChars.length)))
+		Math.min(30, Math.max(1, sshMinRounds))
 	);
 
 	const escalationTimeline = $derived.by(() => {

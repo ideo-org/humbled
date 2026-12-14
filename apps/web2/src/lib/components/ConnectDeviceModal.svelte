@@ -318,7 +318,7 @@
 											</span>
 										</div>
 										<p class="text-xs text-on-surface-variant leading-relaxed">
-											Connect to physical Baochip silicon via <code class="font-mono text-on-surface">humbled start</code> / <code class="font-mono text-on-surface">humbled daemon</code>. Never falls back to simulator.
+											Wired USB-C connection: use <strong class="text-on-surface">Direct WebHID</strong> (browser-only, no daemon) or <strong class="text-on-surface">Local Daemon</strong> (<code class="font-mono text-on-surface">humbled start</code>, required for OpenSSH).
 										</p>
 									</div>
 								</div>
@@ -328,18 +328,20 @@
 											type="button"
 											disabled={deviceStore.connecting}
 											onclick={handleConnectWebHid}
+											title="Connect directly from browser via WebHID (no humbled daemon needed)"
 											class="px-3 py-1.5 rounded-lg bg-primary/15 hover:bg-primary/25 border border-primary/50 font-mono text-xs font-semibold text-primary cursor-pointer transition-colors"
 										>
-											{deviceStore.connectingTarget === 'webhid' ? 'Pairing HID...' : 'WebHID'}
+											{deviceStore.connectingTarget === 'webhid' ? 'Pairing HID...' : 'Direct WebHID'}
 										</button>
 									{/if}
 									<button
 										type="button"
 										disabled={deviceStore.connecting}
 										onclick={() => handleConnectLocal(undefined)}
+										title="Connect via local humbled daemon (required for OpenSSH)"
 										class="px-3 py-1.5 rounded-lg bg-surface-container hover:bg-primary-container hover:text-on-primary-container border border-outline-variant/70 font-mono text-xs font-semibold text-on-surface cursor-pointer transition-colors"
 									>
-										{deviceStore.connectingTarget === 'local' ? 'Probing...' : 'Connect USB-C'}
+										{deviceStore.connectingTarget === 'local' ? 'Probing...' : 'Local Daemon'}
 									</button>
 								</div>
 							</div>
