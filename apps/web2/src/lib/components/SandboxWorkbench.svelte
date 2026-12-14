@@ -112,9 +112,9 @@
 		return `${(n / 1e12).toFixed(1)}T`;
 	}
 
-	// Compute rounds after N failures (1P* exponential scaling: 2^f - 1 penalty rounds)
-	function computeRoundsAfterFailures(passphraseLen: number, failures: number): number {
-		const base = Math.max(2, passphraseLen); // min 2 rounds, or passphrase length
+	// Compute rounds after N failures (1P* exponential scaling: 2^f - 1 penalty rounds, decoupled from passphrase length)
+	function computeRoundsAfterFailures(_passphraseLen: number, failures: number): number {
+		const base = 2; // policy min_rounds, never scales with passphrase length
 		if (failures <= 0) return Math.min(30, base);
 		const penalty = Math.pow(2, Math.min(failures, 6)) - 1;
 		return Math.min(30, base + penalty); // cap at 30 rounds max

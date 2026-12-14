@@ -1473,13 +1473,11 @@ impl DifficultyProfile {
         max_rounds: 30,
     };
 
-    /// Computes effective round count based on password length and recent failures within the sliding window.
-    pub fn compute_rounds(&self, password_len: usize, recent_failures: u32) -> u32 {
-        let len_u32 = (password_len.max(1)) as u32;
-        let base = self
-            .min_rounds
-            .max(len_u32.saturating_mul(self.round_multiplier));
-        base.saturating_add(recent_failures)
+    /// Computes effective round count strictly from policy `min_rounds` and recent failures
+    /// within the sliding window (never scales with `password_len` so length is never leaked).
+    pub fn compute_rounds(&self, _password_len: usize, recent_failures: u32) -> u32 {
+        self.min_rounds
+            .saturating_add(recent_failures)
             .clamp(1, self.max_rounds.clamp(1, 30))
     }
 }
@@ -2760,17 +2758,18 @@ Eagp7/dv/A6/Qyk8noDDgO4fO5RNSIRGh0vPbbt3g8BJf+Ub2mqVCiFoDUhbC3YVYqmMqm\n\
 
     #[test]
     fn test_1p_star_difficulty_profiles_and_escalation() {
-        // SSH signing is variadic: starts at min 2 rounds, scales with passphrase length and recent failures
+        // SSH signing starts at min 2 rounds and never leaks password_len (only scales with recent_failures)
         assert_eq!(DifficultyProfile::SSH_SIGNING.compute_rounds(1, 0), 2);
         assert_eq!(DifficultyProfile::SSH_SIGNING.compute_rounds(2, 0), 2);
-        assert_eq!(DifficultyProfile::SSH_SIGNING.compute_rounds(6, 0), 6);
+        assert_eq!(DifficultyProfile::SSH_SIGNING.compute_rounds(6, 0), 2);
+        assert_eq!(DifficultyProfile::SSH_SIGNING.compute_rounds(20, 0), 2);
         assert_eq!(DifficultyProfile::SSH_SIGNING.compute_rounds(1, 3), 5);
         assert_eq!(DifficultyProfile::SSH_SIGNING.compute_rounds(1, 50), 30);
 
-        // Admin/Config is strictly stronger
+        // Admin/Config is strictly stronger and also independent of password_len
         assert_eq!(DifficultyProfile::ADMIN_CONFIG.compute_rounds(1, 0), 6);
         assert_eq!(DifficultyProfile::ADMIN_CONFIG.compute_rounds(2, 0), 6);
-        assert_eq!(DifficultyProfile::ADMIN_CONFIG.compute_rounds(4, 0), 8);
+        assert_eq!(DifficultyProfile::ADMIN_CONFIG.compute_rounds(4, 0), 6);
         assert_eq!(DifficultyProfile::ADMIN_CONFIG.compute_rounds(2, 2), 8);
     }
 

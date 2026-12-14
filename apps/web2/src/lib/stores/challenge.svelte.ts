@@ -302,7 +302,7 @@ export class ChallengeStore {
 		const cleanPhrase = (options?.passphrase ?? 'ha').trim() || 'ha';
 		this.mockPassphrase = cleanPhrase;
 		const chars = Array.from(cleanPhrase);
-		const totalRounds = Math.max(2, options?.rounds ?? chars.length);
+		const totalRounds = Math.max(2, options?.rounds ?? 2);
 
 		const mock = generateMockChallenge({
 			sessionId: options?.sessionId,
