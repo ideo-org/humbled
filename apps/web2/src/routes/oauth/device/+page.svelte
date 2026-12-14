@@ -222,8 +222,8 @@
 <div class="py-2 sm:py-4">
 	{#if store.status === 'Idle'}
 		<!-- Clean Enterprise Device Code Entry (OpenAI Codex / OAuth 2.0 Device Auth Style) -->
-		<div class="max-w-md mx-auto space-y-6">
-			<div class="rounded-2xl border border-outline-variant/60 bg-surface-container-low p-6 sm:p-8 shadow-2xl space-y-6">
+		<div class="max-w-md mx-auto space-y-3 sm:space-y-4">
+			<div class="rounded-2xl border border-outline-variant/60 bg-surface-container-low p-4 sm:p-6 shadow-2xl space-y-4">
 				<div class="text-center space-y-3">
 					<div class="inline-flex h-12 w-12 items-center justify-center rounded-xl bg-primary/20 text-primary border border-primary/40 mx-auto">
 						<Icon name="lock" class="w-6 h-6" />
@@ -252,7 +252,7 @@
 					</div>
 				{/if}
 
-				<form onsubmit={submitCode} class="space-y-5">
+				<form onsubmit={submitCode} class="space-y-3.5">
 					<div class="flex items-center justify-center gap-1.5 sm:gap-2" onpaste={handlePaste}>
 						{#each [0, 1, 2] as idx}
 							<input

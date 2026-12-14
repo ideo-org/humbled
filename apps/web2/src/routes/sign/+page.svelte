@@ -2,6 +2,7 @@
 	import { onMount } from 'svelte';
 	import { fade, fly, slide } from 'svelte/transition';
 	import { cubicOut } from 'svelte/easing';
+	import { toast } from '#lib/stores/toast.svelte.js';
 	import ChallengeGrid from '#lib/components/ChallengeGrid.svelte';
 	import DirectionPad from '#lib/components/DirectionPad.svelte';
 	import Icon from '#lib/components/Icon.svelte';
@@ -44,6 +45,18 @@
 	let challengeAuthorized = $state<boolean>(false);
 	let challengeSubmitting = $state<boolean>(false);
 	let challengeError = $state<string | null>(null);
+
+	$effect(() => {
+		if (challengeError) {
+			toast.error(challengeError);
+		}
+	});
+
+	$effect(() => {
+		if (errorMessage) {
+			toast.error(errorMessage);
+		}
+	});
 	let challengeSuccess = $state<boolean>(false);
 	let has1pChallenge = $state<boolean>(false);
 	let bleChallengeActive = $state<boolean>(false);
@@ -533,40 +546,21 @@
 	/>
 </svelte:head>
 
-{#if challengeError}
-	<div
-		role="alert"
-		transition:fly={{ x: 320, duration: 240, easing: cubicOut }}
-		class="fixed top-4 right-4 z-50 max-w-sm rounded-xl border border-error/40 bg-surface-container-high/95 backdrop-blur-md px-4 py-3 shadow-lg flex items-start gap-3"
-	>
-		<Icon name="warning" class="w-4 h-4 text-error shrink-0 mt-0.5" />
-		<p class="font-mono text-xs text-error flex-1 leading-relaxed">{challengeError}</p>
-		<button
-			type="button"
-			onclick={() => (challengeError = null)}
-			aria-label="Dismiss error"
-			class="text-on-surface-variant hover:text-on-surface transition-colors shrink-0"
-		>
-			<Icon name="close" class="w-4 h-4" />
-		</button>
-	</div>
-{/if}
-
 <WindowFrame
 	title="BleSign.app"
 	subtitle="Hardware SSH Sign"
 	focused
 	badge={mode === 'device' ? 'BLE GATT' : 'SIMULATOR'}
 >
-<div class="max-w-3xl mx-auto py-1 sm:py-2 space-y-5" in:fade={{ duration: 200 }}>
+<div class="max-w-2xl mx-auto py-1 space-y-3" in:fade={{ duration: 200 }}>
 	<!-- Compact Focused Header -->
 	<div class="flex items-center justify-between gap-3">
 		<div class="space-y-0.5">
-			<div class="inline-flex items-center gap-1.5 text-[11px] font-mono uppercase tracking-[0.18em] text-primary">
-				<Icon name="bluetooth" class="w-3.5 h-3.5" />
+			<div class="inline-flex items-center gap-1.5 text-[10px] font-mono uppercase tracking-[0.18em] text-primary">
+				<Icon name="bluetooth" class="w-3 h-3" />
 				<span>Hardware SSH Signing</span>
 			</div>
-			<h2 class="text-xl sm:text-2xl font-bold tracking-tight text-on-surface">
+			<h2 class="text-lg sm:text-xl font-bold tracking-tight text-on-surface">
 				{pasteFallback
 					? 'Copy Signature to Terminal'
 					: deliveredViaHttp
@@ -589,10 +583,10 @@
 
 	{#if !params}
 		<div
-			class="rounded-2xl border border-outline-variant/60 bg-surface-container-low p-6 sm:p-8 space-y-5 shadow-xl"
+			class="rounded-2xl border border-outline-variant/60 bg-surface-container-low p-4 sm:p-5 space-y-3 shadow-xl"
 			in:fly={{ y: 8, duration: 220, easing: cubicOut }}
 		>
-			<div class="flex items-start gap-4">
+			<div class="flex flex-col sm:flex-row items-start gap-3 sm:gap-4">
 				<div class="flex h-12 w-12 shrink-0 items-center justify-center rounded-xl border border-primary/30 bg-primary/20 text-primary">
 					<Icon name="bluetooth" class="w-6 h-6" />
 				</div>
@@ -878,83 +872,4 @@
 		</div>
 	{/if}
 </div>
-
-{#if params && !effectiveSession && !deliveredViaHttp && !pasteFallback}
-	<div
-		class="fixed inset-0 z-50 flex items-center justify-center p-4 bg-surface/75 backdrop-blur-md"
-		role="dialog"
-		aria-modal="true"
-		aria-labelledby="ble-connect-dialog-title"
-		transition:fade={{ duration: 180 }}
-	>
-		<div
-			class="w-full max-w-md rounded-2xl border border-outline-variant/70 bg-surface-container-low p-6 sm:p-7 shadow-2xl space-y-5 text-center"
-			in:fly={{ y: 12, duration: 220, easing: cubicOut }}
-		>
-			<div class="mx-auto flex h-14 w-14 items-center justify-center rounded-2xl border border-primary/35 bg-primary/15 text-primary shadow-[0_0_24px_rgba(34,229,139,0.2)]">
-				<Icon name="bluetooth" class="w-7 h-7" />
-			</div>
-
-			<div class="space-y-1.5">
-				<h3 id="ble-connect-dialog-title" class="text-lg font-bold tracking-tight text-on-surface">
-					Connect Humbled Device
-				</h3>
-				<p class="text-xs text-on-surface-variant leading-relaxed">
-					An SSH signing request (<code class="font-mono text-primary font-semibold">{params.reqId}</code>) is waiting. Connect your BLE hardware before starting 1P* verification.
-				</p>
-			</div>
-
-			{#if errorMessage}
-				<div class="rounded-xl border border-error/40 bg-error-container/20 px-3.5 py-2.5 text-xs font-mono text-error text-left">
-					{errorMessage}
-				</div>
-			{/if}
-
-			<div class="space-y-2.5">
-				<button
-					type="button"
-					onclick={connectBleDevice}
-					disabled={isBusy}
-					class="w-full px-4 py-3 rounded-xl bg-primary-container hover:bg-primary text-on-primary-container font-mono text-xs font-semibold inline-flex items-center justify-center gap-2 shadow-[0_0_24px_rgba(34,229,139,0.28)] transition-all cursor-pointer disabled:opacity-50"
-				>
-					<Icon name="bluetooth" class="w-4 h-4 shrink-0" />
-					<span>
-						{isBusy
-							? 'Connecting...'
-							: mode === 'device'
-								? 'Connect Humbled BLE Bridge'
-								: 'Connect Virtual GATT Emulator'}
-					</span>
-				</button>
-
-				<button
-					type="button"
-					onclick={cancelRequest}
-					disabled={isBusy}
-					class="w-full px-4 py-2.5 rounded-xl border border-outline-variant/60 bg-surface-container hover:bg-surface-container-high text-on-surface-variant font-mono text-xs font-semibold transition-colors cursor-pointer disabled:opacity-50"
-				>
-					Reject Request
-				</button>
-			</div>
-
-			<div class="pt-2 border-t border-outline-variant/30 flex items-center justify-center gap-2 text-[10px] font-mono text-on-surface-variant">
-				<button
-					type="button"
-					onclick={() => handleSwitchMode('device')}
-					class="px-2 py-1 rounded-md cursor-pointer {mode === 'device' ? 'bg-primary/15 text-primary font-semibold' : 'hover:text-on-surface'}"
-				>
-					Physical BLE
-				</button>
-				<span>·</span>
-				<button
-					type="button"
-					onclick={() => handleSwitchMode('simulator')}
-					class="px-2 py-1 rounded-md cursor-pointer {mode === 'simulator' ? 'bg-[var(--color-wasm-bg)] text-[var(--color-wasm)] font-semibold' : 'hover:text-on-surface'}"
-				>
-					Dev Simulator
-				</button>
-			</div>
-		</div>
-	</div>
-{/if}
 </WindowFrame>

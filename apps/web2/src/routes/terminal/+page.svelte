@@ -394,7 +394,7 @@
 					bind:this={terminalBodyEl}
 					onclick={() => inputEl?.focus()}
 					role="presentation"
-					class="p-4 font-mono text-xs leading-relaxed h-[430px] overflow-y-auto space-y-1 cursor-text"
+					class="p-3 sm:p-4 font-mono text-xs leading-relaxed h-[320px] sm:h-[400px] overflow-y-auto overflow-x-hidden space-y-1 cursor-text"
 				>
 					{#each lines as line (line.id)}
 						<div
@@ -454,7 +454,7 @@
 		<div
 			in:fly={{ y: 16, duration: 180 }}
 			style="transform: translate({dragOffset.x}px, {dragOffset.y}px);"
-			class="w-full max-w-4xl max-h-[92vh] overflow-y-auto rounded-2xl border border-outline-variant bg-surface-container-low shadow-2xl flex flex-col"
+			class="w-full max-w-4xl max-h-[calc(100dvh-6rem)] overflow-y-auto overflow-x-hidden rounded-2xl border border-outline-variant bg-surface-container-low shadow-2xl flex flex-col"
 		>
 			<!-- Draggable macOS Window Titlebar -->
 			<div
@@ -465,8 +465,8 @@
 				role="presentation"
 				class="flex items-center justify-between gap-3 px-4 py-3 bg-surface-container border-b border-outline-variant/70 cursor-grab active:cursor-grabbing select-none"
 			>
-				<div class="flex items-center gap-3">
-					<div class="flex items-center gap-1.5">
+				<div class="flex items-center gap-2.5 min-w-0">
+					<div class="flex items-center gap-1.5 shrink-0">
 						<button
 							type="button"
 							onclick={closeAuthOverlay}
@@ -476,12 +476,12 @@
 						<span class="w-3.5 h-3.5 rounded-full bg-[#ffbd2e]/70"></span>
 						<span class="w-3.5 h-3.5 rounded-full bg-[#27c93f]/70"></span>
 					</div>
-					<div>
-						<p class="text-xs font-mono uppercase tracking-wider text-primary font-semibold">
+					<div class="min-w-0">
+						<p class="text-xs font-mono uppercase tracking-wider text-primary font-semibold truncate">
 							1P* Authorization Window — ssh -vv {activeTargetHost}
 						</p>
-						<p class="text-[11px] font-mono text-on-surface-variant">
-							Round {store.round}/{store.totalRounds} · {store.remainingSeconds}s left · Drag titlebar to move
+						<p class="text-[11px] font-mono text-on-surface-variant truncate">
+							Round {store.round}/{store.totalRounds} · {store.remainingSeconds}s left
 						</p>
 					</div>
 				</div>
