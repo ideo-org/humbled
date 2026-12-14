@@ -455,7 +455,7 @@
 				{#each desktopFolders as item (item.label)}
 					{@const isBaoForbidden = Boolean(item.isBao) && baoForbidden}
 					{@const isActivityForbidden = Boolean(item.isActivity) && activityForbidden}
-					{@const isOnboardingDisabled = Boolean(item.isOnboarding) && Boolean(onboardingDisabledReason)}
+					{@const isOnboardingDisabled = false}
 					{#if isOnboardingDisabled}
 						<button
 							type="button"

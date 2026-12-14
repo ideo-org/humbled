@@ -150,7 +150,7 @@
 				{#each filteredItems as item (item.label)}
 					{@const isBaoLocked = Boolean(item.isBao) && baoForbidden}
 					{@const isActivityLocked = Boolean(item.isActivity) && activityForbidden}
-					{@const isOnboardingDisabled = Boolean(item.isOnboarding) && Boolean(onboardingDisabledReason)}
+					{@const isOnboardingDisabled = false}
 					{#if isOnboardingDisabled}
 						<button
 							type="button"

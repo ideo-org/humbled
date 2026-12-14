@@ -637,7 +637,7 @@
 							{@const active = item.match(page.url.pathname)}
 							{@const isBaoForbidden = item.href === '/sandbox-bao' && baoForbidden}
 							{@const isActivityForbidden = item.href === '/activity' && activityForbidden}
-							{@const isOnboardingDisabled = item.href === '/onboarding' && Boolean(onboardingDisabledReason)}
+							{@const isOnboardingDisabled = false}
 							{#if isOnboardingDisabled}
 								<button
 									type="button"
@@ -732,6 +732,27 @@
 	{#if isFocusedPrompt}
 		<main class="w-full px-3 sm:px-6 py-4 sm:py-6 relative z-10 flex-1 flex flex-col justify-center">
 			{@render children()}
+		</main>
+	{:else if !deviceStore.isConnected}
+		<main class="w-full px-3 sm:px-6 py-8 relative z-10 flex-1 flex flex-col items-center justify-center">
+			<div class="max-w-md w-full rounded-2xl border border-outline-variant/60 bg-surface-container-low/90 backdrop-blur-xl p-7 text-center space-y-5 shadow-xl">
+				<div class="mx-auto w-12 h-12 rounded-2xl bg-primary/15 border border-primary/30 flex items-center justify-center text-primary">
+					<Icon name="usb" class="w-6 h-6" />
+				</div>
+				<div class="space-y-1.5">
+					<h1 class="text-base font-semibold text-on-surface">Connect a Humbled Device</h1>
+					<p class="text-xs font-mono text-on-surface-variant">
+						Connect via USB-C / WebHID, ESP32 Bluetooth LE, or WASM Sandbox to load Humbled OS apps.
+					</p>
+				</div>
+				<button
+					type="button"
+					onclick={() => deviceStore.openConnectModal()}
+					class="w-full py-2.5 px-4 rounded-xl bg-primary-container hover:bg-primary text-on-primary-container font-mono text-xs font-semibold cursor-pointer transition-colors"
+				>
+					Connect Device →
+				</button>
+			</div>
 		</main>
 	{:else}
 		<main class="w-full px-2.5 sm:px-4 pt-2 pb-1.5 relative z-10 flex-1 md:min-h-0 flex flex-col">
