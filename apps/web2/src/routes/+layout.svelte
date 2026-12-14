@@ -22,6 +22,7 @@
 	import ProtocolGuideModal from '#lib/components/ProtocolGuideModal.svelte';
 	import SimulatorAssistant from '#lib/components/SimulatorAssistant.svelte';
 	import StoryCrawlModal from '#lib/components/StoryCrawlModal.svelte';
+	import ToastContainer from '#lib/components/ToastContainer.svelte';
 	import { desktopStore } from '#lib/stores/desktop.svelte.js';
 	import { deviceStore } from '#lib/stores/device.svelte.js';
 	import { paletteStore } from '#lib/stores/palette.svelte.js';
@@ -850,4 +851,5 @@
 	<LaunchpadModal />
 	<ProtocolGuideModal />
 	<StoryCrawlModal />
+	<ToastContainer />
 </div>
