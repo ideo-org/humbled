@@ -14,9 +14,9 @@
 	let { children }: LayoutProps = $props();
 
 	const SITE_URL = 'https://humbled.ideomind.org';
-	const TITLE = 'Humbled — Hardware-Backed SSH Key on Baochip-1x';
+	const TITLE = 'Humbled — Hardware-Backed SSH Key on Baochip-1x Silicon';
 	const DESCRIPTION =
-		'Open-source hardware SSH signer for Baochip-1x RV32EC and Xous OS with Web Bluetooth BLE signing (app.humbled.ideomind.org), USB-C direct transport, and 1P* + TOTP verification.';
+		'Open-source hardware SSH enclave on Baochip-1x / Dabao Xous silicon with HMBL-HID USB-C, Chrome WebHID & Web Bluetooth BLE signing, HB03 RRAM auto-unseal, and 1P* + TOTP verification.';
 </script>
 
 <svelte:head>

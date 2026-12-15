@@ -68,7 +68,7 @@
 		<div class="flex flex-col md:flex-row md:items-end justify-between mb-space-xl gap-space-md">
 			<div>
 				<div class="font-mono-sm text-mono-sm text-primary uppercase tracking-wider mb-2">
-					ENCLAVE TELEMETRY // SIMULATED DABAO MODEL
+					ENCLAVE MONITOR · LIVE TELEMETRY PREVIEW
 				</div>
 				<h2 class="font-headline-lg text-headline-lg text-on-surface font-semibold tracking-tight">
 					Enclave state &amp; key slot matrix.
@@ -87,8 +87,8 @@
 				<div
 					class="flex items-center gap-2 px-3 py-1.5 rounded bg-surface-container border border-outline-variant/40 text-on-surface font-mono-sm text-mono-sm"
 				>
-					<span class="w-2.5 h-2.5 rounded-full bg-primary animate-pulse"></span>
-					<span>DABAO-SIM MODEL ONLINE</span>
+					<span class="w-2.5 h-2.5 rounded-full bg-primary"></span>
+					<span>GET_DABAO_TELEMETRY PREVIEW</span>
 				</div>
 			</div>
 		</div>

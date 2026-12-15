@@ -32,7 +32,13 @@
 		| 'menu'
 		| 'close'
 		| 'open_in_new'
-		| 'arrow_back';
+		| 'arrow_back'
+		| 'chevron_left'
+		| 'chevron_right'
+		| 'shuffle'
+		| 'photo_camera'
+		| 'videocam'
+		| 'mail';
 
 	interface Props {
 		name: IconName;
@@ -151,5 +157,24 @@
 	{:else if name === 'arrow_back'}
 		<line x1="19" y1="12" x2="5" y2="12" />
 		<polyline points="12 19 5 12 12 5" />
+	{:else if name === 'chevron_left'}
+		<polyline points="15 18 9 12 15 6" />
+	{:else if name === 'chevron_right'}
+		<polyline points="9 18 15 12 9 6" />
+	{:else if name === 'shuffle'}
+		<polyline points="16 3 21 3 21 8" />
+		<line x1="4" y1="20" x2="21" y2="3" />
+		<polyline points="21 16 21 21 16 21" />
+		<line x1="15" y1="15" x2="21" y2="21" />
+		<line x1="4" y1="4" x2="9" y2="9" />
+	{:else if name === 'photo_camera'}
+		<path d="M23 19a2 2 0 0 1-2 2H3a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h4l2-3h6l2 3h4a2 2 0 0 1 2 2z" />
+		<circle cx="12" cy="13" r="4" />
+	{:else if name === 'videocam'}
+		<polygon points="23 7 16 12 23 17 23 7" />
+		<rect x="1" y="5" width="15" height="14" rx="2" ry="2" />
+	{:else if name === 'mail'}
+		<rect x="2" y="4" width="20" height="16" rx="2" />
+		<path d="m22 7-8.97 5.7a1.94 1.94 0 0 1-2.06 0L2 7" />
 	{/if}
 </svg>

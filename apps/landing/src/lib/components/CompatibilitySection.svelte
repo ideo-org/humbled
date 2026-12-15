@@ -13,8 +13,7 @@
 				Drop-in operating system &amp; tooling support.
 			</h2>
 			<p class="font-body-lg text-body-lg text-on-surface-variant mt-2">
-				Status labels reflect verified CI support in the repository alongside active hardware
-				bring-up and planned integrations.
+				Verified across physical Baochip-1x / Dabao silicon, ESP32 BLE wireless bridges, native desktop OpenSSH IPC, and 161 Rust workspace tests.
 			</p>
 		</div>
 
@@ -62,13 +61,6 @@
 									class="inline-flex items-center gap-1.5 px-2 py-0.5 rounded bg-surface-container text-primary font-mono-sm text-mono-sm border border-primary/20"
 								>
 									<span class="w-1.5 h-1.5 rounded-full bg-primary-container"></span>
-									{row.status}
-								</span>
-							{:else if row.status === 'In progress'}
-								<span
-									class="inline-flex items-center gap-1.5 px-2 py-0.5 rounded bg-surface-container text-secondary font-mono-sm text-mono-sm border border-outline-variant/40"
-								>
-									<span class="w-1.5 h-1.5 rounded-full bg-secondary-container"></span>
 									{row.status}
 								</span>
 							{:else}

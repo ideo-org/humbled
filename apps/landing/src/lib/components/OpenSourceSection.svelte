@@ -26,23 +26,23 @@
 				<p class="font-body-md text-body-md text-on-surface-variant mb-space-lg">
 					Dev chips keep <strong class="text-on-surface">Slot 3 reprogrammable</strong> by
 					design. Your purchased silicon is never waste — re-flash, re-provision, and
-					re-purpose as your security needs evolve. Ambitious enterprises can fork this
-					repo, build custom firmware images, adapt the 1P* protocol to their compliance
-					requirements, and ship — while every improvement flows back to the community.
+					re-purpose as your needs evolve, while production units lock Slot 3 via OTP fuses.
+					Anyone deploying Humbled can fork this repo, build custom firmware images, adapt
+					1P* policies, and flash their own boards — with every improvement open to the community.
 				</p>
 
 				<div class="flex flex-wrap gap-space-md text-on-surface font-mono-sm text-mono-sm">
 					<div class="flex items-center gap-2">
 						<Icon name="verified" class="w-[18px] h-[18px] text-primary" />
-						<span>128 Rust Tests Passing</span>
+						<span>161 Rust Tests Passing</span>
 					</div>
 					<div class="flex items-center gap-2">
 						<Icon name="verified" class="w-[18px] h-[18px] text-primary" />
-						<span>Dev Chip Security Audited</span>
+						<span>Public Security Audits</span>
 					</div>
 					<div class="flex items-center gap-2">
 						<Icon name="verified" class="w-[18px] h-[18px] text-primary" />
-						<span>Slot 3 Reprogrammable</span>
+						<span>Baochip-1x + ESP32 Open Stack</span>
 					</div>
 				</div>
 			</div>
@@ -94,13 +94,13 @@
 							$ cd humbled && just ci
 						</div>
 						<div class="text-primary whitespace-nowrap">
-							[PASS] cargo test --workspace: 128 passed, 0 failed
+							[PASS] cargo test --workspace: 161 passed, 0 failed
 						</div>
 						<div class="text-on-surface-variant whitespace-nowrap">
-							$ # Fork it → build custom firmware → flash your Dabao board
+							$ just bao-build &amp;&amp; just bao-deploy
 						</div>
 						<div class="text-secondary whitespace-nowrap">
-							[STATUS] Dev Chip Slot 3 active — reprogrammable, your silicon lives forever
+							[STATUS] Standalone Xous enclave active — HB03 KEK + USB-HID ready
 						</div>
 					</div>
 
@@ -108,7 +108,7 @@
 						class="flex flex-wrap items-center justify-between gap-2 text-on-surface-variant font-mono-sm text-mono-sm pt-space-xs"
 					>
 						<span class="text-primary font-semibold">GPL-3.0 — Free as in Freedom</span>
-						<span>Release v1.1.0</span>
+						<span>Workspace v1.2.0 / v2 Enclave</span>
 					</div>
 				</div>
 			</div>

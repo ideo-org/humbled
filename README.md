@@ -25,6 +25,15 @@ Humbled protects developer SSH credentials so compromised host processes, backgr
 - **Full Onboarding + SSH Auth (`42s`):** [`assets/humbled-onboarding-auth-demo.mp4`](assets/humbled-onboarding-auth-demo.mp4)
 - **E2E Hardware & OpenSSH Recordings:** [`assets/humbled-ssh-e2e-usb-hid.mp4`](assets/humbled-ssh-e2e-usb-hid.mp4) · [`assets/humbled-ssh-e2e-terminal.mp4`](assets/humbled-ssh-e2e-terminal.mp4) · [`assets/humbled-ssh-e2e-failure-1.mp4`](assets/humbled-ssh-e2e-failure-1.mp4) · [`assets/humbled-ssh-e2e-failure-2.mp4`](assets/humbled-ssh-e2e-failure-2.mp4) · [`assets/humbled-ssh-e2e-timeout.mp4`](assets/humbled-ssh-e2e-timeout.mp4)
 - **1P\* Visual Auth Flavours:** [`assets/1p-star-auth-1.mp4`](assets/1p-star-auth-1.mp4) · [`assets/1p-star-auth-2.mp4`](assets/1p-star-auth-2.mp4)
+- **Physical Hardware Assembly & Photos:** [`assets/humbled-hardware-assembly.mp4`](assets/humbled-hardware-assembly.mp4) · [`assets/humbled-hardware-timelapse.mp4`](assets/humbled-hardware-timelapse.mp4) · [`assets/hardware/`](assets/hardware/)
+
+<table>
+  <tr>
+    <td><img src="assets/hardware/humbled-unit-powered.jpg" alt="Assembled Baochip Dabao + ESP32" width="320" /></td>
+    <td><img src="assets/hardware/dabao-devcon-back.jpg" alt="Baochip Dabao Devcon Silkscreen" width="320" /></td>
+    <td><img src="assets/hardware/humbled-wall-powered-ble.jpg" alt="Wall-Powered Wireless BLE Mode" width="320" /></td>
+  </tr>
+</table>
 
 ---
 

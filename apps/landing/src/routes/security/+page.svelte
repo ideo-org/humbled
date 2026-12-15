@@ -6,10 +6,10 @@
 </script>
 
 <svelte:head>
-	<title>Security &amp; Prototype Status — Humbled</title>
+	<title>Security &amp; Hardware Architecture — Humbled</title>
 	<meta
 		name="description"
-		content="Security disclosure contact and honest prototype validation status for Humbled."
+		content="Security disclosure contact, Baochip-1x hardware boundary, and public audit registry for Humbled."
 	/>
 </svelte:head>
 
@@ -27,7 +27,7 @@
 
 		<header class="border-b border-outline-variant/40 pb-space-md">
 			<div class="font-mono-sm text-mono-sm text-primary uppercase tracking-wider mb-2">
-				SECURITY POLICY &amp; PROTOTYPE DISCLOSURE
+				SECURITY POLICY &amp; AUDIT DISCLOSURE
 			</div>
 			<h1 class="font-headline-lg text-headline-lg text-on-surface font-semibold">
 				Security &amp; Validation Status
@@ -47,33 +47,25 @@
 
 		<section class="space-y-space-sm">
 			<h2 class="font-headline-sm text-headline-sm text-on-surface font-medium">
-				Prototype &amp; Simulator-Based Testing Statement
+				Hardware &amp; Test Coverage Status (v2 Enclave)
 			</h2>
 			<p class="font-body-md text-body-md text-on-surface-variant leading-relaxed">
-				Humbled is an open-source prototype (v0.7.0). All current test coverage — including the 120
-				Rust workspace tests, OpenSSH Named Pipe / Unix domain socket integration, HMBL v1 framing,
-				Visual Challenge + RFC 6238 TOTP evaluation, Dabao security models (TRNG health checks,
-				monotonically increasing OWC rollback guards, DPA chaff masking, and tamper zeroization),
-				ESP32 SPIFFS bridge simulation, and Playwright end-to-end suites — is simulator-based and
-				host-tested. Physical Baochip-1x / Dabao and ESP32-WROOM-32 hardware validation is in
-				progress.
+				Humbled runs a standalone Xous OS silicon enclave (<code class="font-mono-sm text-primary">humbled-enclave</code>) on physical Baochip-1x / Dabao hardware over USB-C <code class="font-mono-sm text-primary">HMBL-HID</code> (<code class="font-mono-sm text-primary">0x1D50:0x6197</code>) and UART2 ESP32 BLE bridges, backed by hardware ring-oscillator TRNG, <code class="font-mono-sm text-primary">HB03</code> KEK RRAM auto-unseal, and 161 passing Rust workspace tests plus Playwright OpenSSH E2E suites.
 			</p>
 			<p class="font-body-md text-body-md text-on-surface-variant leading-relaxed">
-				Do not treat pre-hardware prototype builds as certified or formally audited for regulated
-				production environments.
+				Evaluation development chips intentionally retain a reprogrammable Boot Slot 3 (<code class="font-mono-sm text-primary">dev.key</code>) for open hacking; production deployments revoke Slot 3 via OTP fuses as documented in our security advisories (<code class="font-mono-sm text-primary">HMB-SA-2026-003</code>). Always review open items in our public audit registry and roadmap before regulated production deployment.
 			</p>
 		</section>
 
 		<section class="space-y-space-sm">
 			<h2 class="font-headline-sm text-headline-sm text-on-surface font-medium">
-				Reporting a Vulnerability
+				Audits, Advisories &amp; Vulnerability Reporting
 			</h2>
 			<p class="font-body-md text-body-md text-on-surface-variant leading-relaxed">
-				If you discover a vulnerability in the Humbled agent, signer protocol, firmware bridge, or
-				this landing site, please report it privately before public disclosure:
+				If you discover a vulnerability in the Humbled enclave firmware, <code class="font-mono-sm text-primary">humbled-agent</code>, wire framing, or web console, please report it privately before public disclosure:
 			</p>
 			<div
-				class="p-space-md rounded-lg bg-surface-container-low border border-outline-variant/60 font-mono-sm text-mono-sm space-y-1"
+				class="p-space-md rounded-lg bg-surface-container-low border border-outline-variant/60 font-mono-sm text-mono-sm space-y-1.5"
 			>
 				<div>
 					<span class="text-outline">Security Contact: </span>
@@ -82,7 +74,29 @@
 					</a>
 				</div>
 				<div>
-					<span class="text-outline">Threat Model Docs: </span>
+					<span class="text-outline">Security Advisories: </span>
+					<a
+						class="text-secondary hover:text-primary hover:underline"
+						href="{GITHUB_REPO_URL}/tree/main/docs/security"
+						target="_blank"
+						rel="noopener noreferrer"
+					>
+						docs/security/
+					</a>
+				</div>
+				<div>
+					<span class="text-outline">Audit Reports: </span>
+					<a
+						class="text-secondary hover:text-primary hover:underline"
+						href="{GITHUB_REPO_URL}/tree/main/docs/audit"
+						target="_blank"
+						rel="noopener noreferrer"
+					>
+						docs/audit/
+					</a>
+				</div>
+				<div>
+					<span class="text-outline">Threat Model &amp; Roadmap: </span>
 					<a
 						class="text-secondary hover:text-primary hover:underline"
 						href="{GITHUB_REPO_URL}/blob/main/docs/humbled/threat-model.md"

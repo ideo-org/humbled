@@ -2,14 +2,13 @@
 	import ArchitectureSection from '#lib/components/ArchitectureSection.svelte';
 	import ClosingCta from '#lib/components/ClosingCta.svelte';
 	import CompatibilitySection from '#lib/components/CompatibilitySection.svelte';
-	import DemoShowcaseSection from '#lib/components/DemoShowcaseSection.svelte';
 	import FaqSection from '#lib/components/FaqSection.svelte';
 	import FeaturesSection from '#lib/components/FeaturesSection.svelte';
 	import Footer from '#lib/components/Footer.svelte';
+	import GallerySection from '#lib/components/GallerySection.svelte';
 	import Header from '#lib/components/Header.svelte';
 	import HeroSection from '#lib/components/HeroSection.svelte';
 	import OpenSourceSection from '#lib/components/OpenSourceSection.svelte';
-	import PricingSection from '#lib/components/PricingSection.svelte';
 	import RequestAccessSection from '#lib/components/RequestAccessSection.svelte';
 	import SiliconExplorer from '#lib/components/SiliconExplorer.svelte';
 	import TelemetryCockpit from '#lib/components/TelemetryCockpit.svelte';
@@ -17,12 +16,7 @@
 	import TrustStrip from '#lib/components/TrustStrip.svelte';
 	import { NAV_LINKS } from '#lib/data/landing.js';
 
-	let selectedTierHint = $state('');
 	let activeSection = $state('');
-
-	function handleSelectTier(tierHint: string) {
-		selectedTierHint = tierHint;
-	}
 
 	$effect(() => {
 		if (typeof IntersectionObserver === 'undefined') return;
@@ -55,7 +49,7 @@
 </script>
 
 <svelte:head>
-	<title>Humbled — Hardware-Backed SSH Key on Baochip-1x</title>
+	<title>Humbled — Hardware-Backed SSH Key on Baochip-1x Silicon</title>
 </svelte:head>
 
 <Header {activeSection} />
@@ -64,7 +58,7 @@
 	<div class="flex flex-col w-full">
 		<HeroSection />
 		<TrustStrip />
-		<DemoShowcaseSection />
+		<GallerySection />
 		<ThreatModelSection />
 		<ArchitectureSection />
 		<SiliconExplorer />
@@ -72,8 +66,7 @@
 		<FeaturesSection />
 		<CompatibilitySection />
 		<OpenSourceSection />
-		<PricingSection onSelectTier={handleSelectTier} />
-		<RequestAccessSection tierHint={selectedTierHint} />
+		<RequestAccessSection />
 		<FaqSection />
 		<ClosingCta />
 	</div>

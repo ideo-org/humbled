@@ -15,8 +15,8 @@
 		<div
 			class="inline-flex items-center gap-2 px-space-sm py-1 rounded-full border border-primary/30 bg-surface-container-lowest text-primary font-mono-sm text-mono-sm uppercase mb-space-md"
 		>
-			<span class="w-2 h-2 rounded-full bg-primary animate-pulse"></span>
-			<span>EARLY ACCESS &amp; PILOT EVALUATION</span>
+			<span class="w-2 h-2 rounded-full bg-primary"></span>
+			<span>HARDWARE ENCLAVE · REQUEST EARLY ACCESS</span>
 		</div>
 
 		<h2
@@ -26,8 +26,7 @@
 		</h2>
 
 		<p class="font-body-lg text-body-lg text-on-surface-variant max-w-xl mb-space-lg">
-			Register for pilot evaluation updates or inspect the open-source Rust workspace and
-			simulator suites today.
+			Launch the WebHID / BLE console, inspect the hardware source on GitHub, or request early access for pilot evaluation kits.
 		</p>
 
 		<div class="flex flex-wrap items-center justify-center gap-space-sm w-full sm:w-auto">
