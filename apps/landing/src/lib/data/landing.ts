@@ -26,7 +26,7 @@ export interface FormConfig {
 
 export const FORM_CONFIG: FormConfig = formConfig;
 
-export function buildGoogleFormUrl(options?: { embedded?: boolean; tierHint?: string }): string {
+export function buildGoogleFormUrl(options?: { embedded?: boolean }): string {
 	const base = options?.embedded ? FORM_CONFIG.embedUrl : FORM_CONFIG.publicUrl;
 	const url = new URL(base);
 	if (options?.embedded) {
@@ -35,10 +35,6 @@ export function buildGoogleFormUrl(options?: { embedded?: boolean; tierHint?: st
 	if (FORM_CONFIG.entryIds.source) {
 		url.searchParams.set('usp', 'pp_url');
 		url.searchParams.set(FORM_CONFIG.entryIds.source, FORM_CONFIG.sourceValue);
-	}
-	if (options?.tierHint && FORM_CONFIG.entryIds.anythingElse) {
-		url.searchParams.set('usp', 'pp_url');
-		url.searchParams.set(FORM_CONFIG.entryIds.anythingElse, `Interested tier: ${options.tierHint}`);
 	}
 	return url.toString();
 }
@@ -53,6 +49,24 @@ export interface TrustItem {
 	title: string;
 	subtitle: string;
 	href?: string;
+}
+
+export type GalleryCategory = 'all' | 'hardware-photo' | 'hardware-video' | 'ssh-e2e' | 'auth-ui';
+
+export interface GalleryItem {
+	id: string;
+	category: Exclude<GalleryCategory, 'all'>;
+	kind: 'image' | 'video';
+	src: string;
+	poster?: string;
+	vtt?: string;
+	title: string;
+	shortTitle: string;
+	caption: string;
+	tag: string;
+	duration?: string;
+	contextMode: 'hardware' | 'terminal';
+	outcome?: 'success' | 'failure';
 }
 
 export interface ThreatCard {
@@ -75,7 +89,7 @@ export interface PipelineStep {
 	commandTone: 'secondary' | 'primary';
 }
 
-export type DieBlockId = 'rv32' | 'bio' | 'crypto' | 'otp' | 'trng' | 'tamper';
+export type DieBlockId = 'rv32' | 'hid' | 'crypto' | 'rram' | 'trng' | 'tamper';
 
 export interface DieBlock {
 	id: DieBlockId;
@@ -124,20 +138,7 @@ export interface CompatibilityRow {
 	platform: string;
 	sublabel: string;
 	mechanism: string;
-	status: 'Supported' | 'In progress' | 'Planned';
-}
-
-export interface PricingTier {
-	id: 'developer' | 'team' | 'enterprise';
-	tierLabel: string;
-	badge: string;
-	price: string;
-	unit: string;
-	description: string;
-	features: string[];
-	ctaLabel: string;
-	featured?: boolean;
-	tierHint: string;
+	status: 'Supported' | 'Planned';
 }
 
 export interface FaqItem {
@@ -150,41 +151,247 @@ export const APP_URL = 'https://app.humbled.ideomind.org';
 export const SECURITY_EMAIL = 'security@ideomind.org';
 
 export const HEADER_NAV_LINKS: NavLink[] = [
+	{ id: 'gallery', label: 'Gallery', href: '#gallery' },
 	{ id: 'how-it-works', label: 'Architecture', href: '#how-it-works' },
 	{ id: 'silicon', label: 'Silicon', href: '#silicon' },
 	{ id: 'open-source', label: 'Open Source', href: '#open-source' },
-	{ id: 'pricing', label: 'Enterprise', href: '#pricing' }
+	{ id: 'request-access', label: 'Early Access', href: '#request-access' }
 ];
 
 export const NAV_LINKS: NavLink[] = [
+	{ id: 'gallery', label: 'Gallery', href: '#gallery' },
 	{ id: 'how-it-works', label: 'Architecture', href: '#how-it-works' },
 	{ id: 'silicon', label: 'Silicon Spec', href: '#silicon' },
-	{ id: 'telemetry', label: 'Telemetry Cockpit', href: '#telemetry' },
-	{ id: 'features', label: 'Features', href: '#features' },
+	{ id: 'telemetry', label: 'Enclave Monitor', href: '#telemetry' },
+	{ id: 'features', label: 'Capabilities', href: '#features' },
 	{ id: 'open-source', label: 'Open Silicon', href: '#open-source' },
-	{ id: 'pricing', label: 'Enterprise', href: '#pricing' },
+	{ id: 'request-access', label: 'Request Early Access', href: '#request-access' },
 	{ id: 'faq', label: 'FAQ', href: '#faq' }
 ];
 
 export const TRUST_ITEMS: TrustItem[] = [
 	{
-		title: 'WEB APP & BLE SIGNER',
-		subtitle: 'Live at app.humbled.ideomind.org',
-		href: APP_URL
-	},
-	{
-		title: 'GPL-3.0 OPEN SOURCE',
-		subtitle: 'Fork it, build your firmware, ship it',
-		href: GITHUB_REPO_URL
-	},
-	{
-		title: 'BAOCHIP-1X / DABAO + BLE',
-		subtitle: 'USB-C & ESP32 BLE GATT Verified',
+		title: 'BAOCHIP-1X / DABAO SUPPORTED',
+		subtitle: 'Xous humbled-enclave · HMBL-HID + HB03',
 		href: 'https://www.crowdsupply.com/baochip/dabao'
 	},
 	{
+		title: 'WEB APP & BLE SIGNER',
+		subtitle: 'WebHID & Web Bluetooth at app.humbled.ideomind.org',
+		href: APP_URL
+	},
+	{
 		title: 'OPENSSH NATIVE AGENT',
-		subtitle: 'Zero Custom SSH Wrapper Binaries'
+		subtitle: 'Stock ssh & git via OS IPC Sockets / Pipes'
+	},
+	{
+		title: 'GPL-3.0 OPEN SOURCE',
+		subtitle: '161 Rust Tests & Public Security Audits',
+		href: GITHUB_REPO_URL
+	}
+];
+
+export const GALLERY_ITEMS: GalleryItem[] = [
+	{
+		id: 'unit-powered',
+		category: 'hardware-photo',
+		kind: 'image',
+		src: '/hardware/humbled-unit-powered.jpg',
+		title: 'Assembled Baochip-1x Dabao + ESP32-WROOM-32 Stack',
+		shortTitle: 'Powered Baochip + ESP32',
+		caption:
+			'Live physical hardware stack with status LEDs active — standalone Xous humbled-enclave mated to the ESP32 BLE GATT bridge over 3.3V UART2.',
+		tag: 'Hardware Photo',
+		contextMode: 'hardware'
+	},
+	{
+		id: 'assembly-video',
+		category: 'hardware-video',
+		kind: 'video',
+		src: '/videos/humbled-hardware-assembly.mp4',
+		poster: '/hardware/humbled-unit-powered.jpg',
+		title: 'Physical Hardware Assembly & Enclosure Build',
+		shortTitle: 'Hardware Assembly',
+		caption:
+			'Unedited assembly and packaging footage of the Baochip-1x (Dabao) hardware enclave paired with its companion ESP32 wireless bridge.',
+		tag: 'Hardware Video',
+		duration: '44s',
+		contextMode: 'hardware'
+	},
+	{
+		id: 'e2e-usb-hid',
+		category: 'ssh-e2e',
+		kind: 'video',
+		src: '/videos/humbled-ssh-e2e-usb-hid.mp4',
+		title: 'Physical Baochip Silicon (USB-HID) + ssh humbled E2E',
+		shortTitle: 'Silicon USB-HID SSH E2E',
+		caption:
+			'Real hardware E2E run: humbled start attaches Baochip Dabao over HMBL-HID (0x1D50:0x6197), exports ~/.ssh/humbled.pub, and authorizes stock ssh humbled via 1P*.',
+		tag: 'SSH E2E · Pass',
+		duration: '78s',
+		contextMode: 'terminal',
+		outcome: 'success'
+	},
+	{
+		id: 'dabao-back',
+		category: 'hardware-photo',
+		kind: 'image',
+		src: '/hardware/dabao-devcon-back.jpg',
+		title: 'Baochip Dabao (Crossbar / Devcon Silkscreen)',
+		shortTitle: 'Dabao Rear Silkscreen',
+		caption:
+			'Rear view of the Crossbar Baochip-1x Dabao RISC-V board showing interconnects to the companion ESP32-WROOM-32 wireless module.',
+		tag: 'Hardware Photo',
+		contextMode: 'hardware'
+	},
+	{
+		id: 'wall-ble',
+		category: 'hardware-photo',
+		kind: 'image',
+		src: '/hardware/humbled-wall-powered-ble.jpg',
+		title: 'Untethered Wall-Powered BLE Signing Mode',
+		shortTitle: 'Wall-Powered BLE',
+		caption:
+			'Running standalone off wall USB power with HB03 hardware-KEK auto-unseal — zero laptop USB tether or passphrase re-entry after power cycle.',
+		tag: 'Hardware Photo',
+		contextMode: 'hardware'
+	},
+	{
+		id: 'onboarding-auth',
+		category: 'auth-ui',
+		kind: 'video',
+		src: '/videos/humbled-onboarding-auth-demo.mp4',
+		vtt: '/videos/humbled-onboarding-auth-demo.vtt',
+		title: '1P* Onboarding, HB03 RRAM Sealing & Live SSH Auth',
+		shortTitle: '1P* Onboarding + Auth',
+		caption:
+			'Choose 4 colors, manually map your private U/D/L/R legend once, mint & seal your hardware Ed25519 key under Slot 199 KEK, and sign ssh sessions without retyping passphrases.',
+		tag: '1P* UI · Subtitled',
+		duration: '42s',
+		contextMode: 'terminal',
+		outcome: 'success'
+	},
+	{
+		id: 'e2e-terminal',
+		category: 'ssh-e2e',
+		kind: 'video',
+		src: '/videos/humbled-ssh-e2e-terminal.mp4',
+		title: 'Stock OpenSSH Login (ssh humbled) to Remote Host',
+		shortTitle: 'OpenSSH Terminal E2E',
+		caption:
+			'Terminal recording of humbled-agent bridging stock ssh over /tmp/humbled-ssh-agent.sock directly into an authenticated remote shell.',
+		tag: 'SSH E2E · Pass',
+		duration: '72s',
+		contextMode: 'terminal',
+		outcome: 'success'
+	},
+	{
+		id: 'stack-profile',
+		category: 'hardware-photo',
+		kind: 'image',
+		src: '/hardware/humbled-stack-profile.jpg',
+		title: 'Side Profile — 3.3V UART2 Stacked Pinout',
+		shortTitle: 'UART2 Stack Profile',
+		caption:
+			'Compact dual-board profile wired over 3.3V UART2 (PB13/PB14 at 1,000,000 baud) with common ground between Baochip and ESP32.',
+		tag: 'Hardware Photo',
+		contextMode: 'hardware'
+	},
+	{
+		id: 'e2e-failure-1',
+		category: 'ssh-e2e',
+		kind: 'video',
+		src: '/videos/humbled-ssh-e2e-failure-1.mp4',
+		title: 'Wrong 1P* Direction — Fail-Closed & Escalation (#1)',
+		shortTitle: 'Wrong 1P* Guess #1',
+		caption:
+			'Intentional wrong input against the 16-hue grid (zero on-screen legend). Enclave rejects signing fail-closed (Permission denied) and escalates future rounds.',
+		tag: 'SSH E2E · Fail-Closed',
+		duration: '144s',
+		contextMode: 'terminal',
+		outcome: 'failure'
+	},
+	{
+		id: 'e2e-failure-2',
+		category: 'ssh-e2e',
+		kind: 'video',
+		src: '/videos/humbled-ssh-e2e-failure-2.mp4',
+		title: 'Second Failed Attempt — Exponential Round Explosion (#2)',
+		shortTitle: 'Wrong 1P* Guess #2',
+		caption:
+			'Subsequent failed SSH attempt demonstrating persistent 2^f - 1 round explosion across sessions (0 -> 1 -> 3 -> 7 -> 15 -> 28, capped at 30 rounds).',
+		tag: 'SSH E2E · Fail-Closed',
+		duration: '127s',
+		contextMode: 'terminal',
+		outcome: 'failure'
+	},
+	{
+		id: 'e2e-timeout',
+		category: 'ssh-e2e',
+		kind: 'video',
+		src: '/videos/humbled-ssh-e2e-timeout.mp4',
+		title: 'Challenge Timeout Expiration — Fail-Closed Lockout',
+		shortTitle: 'Challenge Timeout E2E',
+		caption:
+			'Allowing an active 1P* challenge window to expire rejects OpenSSH authentication fail-closed (Permission denied) with timeout escalation.',
+		tag: 'SSH E2E · Timeout',
+		duration: '190s',
+		contextMode: 'terminal',
+		outcome: 'failure'
+	},
+	{
+		id: 'timelapse-video',
+		category: 'hardware-video',
+		kind: 'video',
+		src: '/videos/humbled-hardware-timelapse.mp4',
+		poster: '/hardware/humbled-stack-profile.jpg',
+		title: 'Hardware Bench Assembly Timelapse',
+		shortTitle: 'Build Timelapse',
+		caption:
+			'Fast-forward timelapse of wiring, testing, and bring-up on the physical Baochip Dabao and ESP32 bench rig.',
+		tag: 'Timelapse Video',
+		duration: 'Timelapse',
+		contextMode: 'hardware'
+	},
+	{
+		id: 'perfboard',
+		category: 'hardware-photo',
+		kind: 'image',
+		src: '/hardware/humbled-perfboard-proto.jpg',
+		title: 'Bench Perfboard Prototype with Tactile Buttons',
+		shortTitle: 'Perfboard Prototype',
+		caption:
+			'Early bench prototype wiring tactile confirmation switches, status indicators, and Baochip GPIO breakouts prior to stacked assembly.',
+		tag: 'Hardware Photo',
+		contextMode: 'hardware'
+	},
+	{
+		id: 'auth-1',
+		category: 'auth-ui',
+		kind: 'video',
+		src: '/videos/1p-star-auth-1.mp4',
+		title: '1P* Visual Challenge — 16-Hue Uniform Grid',
+		shortTitle: '1P* Challenge Flavour 1',
+		caption:
+			'Zero on-screen legend, 16+ uniform tile hues (4 characters per hue), and monochrome U/D/L/R/S keypad backed by hardware ring-oscillator TRNG.',
+		tag: '1P* Auth UI',
+		duration: '27s',
+		contextMode: 'terminal',
+		outcome: 'success'
+	},
+	{
+		id: 'auth-2',
+		category: 'auth-ui',
+		kind: 'video',
+		src: '/videos/1p-star-auth-2.mp4',
+		title: '1P* Visual Challenge — Alternate Approval Flow',
+		shortTitle: '1P* Challenge Flavour 2',
+		caption:
+			'Alternate zero-knowledge 1P* challenge layout showing cyclic multi-character verification and decoy Skip rounds.',
+		tag: '1P* Auth UI',
+		duration: '22s',
+		contextMode: 'terminal',
+		outcome: 'success'
 	}
 ];
 
@@ -198,7 +405,7 @@ export const THREAT_CARDS: ThreatCard[] = [
 		codeToken: '~/.ssh/id_ed25519',
 		descriptionAfterCode: ' straight off local storage.',
 		codeAccentClass: 'text-primary',
-		mitigation: 'Humbled: Keys retained inside enclave signer'
+		mitigation: 'Humbled: Keys sealed in Baochip RRAM (HB03)'
 	},
 	{
 		icon: 'memory',
@@ -206,20 +413,20 @@ export const THREAT_CARDS: ThreatCard[] = [
 		title: 'RAM Key Extraction',
 		descriptionBeforeCode: 'Memory-scraping malware reads private scalars out of active RAM when ',
 		codeToken: 'ssh-agent',
-		descriptionAfterCode: ' unlocks them. Volatile host memory is inherently exposed.',
+		descriptionAfterCode: ' unlocks them. Host workstation memory is never an isolated boundary.',
 		codeAccentClass: 'text-secondary',
-		mitigation: 'Humbled: Private key never exported to host'
+		mitigation: 'Humbled: Private scalar never leaves silicon'
 	},
 	{
 		icon: 'visibility_off',
 		indexLabel: 'Vulnerability 03',
 		title: 'Silent Background Signing',
 		descriptionBeforeCode:
-			'Background scripts can invoke an unlocked SSH agent without human consent. Developers have zero physical visibility into what remote session is being authenticated.',
+			'Malware can invoke an unlocked agent or spoof a simple touch token without human awareness. You have zero proof of what remote host requested signing.',
 		codeToken: '',
 		descriptionAfterCode: '',
 		codeAccentClass: '',
-		mitigation: 'Humbled: Visual Challenge + TOTP Consent'
+		mitigation: 'Humbled: Digest-Bound 1P* + Optional TOTP'
 	}
 ];
 
@@ -229,17 +436,17 @@ export const PIPELINE_STEPS: PipelineStep[] = [
 		icon: 'terminal',
 		title: 'Standard `ssh`',
 		description:
-			'Initiate any standard OpenSSH session or Git push. Stock OpenSSH resolves the agent over its native OS IPC socket or Named Pipe.',
-		command: '$ ssh dev@bastion-01',
+			'Run unmodified ssh, ssh-add, or git push. Stock OpenSSH resolves humbled-agent automatically via its native Unix socket or Windows Named Pipe.',
+		command: '$ ssh humbled',
 		commandTone: 'secondary'
 	},
 	{
 		step: '02',
 		icon: 'usb',
-		title: 'BLE or USB-C Relay',
+		title: 'USB-HID or BLE Bridge',
 		description:
-			'humbled-agent relays HMBL v1 frames directly over USB-C CDC-ACM or opens app.humbled.ideomind.org for Chrome Web Bluetooth -> ESP32 BLE.',
-		command: 'HMBL v1 // BLE GATT + USB-C',
+			'humbled-agent sends 64-byte HMBL-HID frames directly to Baochip-1x over USB-C (0x1D50:0x6197), or hands off to Chrome WebHID / ESP32 BLE.',
+		command: 'HMBL-HID // 0x1D50:0x6197 + BLE',
 		commandTone: 'secondary'
 	},
 	{
@@ -247,16 +454,16 @@ export const PIPELINE_STEPS: PipelineStep[] = [
 		icon: 'touch_app',
 		title: '1P* Visual Challenge',
 		description:
-			'Payload digests bind to a TRNG-rotated 64-character quadrant challenge + RFC 6238 TOTP factor. Explicit human approval is required per sign.',
-		command: '1P* ROTATED LEGEND [OK]',
+			'Payload digests bind to a 16-hue grid (with CVD-safe mode and zero on-screen legend after onboarding). Wrong guesses trigger 2^f - 1 round explosion.',
+		command: '1P* ZERO-LEGEND GRID + ESCALATION',
 		commandTone: 'primary'
 	},
 	{
 		step: '04',
 		icon: 'lock',
-		title: 'Enclave Sign',
+		title: 'HB03 Auto-Unseal & Sign',
 		description:
-			'The Baochip Dabao enclave computes the single-use Ed25519 signature internally and emits only the public signature blob back to OpenSSH.',
+			'humbled-enclave auto-unseals its RRAM vault under Slot 199 Hardware KEK with zero passphrase re-entry and returns only the single-use Ed25519 signature.',
 		command: 'SIG_OUT <ssh-ed25519>',
 		commandTone: 'primary'
 	}
@@ -265,104 +472,104 @@ export const PIPELINE_STEPS: PipelineStep[] = [
 export const DIE_BLOCKS: DieBlock[] = [
 	{
 		id: 'rv32',
-		gridTag: '01 // COMPUTE',
-		shortName: 'RV32EC Core',
-		summary: 'RISC-V target core running Xous OS microkernel',
-		name: 'RV32EC Core Complex',
-		tag: 'RISC-V TARGET SUBSYSTEM',
-		status: 'HOSTED IPC VERIFIED / HW BRING-UP IN PROGRESS',
-		title: 'RV32EC Core Complex',
+		gridTag: '01 // ENCLAVE',
+		shortName: 'RV32EC Xous',
+		summary: 'Standalone swapless humbled-enclave process on Baochip-1x',
+		name: 'RV32EC Xous Enclave',
+		tag: 'STANDALONE XOUS PROCESS',
+		status: 'PHYSICAL SILICON SUPPORTED',
+		title: 'Standalone Xous Enclave (humbled-enclave)',
 		description:
-			'Baochip-1x integrates a compact RISC-V RV32EC core running the capability-based pure-Rust Xous OS microkernel. Humbled currently validates Xous IPC signing via hosted simulation while physical Baochip-1x bring-up is in progress.',
+			'Runs on Baochip-1x / Dabao RV32EC as a dedicated, swapless Xous OS process (~1.17–1.20 MB apps.uf2) with hardware_key_protection enabled. Isolates all signing, 1P* state, and throttling inside the enclave.',
 		specs: [
-			{ label: 'Target ISA:', value: 'RV32EC (Baochip-1x / Dabao)' },
-			{ label: 'Microkernel:', value: 'Xous OS (Pure Rust IPC)', highlight: true },
-			{ label: 'Current Validation:', value: 'Vex CPU simulator & BIO-sim traces' }
+			{ label: 'Target Silicon:', value: 'Baochip-1x / Dabao (RV32EC)' },
+			{ label: 'Firmware Image:', value: 'Xous OS apps-dabao/humbled-enclave', highlight: true },
+			{ label: 'Dev Twin:', value: 'Hosted dabao-emu (127.0.0.1:6197)' }
 		]
 	},
 	{
-		id: 'bio',
-		gridTag: '02 // PROTOCOL',
-		shortName: 'BIO Engine',
-		summary: 'Bao-I/O co-processor for deterministic peripheral I/O',
-		name: 'BIO Engine (Bao-I/O)',
-		tag: 'DETERMINISTIC I/O EMULATOR',
-		status: 'SIMULATOR TRACE VERIFIED',
-		title: 'BIO Protocol Co-processor',
+		id: 'hid',
+		gridTag: '02 // TRANSPORT',
+		shortName: 'HMBL-HID + BLE',
+		summary: '64B USB HID (0x1D50:0x6197) + ESP32 UART2 BLE listener',
+		name: 'HMBL-HID v1 & UART2 BLE',
+		tag: 'DUAL HARDWARE TRANSPORT',
+		status: 'WEBHID + BLE SUPPORTED',
+		title: 'Binary USB HID & Untrusted ESP32 BLE Relay',
 		description:
-			'Designed by bunnie for the Dabao ecosystem, BIO is a dedicated state-machine co-processor for deterministic peripheral protocols. Verified in this repo against upstream bio-sim APB smoke and blink simulation traces.',
+			'Speaks 64-byte binary HMBL-HID v1 reports over USB-C (5 ms Xous IN pacing) with Chrome WebHID support, plus a dedicated _humbled-enclave-uart2_ listener for the untrusted ESP32-WROOM-32 BLE GATT bridge.',
 		specs: [
-			{ label: 'Architecture:', value: 'Microcoded Finite State Machine' },
-			{ label: 'Repo Evidence:', value: 'smoke-trace.fst & blink-trace.fst', highlight: true },
-			{ label: 'Host Transport:', value: 'HMBL v1 Binary Framing' }
+			{ label: 'USB HID IDs:', value: 'VID 0x1D50 / PID 0x6197 (0xF1D0)', highlight: true },
+			{ label: 'Wireless UART2:', value: 'PB13/PB14 @ 1,000,000 baud (3.3V)' },
+			{ label: 'Fallback / Emul:', value: 'CDC-ACM Serial & sim/esp32/runner.py' }
 		]
 	},
 	{
 		id: 'crypto',
-		gridTag: '03 // SIGNING',
-		shortName: 'Ed25519 Signer',
-		summary: 'Constant-time Ed25519 & dual-factor verification',
-		name: 'Ed25519 Signing Engine',
-		tag: 'CRYPTOGRAPHIC SUBSYSTEM',
-		status: 'RUST WORKSPACE TESTED (120/120)',
-		title: 'Ed25519 & Constant-Time Dual-Factor Engine',
+		gridTag: '03 // 1P* ENGINE',
+		shortName: '1P* + Ed25519',
+		summary: 'Zero-legend multi-hue grid, Skip quota & exponential escalation',
+		name: '1P* & Ed25519 Engine',
+		tag: 'CRYPTOGRAPHIC & HUMAN CONSENT',
+		status: '161 RUST TESTS PASSING',
+		title: 'Ed25519 & Zero-Knowledge 1P* Superposition',
 		description:
-			'Isolated Ed25519 signing engine paired with constant-time challenge + RFC 6238 TOTP evaluation (`subtle::ConstantTimeEq`) and 2-second brute-force throttling.',
+			'Performs isolated Ed25519 signing gated by constant-time 1P* rounds (subtle::ConstantTimeEq), 6 req/60s on-chip burst limiting, 2^f - 1 round explosion up to 30 rounds, and exponential step-down on success.',
 		specs: [
-			{ label: 'Algorithm:', value: 'ssh-ed25519 (RFC 8032)', highlight: true },
-			{ label: 'Dual-Factor Check:', value: 'Constant-time visual + TOTP' },
+			{ label: 'Signature Alg:', value: 'ssh-ed25519 (RFC 8032)', highlight: true },
+			{ label: 'Anti-Surveillance:', value: '16+ uniform hues, legend={}' },
 			{ label: 'Key Export Policy:', value: 'Blocked (SignerError::NotPermitted)' }
 		]
 	},
 	{
-		id: 'otp',
-		gridTag: '04 // COUNTER',
-		shortName: 'OWC Anti-Rollback',
-		summary: 'Monotonic counter model rejecting state rollback',
-		name: 'Monotonic OWC Model',
-		tag: 'ANTI-ROLLBACK SUBSYSTEM',
-		status: 'SIMULATOR MODEL VERIFIED',
-		title: 'Monotonic One-Way Counter (DabaoOwc)',
+		id: 'rram',
+		gridTag: '04 // VAULT',
+		shortName: 'HB03 RRAM Vault',
+		summary: 'Hardware KEK slot 199 auto-unseal across reboots',
+		name: 'HB03 KEK & RRAM Vault',
+		tag: 'AT-REST PERSISTENCE',
+		status: 'SLOTS 199..264 ACTIVE',
+		title: 'HB03 Hardware-KEK Auto-Unseal & OWC',
 		description:
-			'Models strictly non-decreasing monotonic counters and disk-backed replay state (`replay_state.json`), rejecting flash-rollback or stale-token attempts with ROLLBACK_REJECTED.',
+			'Seals both Ed25519 seed and 1P* secret with AES-256-GCM under a 32-byte TRNG Device KEK in Keystore slot 199 across CRC-32 HMBLB001 RRAM slots 200..264. Users never re-enter passphrases after reboot.',
 		specs: [
-			{ label: 'Implementation:', value: 'DabaoOwc + replay_state.json', highlight: true },
-			{ label: 'Rollback Guard:', value: 'Strict non-decreasing check' },
-			{ label: 'Physical Fuse Target:', value: 'Baochip-1x OTP (In progress)' }
+			{ label: 'KEK & Vault:', value: 'Slot 199 KEK + HMBLB001 (200..264)', highlight: true },
+			{ label: 'Passphrase UX:', value: 'Zero re-entry post-onboarding' },
+			{ label: 'Replay Defense:', value: 'Strict monotonic DabaoOwc counter' }
 		]
 	},
 	{
 		id: 'trng',
 		gridTag: '05 // ENTROPY',
-		shortName: 'DabaoTrng',
-		summary: 'Ring-oscillator entropy model with SP 800-90B checks',
-		name: 'DabaoTrng Health Monitor',
-		tag: 'ENTROPY ENGINE',
-		status: 'SP 800-90B RCT/APT SIMULATED',
-		title: 'TRNG & NIST SP 800-90B Health Checks',
+		shortName: 'Silicon TRNG',
+		summary: 'bao1x-hal-service ring oscillator + SP 800-90B health',
+		name: 'Hardware TRNG Monitor',
+		tag: 'HARDWARE ENTROPY ENGINE',
+		status: 'RCT/APT CONTINUOUSLY CHECKED',
+		title: 'Baochip Ring-Oscillator TRNG & Health Checks',
 		description:
-			'Models dual ring-oscillator entropy generation with continuous Repetition Count Test (RCT) and Adaptive Proportion Test (APT) health monitoring.',
+			'Draws raw 32-bit entropy words from bao1x-hal-service (Trng::get_u32) on boot and every dispatch, running NIST SP 800-90B RCT/APT checks with SHA-256 reseeding every 128 words.',
 		specs: [
-			{ label: 'Health Checks:', value: 'NIST SP 800-90B RCT & APT', highlight: true },
-			{ label: 'DPA Masking:', value: '16 chaff + 8 nuisance slots (DabaoRram)' },
-			{ label: 'Physical Silicon:', value: 'Target Baochip-1x (In progress)' }
+			{ label: 'Hardware Source:', value: 'bao1x-hal-service Ring Oscillator', highlight: true },
+			{ label: 'Health Checks:', value: 'NIST SP 800-90B RCT=8 & APT=32' },
+			{ label: 'DPA Masking:', value: '16 chaff + 8 nuisance RRAM slots' }
 		]
 	},
 	{
 		id: 'tamper',
-		gridTag: '06 // DEFENSE',
-		shortName: 'DabaoTamper',
-		summary: 'Fail-closed key zeroization on tamper detection',
-		name: 'Active Tamper Model',
-		tag: 'FAIL-CLOSED DEFENSE MODEL',
-		status: 'E2E TAMPER TEST VERIFIED',
-		title: 'Tamper Zeroization & Fail-Closed Lockout',
+		gridTag: '06 // BOUNDARY',
+		shortName: 'Tamper & Slot 3',
+		summary: 'Fail-closed key zeroization + transparent OTP model',
+		name: 'Tamper & Production Boundary',
+		tag: 'DEFENSE & HONEST HARDWARE SCOPE',
+		status: 'FAIL-CLOSED ZEROIZATION',
+		title: 'Tamper Lockout & Devchip vs. Prod OTP',
 		description:
-			'Simulated tamper/glitch events immediately zero all active key slots (`0` remaining) and lock SSH signing fail-closed until explicit ResetEnclave reprovisioning.',
+			'Tamper triggers immediately zero volatile keys and seal storage until ResetEnclave. Devchips keep Slot 3 (dev.key) reprogrammable by design; production units revoke Slot 3 via OTP fuses.',
 		specs: [
-			{ label: 'Breach Action:', value: 'Zeroize active key slots (0 left)', highlight: true },
-			{ label: 'Recovery Gate:', value: 'Explicit ResetEnclave required' },
-			{ label: 'Physical Shield:', value: 'Target Baochip-1x hardware (In progress)' }
+			{ label: 'Breach Action:', value: 'Zeroize SigningKey + lock signing', highlight: true },
+			{ label: 'Devchip Slot 3:', value: 'Reprogrammable (HMB-SA-2026-003)' },
+			{ label: 'Prod Mitigation:', value: 'OTP Slot 3 revocation + Shield' }
 		]
 	}
 ];
@@ -402,29 +609,29 @@ export const INITIAL_TRACE_ENTRIES: TraceEntry[] = [
 	{
 		id: 't-1',
 		timestamp: '14:22:01.09',
-		event: 'HMBL_REQ_SIGN -> OK',
-		meta: 'SIM',
+		event: 'HMBL_HID_SIGN -> OK',
+		meta: 'BAO1X',
 		tone: 'primary'
 	},
 	{
 		id: 't-2',
 		timestamp: '14:21:48.82',
-		event: 'CHAL_TOTP_PASS',
-		meta: '#7492-AX',
+		event: '1P_STAR_COLLAPSE',
+		meta: 'HB03_KEK',
 		tone: 'surface'
 	},
 	{
 		id: 't-3',
 		timestamp: '14:19:02.14',
-		event: 'DIR_SUBMIT_VALID',
-		meta: 'SLOT_01',
+		event: 'TRNG_SP800_90B_OK',
+		meta: 'SLOT_199',
 		tone: 'secondary'
 	},
 	{
 		id: 't-4',
 		timestamp: '14:15:30.00',
-		event: 'IPC_PIPE_READY',
-		meta: 'HMBL_V1',
+		event: 'HID_EP_READY',
+		meta: '0x6197',
 		tone: 'outline'
 	}
 ];
@@ -432,184 +639,128 @@ export const INITIAL_TRACE_ENTRIES: TraceEntry[] = [
 export const FEATURES: FeatureCard[] = [
 	{
 		icon: 'key',
-		title: 'Enclave-Held Keys',
+		title: 'On-Silicon Xous Enclave',
 		description:
-			'Private keys stay isolated inside the signer enclave (`SignerError::NotPermitted` blocks export). Physical Baochip-1x OTP fuse storage is in progress.',
-		footer: 'SSH-ED25519 // NON-EXPORTABLE'
+			'Private Ed25519 keys are minted, sealed in RRAM under Hardware KEK (HB03), and used exclusively inside standalone Baochip-1x / Dabao silicon.',
+		footer: 'APPS-DABAO/HUMBLED-ENCLAVE'
 	},
 	{
 		icon: 'layers',
 		title: 'OpenSSH Drop-in (No Wrapper)',
 		description:
-			'Stock OpenSSH compatibility via native Named Pipes (Windows) and Unix domain sockets (Linux/macOS) without custom SSH shims.',
+			'Stock OpenSSH compatibility via native Windows Named Pipes and POSIX Unix domain sockets without custom SSH binaries or wrappers.',
 		footer: 'NATIVE IDENTITYAGENT IPC'
 	},
 	{
 		icon: 'pin',
-		title: 'Visual Challenge + Auto-TOTP',
+		title: '1P* Zero-Legend Visual Auth',
 		description:
-			'Scrambled 64-character quadrant grid binds payload digests to human directional input plus automatic RFC 6238 coordinator TOTP.',
-		footer: 'ZERO-KNOWLEDGE 1P / MULTI-P'
+			'Scrambled 16+ hue grid clears the on-screen legend after onboarding, supports CVD-safe mode and cyclic 1–64 UTF-8 passphrases, and escalates guesses exponentially.',
+		footer: 'ANTI-SURVEILLANCE 1P*'
 	},
 	{
 		icon: 'update',
-		title: 'Anti-Rollback Counter',
+		title: 'HB03 Zero-Reentry Persistence',
 		description:
-			'Monotonic counter model (`DabaoOwc`) and disk-backed replay state reject stale tokens and rollback attempts fail-closed.',
-		footer: 'MONOTONIC OWC MODEL'
+			'Device KEK in RRAM Slot 199 auto-unseals encrypted key material inside silicon SRAM across reboots — zero passphrase retyping required.',
+		footer: 'HB03 HARDWARE KEK + OWC'
 	},
 	{
 		icon: 'shield',
-		title: 'Fail-Closed Tamper Lock',
+		title: 'Hardware TRNG & Fail-Closed Lock',
 		description:
-			'Simulated tamper events immediately zero active key slots and halt all signing until explicit enclave reprovisioning (`ResetEnclave`).',
-		footer: 'ZEROIZATION MODEL VERIFIED'
+			'bao1x-hal-service ring-oscillator TRNG feeds every round with NIST SP 800-90B RCT/APT checks, challenge burst limits (6/60s), and tamper zeroization.',
+		footer: 'SP 800-90B // ZEROIZATION'
 	},
 	{
 		icon: 'query_stats',
-		title: 'Browser BLE + WASM App',
+		title: 'WebHID, BLE & WASM Console',
 		description:
-			'Static app at app.humbled.ideomind.org pairs via Chrome Web Bluetooth to ESP32 BLE or runs the Rust enclave directly in WebAssembly.',
+			'Connect directly in Chrome over USB WebHID or ESP32 Web Bluetooth at app.humbled.ideomind.org, or evaluate the exact Rust enclave in WebAssembly.',
 		footer: 'APP.HUMBLED.IDEOMIND.ORG'
 	}
 ];
 
 export const COMPATIBILITY_ROWS: CompatibilityRow[] = [
 	{
+		icon: 'developer_board',
+		iconTone: 'primary',
+		platform: 'Physical Baochip-1x / Dabao',
+		sublabel: 'Standalone Xous enclave (apps-dabao/humbled-enclave) · HB03 RRAM',
+		mechanism: 'HMBL-HID USB-C (0x1D50:0x6197), Chrome WebHID & CDC-ACM fallback',
+		status: 'Supported'
+	},
+	{
+		icon: 'usb',
+		iconTone: 'primary',
+		platform: 'ESP32-WROOM-32 BLE Bridge',
+		sublabel: 'Wireless BLE GATT <-> Baochip 3.3V UART2 (Humbled-ESP32-BLE)',
+		mechanism: 'Chrome Web Bluetooth (app.humbled.ideomind.org) + local BLE Sim',
+		status: 'Supported'
+	},
+	{
 		icon: 'terminal',
 		iconTone: 'primary',
-		platform: 'Linux',
-		sublabel: 'Unix domain socket (/tmp/humbled-ssh-agent.sock)',
-		mechanism: 'humbled-agent native OpenSSH agent + Ubuntu CI E2E',
+		platform: 'Linux & macOS OpenSSH',
+		sublabel: 'POSIX Unix domain socket (/tmp/humbled-ssh-agent.sock)',
+		mechanism: 'humbled-agent native IdentityAgent + CLI + curl quick install',
 		status: 'Supported'
 	},
 	{
 		icon: 'window',
 		iconTone: 'primary',
-		platform: 'Windows',
-		sublabel: 'Windows Named Pipe (\\\\.\\pipe\\humbled-ssh-agent)',
-		mechanism: 'Native Named Pipe + icacls owner-only ACL + Windows CI E2E',
-		status: 'Supported'
-	},
-	{
-		icon: 'laptop_mac',
-		iconTone: 'primary',
-		platform: 'macOS',
-		sublabel: 'POSIX Unix domain socket',
-		mechanism: 'Rust build & test matrix verified in macOS CI (Homebrew Planned)',
+		platform: 'Windows OpenSSH',
+		sublabel: 'Native Named Pipe (\\\\.\\pipe\\humbled-ssh-agent)',
+		mechanism: 'Owner-only icacls ACL lockdown + stock Windows ssh.exe & git',
 		status: 'Supported'
 	},
 	{
 		icon: 'code',
 		iconTone: 'primary',
-		platform: 'Rust Workspace (`humbled`)',
-		sublabel: 'crates/protocol, services/signer, apps/agent, integration/xous',
-		mechanism: '120 Rust workspace tests + clippy + cargo audit passing',
+		platform: 'Rust Workspace & Simulators',
+		sublabel: 'crates/protocol, services/signer, apps/agent, dabao-emu, wasm-enclave',
+		mechanism: '161 Rust workspace tests + clippy + dabao-emu TCP HID passing',
 		status: 'Supported'
-	},
-	{
-		icon: 'developer_board',
-		iconTone: 'outline',
-		platform: 'Physical Baochip-1x / Dabao',
-		sublabel: 'On-silicon Xous signer + ESP32-WROOM-32 bridge',
-		mechanism: 'Simulator & hosted IPC complete; physical board validation ongoing',
-		status: 'In progress'
 	},
 	{
 		icon: 'extension',
 		iconTone: 'outline',
 		platform: 'PKCS#11 & Go Module',
-		sublabel: 'Enterprise HSM shim for Vault & Cosign',
-		mechanism: 'Dynamic PKCS#11 provider library (.so / .dylib)',
+		sublabel: 'Dynamic provider library (.so / .dylib) for Vault & Cosign',
+		mechanism: 'Hardware-backed PKCS#11 bridge targeting humbled-enclave',
 		status: 'Planned'
-	}
-];
-
-export const PRICING_TIERS: PricingTier[] = [
-	{
-		id: 'developer',
-		tierLabel: 'OPEN SOURCE / DIY',
-		badge: 'GPLv3',
-		price: 'Free',
-		unit: 'source & simulator',
-		description:
-			'For individual engineers and security researchers running the simulator or flashing their own Dabao boards.',
-		features: [
-			'Full GPLv3 Rust Workspace & Enclave Source',
-			'Open-Source Native OpenSSH Agent Daemon',
-			'Hosted Enclave & BIO/Vex Simulator Suites',
-			'Open Schematics, Hardware Docs & Reprogrammable Slot 3'
-		],
-		ctaLabel: 'Request pilot hardware',
-		tierHint: 'Developer / DIY'
-	},
-	{
-		id: 'team',
-		tierLabel: 'ENGINEERING TEAM',
-		badge: 'PILOT BATCH',
-		price: 'Contact Sales',
-		unit: 'pilot allocation',
-		description:
-			'For infrastructure teams and platform groups evaluating hardware-enforced SSH workflows across teams.',
-		features: [
-			'Pilot Batch Baochip-1x / Dabao Evaluation Units',
-			'Multi-Key & TOTP Enrollment Tooling',
-			'Backup Key Policy Guidance',
-			'Direct Engineering Feedback Channel'
-		],
-		ctaLabel: 'Contact sales',
-		featured: true,
-		tierHint: 'Engineering Team Pilot'
-	},
-	{
-		id: 'enterprise',
-		tierLabel: 'ENTERPRISE / CUSTOM',
-		badge: 'CONTACT SALES',
-		price: 'Contact Sales',
-		unit: 'custom deployment',
-		description:
-			'For organizations buying chips in volume, building custom GPLv3 firmware forks, or integrating with bastion infrastructure.',
-		features: [
-			'Volume Hardware & Pilot Batch Allocation',
-			'Custom Firmware / Fork Build Support (GPLv3)',
-			'Custom OpenSSH / Bastion Integration Review',
-			'Threat Model & Architecture Walkthrough',
-			'Direct Contact with Project Maintainers'
-		],
-		ctaLabel: 'Contact sales',
-		tierHint: 'Enterprise / Contact Sales'
 	}
 ];
 
 export const FAQ_ITEMS: FaqItem[] = [
 	{
-		question: 'What is Humbled’s current hardware and wireless status?',
+		question: 'Does Humbled run on real Baochip-1x / Dabao hardware today?',
 		answer:
-			'Humbled v1.1 supports stock OpenSSH IPC (Windows Named Pipe and POSIX Unix socket), 1P* rotating visual challenges + RFC 6238 TOTP, physical Baochip-1x / Dabao USB CDC-ACM signing, and Chrome Web Bluetooth BLE signing via the ESP32 GATT bridge at app.humbled.ideomind.org. The browser app also includes a Rust WebAssembly enclave sandbox for zero-install testing.'
+			'Yes. Physical Baochip-1x / Dabao silicon is supported via standalone Xous apps-dabao/humbled-enclave (~1.2 MB apps.uf2), binary USB HID (HMBL-HID v1, VID 0x1D50 / PID 0x6197), Chrome WebHID, HB03 Hardware-KEK RRAM auto-unseal across reboots, and the companion ESP32 BLE GATT bridge over 3.3V UART2. You can also test without hardware via dabao-emu, humbled simulator, or the Rust WASM enclave in apps/web2.'
 	},
 	{
 		question: 'How does Humbled compare to FIDO2 tokens or software ssh-agent?',
 		answer:
-			'Stock software ssh-agent holds unlocked keys in host RAM and can sign silently. Humbled intercepts stock OpenSSH agent calls over native OS IPC and requires explicit Visual Challenge + RFC 6238 TOTP consent before the isolated enclave releases a single-use Ed25519 signature.'
+			'Software ssh-agent holds unlocked private keys in workstation RAM and can sign silently. Simple tap-only hardware keys still leave users blind to which payload or session triggered a tap. Humbled binds every signature inside Baochip silicon to rotated 1P* visual challenges (and optional TOTP), enforcing challenge burst limits and exponential round explosion against brute-forcing.'
 	},
 	{
-		question: 'What happens if I lose a physical Humbled device?',
+		question: 'Do I have to retype my passphrase after unplugging or rebooting the chip?',
 		answer:
-			'Because private keys are never exported from the enclave, raw keys cannot be copied from a lost device. We recommend enrolling at least two separate keys in your authorized_keys or bastion configuration so one remains an offline emergency backup.'
+			'No. Under HB03, onboarding seals both your Ed25519 seed and 1P* verifier under a hardware-bound Device KEK stored in RRAM Slot 199. After onboarding, unplugging and rebooting auto-unseals inside silicon SRAM without ever asking you to retype your plaintext passphrase — every SSH login remains strictly gated by the visual 1P* challenge.'
 	},
 	{
 		question: 'Does it require custom SSH binaries or proprietary drivers?',
 		answer:
-			'No custom SSH fork is required. Unmodified ssh, ssh.exe, ssh-add, and git connect directly via IdentityAgent (Unix domain socket on Linux/macOS or Named Pipe on Windows).'
+			'No custom SSH fork or proprietary kernel driver is required. Standard usb-hid operates driverlessly on macOS, Linux, and Windows, and unmodified ssh, ssh.exe, ssh-add, and git talk directly to humbled-agent over OS-native IPC.'
 	},
 	{
-		question: 'Is Humbled open source?',
+		question: 'Is Humbled open source, and what are your security advisories?',
 		answer:
-			'Yes. The entire Humbled stack is published under the GNU General Public License v3.0 (GPLv3). This means enterprises who buy our chips can fork the repository, build custom firmware, adapt the 1P* protocol to their compliance needs, and flash their own Baochip-1x / Dabao boards — with the guarantee that improvements flow back to the community. Dev chips remain reprogrammable via Slot 3 by design, so purchased silicon is never wasted.'
+			'Yes. The full hardware firmware, Xous enclave, ESP32 bridge, Rust host stack, and web console are GPL-3.0 open source. We publish all internal security audits and advisories openly in docs/audit/ and docs/security/ (including the Slot 3 dev.key vs. production OTP hardware boundary and Roadmap items in ROADMAP.md).'
 	},
 	{
-		question: 'When will pilot evaluation units ship?',
+		question: 'How do I get hardware or request early access?',
 		answer:
-			'Hardware pilot batches depend on physical Baochip-1x / Dabao silicon bring-up and validation. Submitting the early-access form registers your team for updates and pilot batch allocation.'
+			'If you already own a Crossbar Baochip-1x / Dabao board, you can build and flash Humbled today using the instructions in the repository. To register for pre-flashed pilot units, companion ESP32 BLE stacks, or early-access batches, fill out the Request Early Access form on this page.'
 	}
 ];

@@ -34,8 +34,7 @@
 				</h2>
 			</div>
 			<p class="font-body-md text-body-md text-on-surface-variant max-w-md">
-				Standard OpenSSH compatibility with zero proprietary wrapper binaries. Currently
-				simulator-tested across Windows Named Pipes and POSIX Unix domain sockets.
+				Standard OpenSSH compatibility with zero proprietary wrapper binaries. Native Windows Named Pipes and POSIX Unix domain sockets backed by Baochip-1x hardware or local simulators.
 			</p>
 		</div>
 

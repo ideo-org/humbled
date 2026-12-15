@@ -15,15 +15,15 @@
 				class="inline-flex items-center gap-space-xs font-mono-sm text-mono-sm text-primary uppercase tracking-wider mb-2"
 			>
 				<Icon name="developer_board" class="w-4 h-4" />
-				<span>TARGET SILICON ARCHITECTURE // SIMULATOR-VERIFIED</span>
+				<span>SILICON ARCHITECTURE · BAOCHIP-1X / DABAO</span>
 			</div>
 			<h2 class="font-headline-lg text-headline-lg text-on-surface font-semibold tracking-tight">
 				Interactive Baochip-1x &amp; Dabao enclave architecture.
 			</h2>
 			<p class="font-body-lg text-body-lg text-on-surface-variant mt-2">
-				Targeting bunnie’s Baochip-1x / Dabao open hardware platform, Humbled validates its
-				RV32EC/BIO simulation traces and adversarial Dabao security models in software while
-				physical hardware bring-up is in progress.
+				Built on Crossbar’s open Baochip-1x / Dabao silicon running standalone Xous OS
+				(<code class="font-mono-sm text-primary">humbled-enclave</code>), with hosted
+				<code class="font-mono-sm text-primary">dabao-emu</code> &amp; BIO-sim twins for zero-hardware development.
 			</p>
 		</div>
 
@@ -101,8 +101,8 @@
 				<div
 					class="mt-space-md pt-space-xs border-t border-outline-variant/40 flex items-center justify-between text-mono-sm text-outline"
 				>
-					<span>Simulator: Vex &amp; BIO-sim</span>
-					<span class="text-primary">HW Validation: In Progress</span>
+					<span>Enclave: Xous Baochip-1x + dabao-emu</span>
+					<span class="text-primary">Silicon Status: Supported</span>
 				</div>
 			</div>
 		</div>

@@ -13,7 +13,7 @@
 				Frequently Answered Inquiries
 			</h2>
 			<p class="font-body-md text-body-md text-on-surface-variant mt-2">
-				Technical status, simulation scope, and operational details for Humbled.
+				Hardware support, 1P* security properties, and early-access details.
 			</p>
 		</div>
 
