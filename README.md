@@ -18,21 +18,30 @@ Humbled protects developer SSH credentials so compromised host processes, backgr
 
 ---
 
-## Live Demo: `1P*` Onboarding & SSH Auth
+## Live 9-Minute Hackathon Demo (Full Walkthrough)
 
-<video src="assets/humbled-onboarding-auth-demo.mp4" controls width="100%"></video>
+> **Watch on YouTube:** [https://youtu.be/w9eCtHI3tt8](https://youtu.be/w9eCtHI3tt8) · **Landing Page:** [https://humbled.ideomind.org](https://humbled.ideomind.org) · **Web App:** [https://app.humbled.ideomind.org](https://app.humbled.ideomind.org)
 
-- **Full Hackathon Demo (10m, Voiceover):** [`assets/humbled-hackathon-demo.mp4`](assets/humbled-hackathon-demo.mp4)
-- **Full Onboarding + SSH Auth (`42s`):** [`assets/humbled-onboarding-auth-demo.mp4`](assets/humbled-onboarding-auth-demo.mp4)
+<video src="assets/humbled-hackathon-demo.mp4" controls width="100%"></video>
+
+**Jump to chapter:** [`00:00` Live SSH + 1P*](https://youtu.be/w9eCtHI3tt8?t=0) · [`01:58` Why Laptops Fail](https://youtu.be/w9eCtHI3tt8?t=118) · [`03:12` Dual-SoC Bench Hardware](https://youtu.be/w9eCtHI3tt8?t=192) · [`04:38` 1P* & 5^30 Lock](https://youtu.be/w9eCtHI3tt8?t=278) · [`06:14` 4 Silicon Fixes](https://youtu.be/w9eCtHI3tt8?t=374) · [`06:58` Audits & Open Silicon](https://youtu.be/w9eCtHI3tt8?t=418) · [`08:23` Why Only Baochip](https://youtu.be/w9eCtHI3tt8?t=503)
+
+- **Full Hackathon Demo (`08:58`, Voiceover + Subtitles):** [`assets/humbled-hackathon-demo.mp4`](assets/humbled-hackathon-demo.mp4) ([`.srt`](assets/humbled-hackathon-demo.srt))
+- **Onboarding + SSH Auth (`42s`):** [`assets/humbled-onboarding-auth-demo.mp4`](assets/humbled-onboarding-auth-demo.mp4) · [`assets/humbled-terminal-onboarding.mp4`](assets/humbled-terminal-onboarding.mp4)
 - **E2E Hardware & OpenSSH Recordings:** [`assets/humbled-ssh-e2e-usb-hid.mp4`](assets/humbled-ssh-e2e-usb-hid.mp4) · [`assets/humbled-ssh-e2e-terminal.mp4`](assets/humbled-ssh-e2e-terminal.mp4) · [`assets/humbled-ssh-e2e-failure-1.mp4`](assets/humbled-ssh-e2e-failure-1.mp4) · [`assets/humbled-ssh-e2e-failure-2.mp4`](assets/humbled-ssh-e2e-failure-2.mp4) · [`assets/humbled-ssh-e2e-timeout.mp4`](assets/humbled-ssh-e2e-timeout.mp4)
 - **1P\* Visual Auth Flavours:** [`assets/1p-star-auth-1.mp4`](assets/1p-star-auth-1.mp4) · [`assets/1p-star-auth-2.mp4`](assets/1p-star-auth-2.mp4)
 - **Physical Hardware Assembly & Photos:** [`assets/humbled-hardware-assembly.mp4`](assets/humbled-hardware-assembly.mp4) · [`assets/humbled-hardware-timelapse.mp4`](assets/humbled-hardware-timelapse.mp4) · [`assets/hardware/`](assets/hardware/)
 
 <table>
   <tr>
-    <td><img src="assets/hardware/humbled-unit-powered.jpg" alt="Assembled Baochip Dabao + ESP32" width="320" /></td>
+    <td><img src="assets/hardware/humbled-stack-angle-2.jpg" alt="Live Dual-SoC Stack with Status LEDs" width="320" /></td>
     <td><img src="assets/hardware/dabao-devcon-back.jpg" alt="Baochip Dabao Devcon Silkscreen" width="320" /></td>
     <td><img src="assets/hardware/humbled-wall-powered-ble.jpg" alt="Wall-Powered Wireless BLE Mode" width="320" /></td>
+  </tr>
+  <tr>
+    <td><img src="assets/screenshots/app-overview.png" alt="Humbled OS Desktop" width="320" /></td>
+    <td><img src="assets/screenshots/app-onboarding.png" alt="Onboarding.app 16-Hue Picker" width="320" /></td>
+    <td><img src="assets/screenshots/app-device-pin.png" alt="1P*Auth.app Device PIN" width="320" /></td>
   </tr>
 </table>
 
@@ -40,7 +49,7 @@ Humbled protects developer SSH credentials so compromised host processes, backgr
 
 ## Why Humbled?
 
-| Legacy Hardware Tokens / Software Agents | Humbled v0.7 |
+| Legacy Hardware Tokens / Software Agents | Humbled v2 (Baochip-1x + Dual-SoC BLE) |
 |---|---|
 | Custom CLI wrappers, PKCS#11 shims, or unlocked keys sitting in host RAM | **Zero wrapper binaries:** unmodified `ssh` / `ssh-add` / `git` via native `IdentityAgent` |
 | Silent auto-signing or tap-any-key phishing ambiguity | **Zero-knowledge Visual 1P + Multi-P + Auto-TOTP:** payload digest bound to randomized quadrant challenges |
