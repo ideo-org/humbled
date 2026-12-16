@@ -4,56 +4,66 @@
 </script>
 
 <section
-	class="w-full bg-surface-container-low py-space-xl relative overflow-hidden border-t border-outline-variant/30"
+	class="w-full die-starfield bg-obsidian-canvas py-space-xl lg:py-24 relative overflow-hidden border-t border-hairline-border"
 >
-	<div
-		class="absolute inset-0 bg-gradient-to-r from-primary-container/10 via-transparent to-primary-container/10 pointer-events-none"
-	></div>
-	<div
-		class="max-w-7xl mx-auto px-margin lg:px-margin-desktop relative z-10 text-center flex flex-col items-center"
-	>
-		<div
-			class="inline-flex items-center gap-2 px-space-sm py-1 rounded-full border border-primary/30 bg-surface-container-lowest text-primary font-mono-sm text-mono-sm uppercase mb-space-md"
-		>
-			<span class="w-2 h-2 rounded-full bg-primary"></span>
-			<span>HARDWARE ENCLAVE · REQUEST EARLY ACCESS</span>
+	<div class="max-w-5xl mx-auto px-margin lg:px-8 relative z-10 text-center flex flex-col items-center gap-6">
+		<div class="inline-flex items-center gap-3 px-4 py-2 rounded-full border border-hairline-border bg-carbon-card/90">
+			<img src="/bao-logo.svg" alt="Baochip" class="h-5 w-auto" />
+			<span class="font-mono text-[11px] text-slate-muted uppercase tracking-wider">
+				POWERED BY CROSSBAR BAOCHIP-1X SILICON
+			</span>
 		</div>
 
 		<h2
-			class="font-headline-xl text-[32px] leading-[40px] sm:text-headline-xl text-on-surface font-semibold tracking-tight max-w-2xl mb-space-md"
+			class="font-headline-xl text-[30px] leading-[36px] sm:text-[44px] sm:leading-[50px] text-light-ink font-bold tracking-tight max-w-3xl"
 		>
-			Keep SSH keys out of host memory.
+			You Can’t Build This on an Ordinary Microcontroller.
 		</h2>
 
-		<p class="font-body-lg text-body-lg text-on-surface-variant max-w-xl mb-space-lg">
-			Launch the WebHID / BLE console, inspect the hardware source on GitHub, or request early access for pilot evaluation kits.
+		<div class="flex flex-wrap items-center justify-center gap-2.5">
+			<span class="bg-carbon-card border border-silicon-teal-dim px-3 py-1.5 rounded-sm font-mono text-mono-sm text-silicon-teal">
+				MMU + Xous Isolation
+			</span>
+			<span class="bg-carbon-card border border-hairline-border px-3 py-1.5 rounded-sm font-mono text-mono-sm text-light-ink">
+				On-Chip SRAM + RRAM (No External Bus)
+			</span>
+			<span class="bg-carbon-card border border-hairline-border px-3 py-1.5 rounded-sm font-mono text-mono-sm text-light-ink">
+				Hardware TRNG + 4 BIO Cores
+			</span>
+			<span class="bg-carbon-card border border-signal-gold-dim px-3 py-1.5 rounded-sm font-mono text-mono-sm text-signal-gold">
+				Open RTL to the Die (No NDA)
+			</span>
+		</div>
+
+		<p class="font-mono text-mono-md text-signal-gold bg-signal-gold-tint border border-signal-gold-dim px-4 py-2 rounded-sm">
+			Next Stop: Putting 1P* straight onto Crossbar Ostros E-Ink glass.
 		</p>
 
-		<div class="flex flex-wrap items-center justify-center gap-space-sm w-full sm:w-auto">
+		<div class="flex flex-wrap items-center justify-center gap-3 w-full sm:w-auto pt-1">
 			<a
-				class="w-full sm:w-auto inline-flex items-center justify-center gap-space-xs px-space-lg py-3 rounded-lg bg-primary-container text-on-primary-container hover:bg-primary font-headline-sm text-body-md font-semibold transition-all shadow-[0_0_24px_rgba(34,229,139,0.35)]"
+				class="w-full sm:w-auto inline-flex items-center justify-center gap-2 px-6 py-3 rounded-sm bg-silicon-teal text-on-primary hover:opacity-90 font-sans text-body-md font-semibold transition-opacity shadow-[0_0_24px_rgba(45,212,191,0.28)]"
 				href={APP_URL}
 				target="_blank"
 				rel="noopener noreferrer"
 			>
-				<span>Open Humbled App</span>
-				<Icon name="open_in_new" class="w-[18px] h-[18px]" />
+				<span>Launch Web App</span>
+				<Icon name="open_in_new" class="w-4 h-4" />
 			</a>
 			<a
-				class="w-full sm:w-auto inline-flex items-center justify-center gap-space-xs px-space-lg py-3 rounded-lg border border-primary/45 bg-primary/10 hover:bg-primary/20 text-primary font-headline-sm text-body-md font-semibold transition-all"
+				class="w-full sm:w-auto inline-flex items-center justify-center gap-2 px-6 py-3 rounded-sm border border-signal-gold-dim bg-signal-gold-tint hover:bg-signal-gold/15 text-signal-gold font-sans text-body-md font-semibold transition-colors"
 				href="#request-access"
 			>
-				<span>Request early access</span>
-				<Icon name="bolt" class="w-[18px] h-[18px]" />
+				<Icon name="bolt" class="w-4 h-4" />
+				<span>Request Early Access</span>
 			</a>
 			<a
-				class="w-full sm:w-auto inline-flex items-center justify-center gap-space-xs px-space-lg py-3 rounded-lg border border-outline-variant/50 bg-surface-container hover:bg-surface-container-high text-on-surface font-headline-sm text-body-md font-medium transition-colors"
+				class="w-full sm:w-auto inline-flex items-center justify-center gap-2 px-6 py-3 rounded-sm border border-hairline-border bg-carbon-card hover:bg-carbon-elevated text-light-ink font-sans text-body-md font-medium transition-colors"
 				href={GITHUB_REPO_URL}
 				rel="noopener noreferrer"
 				target="_blank"
 			>
-				<Icon name="code" class="w-[18px] h-[18px] text-primary" />
-				<span>Inspect Architecture on GitHub</span>
+				<Icon name="code" class="w-4 h-4 text-silicon-teal" />
+				<span>Star on GitHub</span>
 			</a>
 		</div>
 	</div>

@@ -38,7 +38,9 @@
 		| 'shuffle'
 		| 'photo_camera'
 		| 'videocam'
-		| 'mail';
+		| 'mail'
+		| 'bluetooth'
+		| 'arrow_forward';
 
 	interface Props {
 		name: IconName;
@@ -176,5 +178,10 @@
 	{:else if name === 'mail'}
 		<rect x="2" y="4" width="20" height="16" rx="2" />
 		<path d="m22 7-8.97 5.7a1.94 1.94 0 0 1-2.06 0L2 7" />
+	{:else if name === 'bluetooth'}
+		<polyline points="6.5 6.5 17.5 17.5 12 23 12 1 17.5 6.5 6.5 17.5" />
+	{:else if name === 'arrow_forward'}
+		<line x1="5" y1="12" x2="19" y2="12" />
+		<polyline points="12 5 19 12 12 19" />
 	{/if}
 </svg>

@@ -8,7 +8,7 @@
 	);
 </script>
 
-<section id="silicon" class="w-full bg-surface py-space-xl lg:py-24 border-b border-outline-variant/30">
+<section id="silicon-spec" class="w-full bg-surface py-space-xl lg:py-24 border-b border-outline-variant/30">
 	<div class="max-w-7xl mx-auto px-margin lg:px-margin-desktop">
 		<div class="max-w-3xl mb-space-xl">
 			<div

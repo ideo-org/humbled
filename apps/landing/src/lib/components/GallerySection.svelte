@@ -8,10 +8,11 @@
 
 	const CATEGORIES: Array<{ id: GalleryCategory; label: string }> = [
 		{ id: 'all', label: 'All Media' },
-		{ id: 'hardware-photo', label: 'Hardware Photos' },
-		{ id: 'hardware-video', label: 'Assembly Videos' },
+		{ id: 'app-ui', label: 'App Screenshots' },
+		{ id: 'auth-ui', label: 'Onboarding & 1P*' },
 		{ id: 'ssh-e2e', label: 'SSH & Silicon E2E' },
-		{ id: 'auth-ui', label: '1P* Auth & Onboarding' }
+		{ id: 'hardware-photo', label: 'Hardware Photos' },
+		{ id: 'hardware-video', label: 'Assembly Videos' }
 	];
 
 	function countForCategory(cat: GalleryCategory): number {
@@ -29,7 +30,7 @@
 	let activeIndex = $state(0);
 	let activeItem = $derived(filteredItems[activeIndex] ?? filteredItems[0]);
 
-	let contextPanel = $state<'hardware' | 'terminal'>('hardware');
+	let contextPanel = $state<'hardware' | 'terminal'>('terminal');
 	let terminalTab = $state<'success' | 'failure'>('success');
 	let announcement = $state('');
 	let stripTrack: HTMLDivElement | undefined = $state();
@@ -125,13 +126,13 @@
 					class="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-primary/10 border border-primary/35 text-primary font-mono-sm text-mono-sm font-semibold uppercase tracking-wider"
 				>
 					<Icon name="photo_camera" class="w-3.5 h-3.5" />
-					<span>GALLERY · REAL HARDWARE &amp; LIVE E2E DEMOS</span>
+					<span>APP SCREENSHOTS · ONBOARDING · SSH E2E · HARDWARE</span>
 				</div>
 				<h2 class="font-headline-lg text-headline-lg sm:text-[2.25rem] font-semibold tracking-tight text-on-surface">
-					Built on physical silicon. Proven end to end.
+					Live App, Onboarding &amp; OpenSSH E2E Recordings.
 				</h2>
 				<p class="font-body-md sm:font-body-lg text-body-md sm:text-body-lg text-on-surface-variant">
-					Inspect unretouched photos of the assembled Baochip-1x Dabao + ESP32 bridge, physical build footage, USB-HID SSH sessions, and fail-closed 1P* rejections.
+					Inspect live Humbled OS app screenshots (Desktop, Connect Device, Onboarding, 1P*Auth PIN, WASM Sandbox), onboarding &amp; SSH E2E videos, and physical Baochip-1x hardware.
 				</p>
 			</div>
 
