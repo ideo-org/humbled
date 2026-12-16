@@ -77,7 +77,7 @@
 		<div class="flex flex-col lg:flex-row lg:items-end justify-between gap-4">
 			<div class="space-y-2 max-w-3xl">
 				<span class="font-mono text-mono-sm text-silicon-teal font-semibold uppercase tracking-wider">
-					01 · 9-MINUTE FULL HACKATHON DEMO
+					01 · 9-MINUTE FULL SILICON DEMO
 				</span>
 				<h2 class="font-headline-lg text-[28px] leading-[34px] lg:text-headline-lg text-light-ink font-bold tracking-tight">
 					See Stock OpenSSH Authenticate Through Open Silicon

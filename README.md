@@ -18,7 +18,7 @@ Humbled protects developer SSH credentials so compromised host processes, backgr
 
 ---
 
-## Live 9-Minute Hackathon Demo (Full Walkthrough)
+## Live 9-Minute Full Demo (End-to-End Walkthrough)
 
 > **Watch on YouTube:** [https://youtu.be/w9eCtHI3tt8](https://youtu.be/w9eCtHI3tt8) · **Landing Page:** [https://humbled.ideomind.org](https://humbled.ideomind.org) · **Web App:** [https://app.humbled.ideomind.org](https://app.humbled.ideomind.org)
 
@@ -26,7 +26,7 @@ Humbled protects developer SSH credentials so compromised host processes, backgr
 
 **Jump to chapter:** [`00:00` Live SSH + 1P*](https://youtu.be/w9eCtHI3tt8?t=0) · [`01:58` Why Laptops Fail](https://youtu.be/w9eCtHI3tt8?t=118) · [`03:12` Dual-SoC Bench Hardware](https://youtu.be/w9eCtHI3tt8?t=192) · [`04:38` 1P* & 5^30 Lock](https://youtu.be/w9eCtHI3tt8?t=278) · [`06:14` 4 Silicon Fixes](https://youtu.be/w9eCtHI3tt8?t=374) · [`06:58` Audits & Open Silicon](https://youtu.be/w9eCtHI3tt8?t=418) · [`08:23` Why Only Baochip](https://youtu.be/w9eCtHI3tt8?t=503)
 
-- **Full Hackathon Demo (`08:58`, Voiceover + Subtitles):** [`assets/humbled-hackathon-demo.mp4`](assets/humbled-hackathon-demo.mp4) ([`.srt`](assets/humbled-hackathon-demo.srt))
+- **Full Demo (`08:58`, Voiceover + Subtitles):** [`assets/humbled-hackathon-demo.mp4`](assets/humbled-hackathon-demo.mp4) ([`.srt`](assets/humbled-hackathon-demo.srt))
 - **Onboarding + SSH Auth (`42s`):** [`assets/humbled-onboarding-auth-demo.mp4`](assets/humbled-onboarding-auth-demo.mp4) · [`assets/humbled-terminal-onboarding.mp4`](assets/humbled-terminal-onboarding.mp4)
 - **E2E Hardware & OpenSSH Recordings:** [`assets/humbled-ssh-e2e-usb-hid.mp4`](assets/humbled-ssh-e2e-usb-hid.mp4) · [`assets/humbled-ssh-e2e-terminal.mp4`](assets/humbled-ssh-e2e-terminal.mp4) · [`assets/humbled-ssh-e2e-failure-1.mp4`](assets/humbled-ssh-e2e-failure-1.mp4) · [`assets/humbled-ssh-e2e-failure-2.mp4`](assets/humbled-ssh-e2e-failure-2.mp4) · [`assets/humbled-ssh-e2e-timeout.mp4`](assets/humbled-ssh-e2e-timeout.mp4)
 - **1P\* Visual Auth Flavours:** [`assets/1p-star-auth-1.mp4`](assets/1p-star-auth-1.mp4) · [`assets/1p-star-auth-2.mp4`](assets/1p-star-auth-2.mp4)
