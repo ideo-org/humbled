@@ -22,6 +22,7 @@ Humbled protects developer SSH credentials so compromised host processes, backgr
 
 <video src="assets/humbled-onboarding-auth-demo.mp4" controls width="100%"></video>
 
+- **Full Hackathon Demo (10m, Voiceover):** [`assets/humbled-hackathon-demo.mp4`](assets/humbled-hackathon-demo.mp4)
 - **Full Onboarding + SSH Auth (`42s`):** [`assets/humbled-onboarding-auth-demo.mp4`](assets/humbled-onboarding-auth-demo.mp4)
 - **E2E Hardware & OpenSSH Recordings:** [`assets/humbled-ssh-e2e-usb-hid.mp4`](assets/humbled-ssh-e2e-usb-hid.mp4) · [`assets/humbled-ssh-e2e-terminal.mp4`](assets/humbled-ssh-e2e-terminal.mp4) · [`assets/humbled-ssh-e2e-failure-1.mp4`](assets/humbled-ssh-e2e-failure-1.mp4) · [`assets/humbled-ssh-e2e-failure-2.mp4`](assets/humbled-ssh-e2e-failure-2.mp4) · [`assets/humbled-ssh-e2e-timeout.mp4`](assets/humbled-ssh-e2e-timeout.mp4)
 - **1P\* Visual Auth Flavours:** [`assets/1p-star-auth-1.mp4`](assets/1p-star-auth-1.mp4) · [`assets/1p-star-auth-2.mp4`](assets/1p-star-auth-2.mp4)
