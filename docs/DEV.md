@@ -202,7 +202,25 @@ HUMBLED_DABAO_EMU=127.0.0.1:6197 cargo test -p humbled-signer test_hosted_dabao_
 
 `dabao-emu` persists `HMBLB001` RRAM state locally in `.humbled_dabao_emu_rram.bin`.
 
-#### 2. Build & Flash Physical Baochip-1x (Dabao) Firmware
+#### 2. Flash or Build Physical Baochip-1x (Dabao) Firmware
+
+##### Entering `PROG` (UF2 Bootloader) Mode
+
+Use either method to mount the `BAOCHIP` USB mass-storage drive:
+
+1. **Method A (cold plug-in):** Disconnect USB-C, hold **`PROG`** (the button closest to the USB-C connector), plug in USB-C, and keep holding `PROG` for a few seconds until `BAOCHIP` appears, then release.
+2. **Method B (already plugged in):** Hold **`PROG`**, press and release **`RESET`** (the button farthest from USB-C), and keep holding **`PROG`** for a few seconds until `BAOCHIP` appears, then release.
+
+##### Option A: Flash Pre-Built Signed Release (`v2.1.0+`)
+
+1. Download and extract `dabao-xous-firmware.zip` (`loader.uf2`, `xous.uf2`, `apps.uf2`, and `dabao-xous-firmware.sha256`) from [GitHub Releases](https://github.com/ideo-org/humbled/releases) — or run `install.sh` / `install.ps1`, which saves them to `~/.humbled/firmware/<version>/`.
+2. Verify checksums (`sha256sum -c dabao-xous-firmware.zip.sha256` or `dabao-xous-firmware.sha256`).
+3. Enter `PROG` mode (above) and copy **all three** `.uf2` files onto the `BAOCHIP` drive (on Linux, run `sync` and cleanly unmount).
+4. Press **`PROG`** (or **`RESET`**) to boot `humbled-enclave`.
+
+> **Devchip compatibility:** Release UF2s are signed with Humbled's Ed25519 release key (`DABAO_SIGNING_KEY`), while `boot1` stays untouched — devchips remain unlocked and still accept local `devkey` builds.
+
+##### Option B: Build & Flash from Source
 
 ```bash
 # Build loader.uf2, xous.uf2, and apps.uf2 (standalone humbled-enclave)
@@ -250,6 +268,7 @@ just deploy-esp32
 | `just bao-emu` | Boot Xous `dabao-emu` with HID TCP bridge (`127.0.0.1:6197`) |
 | `just bao-deploy` | Flash UF2 images to Baochip Dabao (preserves Slot 3 `dev.key`) |
 | `just bao-reset` | Erase/reset Humbled enclave via USB HID `Opcode::ResetEnclave` |
+| `just gen-bao-signing-key` | Generate Ed25519 Dabao signing key, save to `.env`, and upload `DABAO_SIGNING_KEY` to GitHub Secrets |
 | `just deploy-esp32` | Build & flash ESP32 BLE GATT <-> UART2 bridge |
 | `task dev` | Clean, build Rust + `web2`, and start full stack on `:9999` |
 | `task status` | Check running services & SSH agent identities |

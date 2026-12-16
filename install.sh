@@ -156,6 +156,49 @@ download_and_install() {
     fi
 }
 
+download_dabao_firmware() {
+    local fw_dir="${HUMBLED_FIRMWARE_DIR:-$HOME/.humbled/firmware/$VERSION}"
+    local base_url="https://github.com/${GITHUB_ORG}/${GITHUB_REPO}/releases/download/${VERSION}"
+    local zip_name="dabao-xous-firmware.zip"
+    local sha_name="dabao-xous-firmware.zip.sha256"
+
+    mkdir -p "$fw_dir"
+    log_info "Downloading signed Dabao firmware ($zip_name) to $fw_dir..."
+
+    if [ "$HUMBLED_HTTP_REQUEST_CLI" = "curl" ]; then
+        if ! curl -sSL -f -o "$fw_dir/$zip_name" "$base_url/$zip_name"; then
+            log_warn "Dabao firmware '$zip_name' not found in release $VERSION (skipping)."
+            rm -f "$fw_dir/$zip_name"
+            return 0
+        fi
+        curl -sSL -f -o "$fw_dir/$sha_name" "$base_url/$sha_name" 2>/dev/null || rm -f "$fw_dir/$sha_name"
+    else
+        if ! wget -q -O "$fw_dir/$zip_name" "$base_url/$zip_name"; then
+            log_warn "Dabao firmware '$zip_name' not found in release $VERSION (skipping)."
+            rm -f "$fw_dir/$zip_name"
+            return 0
+        fi
+        wget -q -O "$fw_dir/$sha_name" "$base_url/$sha_name" 2>/dev/null || rm -f "$fw_dir/$sha_name"
+    fi
+
+    if [ -f "$fw_dir/$sha_name" ]; then
+        if command -v sha256sum >/dev/null 2>&1; then
+            (cd "$fw_dir" && sha256sum -c "$sha_name")
+        elif command -v shasum >/dev/null 2>&1; then
+            (cd "$fw_dir" && shasum -a 256 -c "$sha_name")
+        fi
+    fi
+
+    if command -v unzip >/dev/null 2>&1; then
+        unzip -oq "$fw_dir/$zip_name" -d "$fw_dir"
+    elif command -v python3 >/dev/null 2>&1; then
+        python3 -m zipfile -e "$fw_dir/$zip_name" "$fw_dir"
+    fi
+
+    HUMBLED_FW_DOWNLOADED="$fw_dir"
+    log_info "Dabao firmware ready in: $fw_dir"
+}
+
 print_post_install() {
     echo ""
     printf "${GREEN}╔══════════════════════════════════════════════════════════════════╗${NC}\n"
@@ -167,13 +210,24 @@ print_post_install() {
     echo "  1. Start the simulator (dev mode, no hardware needed):"
     echo "     ${GREEN}humbled simulator${NC}"
     echo ""
-    echo "  2. Configure SSH (~/.ssh/config):"
+    echo "  2. Or flash & start with physical Baochip Dabao hardware:"
+    if [ -n "${HUMBLED_FW_DOWNLOADED:-}" ]; then
+        echo "     - Signed UF2s downloaded to: ${GREEN}${HUMBLED_FW_DOWNLOADED}${NC}"
+    else
+        echo "     - Download loader.uf2, xous.uf2, apps.uf2 from:"
+        echo "       https://github.com/${GITHUB_ORG}/${GITHUB_REPO}/releases/latest"
+    fi
+    echo "     - Enter PROG mode (hold PROG on USB-C plug-in, or hold PROG + tap RESET)"
+    echo "     - Copy all 3 .uf2 files to the BAOCHIP drive (run 'sync' on Linux), press PROG"
+    echo "     - Start stack: ${GREEN}humbled start${NC}"
+    echo ""
+    echo "  3. Configure SSH (~/.ssh/config):"
     echo "     Host humbled-target"
     echo "         HostName <your-server>"
     echo "         IdentityAgent /tmp/humbled-ssh-agent.sock"
-    echo "         IdentityFile ~/.humbled/keys/demo.pub"
+    echo "         IdentityFile ~/.ssh/humbled.pub"
     echo ""
-    echo "  3. Connect:"
+    echo "  4. Connect:"
     echo "     ${GREEN}ssh humbled-target${NC}"
     echo ""
     echo "Documentation:"
@@ -210,6 +264,7 @@ main() {
 
     log_info "Installing Humbled $VERSION..."
     download_and_install
+    download_dabao_firmware
     print_post_install
 }
 

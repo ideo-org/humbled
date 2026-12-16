@@ -83,7 +83,18 @@ HUMBLED_DABAO_EMU=127.0.0.1:6197 humbled start
 - Open browsers and URLs
 - Start/stop Humbled services (`humbled start`, `humbled simulator`, `humbled stop`, `humbled status`)
 - Verify SSH configuration and `ssh-add -l`
-- Build/flash firmware (`just bao-build`, `just bao-deploy`, `just bao-reset`) and run diagnostics
+- Build/flash firmware (`just bao-build`, `just bao-deploy`, `just bao-reset`, `just gen-bao-signing-key`) and run diagnostics
+
+**Flashing Pre-Built Signed Dabao Firmware (GitHub Releases `v2.1.0+`):**
+
+GitHub Releases include pre-built, Ed25519-signed Dabao Xous UF2 images (`loader.uf2`, `xous.uf2`, `apps.uf2`) and `dabao-xous-firmware.sha256`. `boot1` is left untouched, so devchips remain unlocked and still accept local `devkey` builds.
+
+1. `install.sh` / `install.ps1` automatically download, SHA256-verify, and extract `dabao-xous-firmware.zip` (`loader.uf2`, `xous.uf2`, `apps.uf2`, `dabao-xous-firmware.sha256`) into `~/.humbled/firmware/<version>/` (or download manually from [GitHub Releases](https://github.com/ideo-org/humbled/releases)).
+2. Put the Baochip Dabao into **`PROG` (UF2 bootloader) mode** using either method:
+   - **Method A (cold plug-in):** Disconnect USB-C, hold **`PROG`** (button closest to USB-C), plug in USB-C, and keep holding `PROG` for a few seconds until the `BAOCHIP` USB drive appears, then release.
+   - **Method B (already plugged in):** Hold **`PROG`**, press and release **`RESET`** (button farthest from USB-C), and keep holding **`PROG`** for a few seconds until `BAOCHIP` appears, then release.
+3. Copy **all three** `.uf2` files (`loader.uf2`, `xous.uf2`, `apps.uf2`) onto the `BAOCHIP` drive (on Linux, run `sync` and unmount cleanly).
+4. Press **`PROG`** (or **`RESET`**) to boot into `humbled-enclave`.
 
 **Step 5: Configure SSH (Optional)**
 
@@ -118,6 +129,7 @@ humbled paste <HMBL1:...>       # Submit fallback BLE paste signature
 - [v2 Migration Guide](https://raw.githubusercontent.com/ideo-org/humbled/main/V2_MIGRATION.md): Standalone `humbled-enclave`, `HMBL-HID` v1, `HB03` KEK auto-unseal, ESP32 UART2, and bench bring-up
 - [Architecture](https://raw.githubusercontent.com/ideo-org/humbled/main/docs/humbled/architecture.md): System topology, state machine, HMBL protocol
 - [Development Setup](https://raw.githubusercontent.com/ideo-org/humbled/main/docs/DEV.md): `cp .env.example .env && just install-dev`
+- [Baochip Upstream Guide](https://raw.githubusercontent.com/ideo-org/humbled/main/docs/baochip/README-baochip.md): Baochip-1x / Dabao UF2 flashing, bootloaders (`boot0`/`boot1`), and security model
 - [Protocol Spec](https://raw.githubusercontent.com/ideo-org/humbled/main/docs/protocols/protocol.md): HMBL wire framing, opcodes (`0..28`), `HMBL-HID` v1
 - [1P* Protocol](https://raw.githubusercontent.com/ideo-org/humbled/main/docs/protocols/1p-star-protocol.md): Visual authentication, exponential escalation, CVD-safe mode
 - [Hardware Setup](https://raw.githubusercontent.com/ideo-org/humbled/main/docs/humbled/hardware/README.md): Baochip USB-C HID & ESP32 BLE <-> UART2 wiring

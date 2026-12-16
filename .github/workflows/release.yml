@@ -188,18 +188,21 @@ jobs:
           cargo xtask dabao humbled-enclave --no-timestamp --no-verify --loader-key "$KEY_PATH" --kernel-key "$KEY_PATH"
 
           out="target/riscv32imac-unknown-xous-elf/release"
-          (cd "$out" && sha256sum loader.uf2 xous.uf2 apps.uf2 > dabao-xous-firmware.sha256)
-          ls -lh "$out"/*.uf2 "$out/dabao-xous-firmware.sha256"
+          (
+            cd "$out"
+            sha256sum loader.uf2 xous.uf2 apps.uf2 > dabao-xous-firmware.sha256
+            zip -j dabao-xous-firmware.zip loader.uf2 xous.uf2 apps.uf2 dabao-xous-firmware.sha256
+            sha256sum dabao-xous-firmware.zip > dabao-xous-firmware.zip.sha256
+          )
+          ls -lh "$out/dabao-xous-firmware.zip" "$out/dabao-xous-firmware.zip.sha256"
 
       - name: Upload Dabao firmware release assets
         uses: actions/upload-artifact@v4
         with:
           name: release-package-dabao-firmware
           path: |
-            lib/xous-core/target/riscv32imac-unknown-xous-elf/release/loader.uf2
-            lib/xous-core/target/riscv32imac-unknown-xous-elf/release/xous.uf2
-            lib/xous-core/target/riscv32imac-unknown-xous-elf/release/apps.uf2
-            lib/xous-core/target/riscv32imac-unknown-xous-elf/release/dabao-xous-firmware.sha256
+            lib/xous-core/target/riscv32imac-unknown-xous-elf/release/dabao-xous-firmware.zip
+            lib/xous-core/target/riscv32imac-unknown-xous-elf/release/dabao-xous-firmware.zip.sha256
           if-no-files-found: error
 
   create-draft-release:

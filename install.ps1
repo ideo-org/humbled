@@ -1,4 +1,4 @@
-# Humbled Installer for Windows
+﻿# Humbled Installer for Windows
 # https://github.com/ideo-org/humbled
 #
 # Usage (PowerShell):
@@ -149,6 +149,48 @@ function Install-Humbled {
     }
 }
 
+function Get-DabaoFirmware {
+    param([string]$Version)
+
+    $fwDir = Join-Path $env:USERPROFILE ".humbled\firmware\$Version"
+    $baseUrl = "https://github.com/$GITHUB_ORG/$GITHUB_REPO/releases/download/$Version"
+    $zipName = "dabao-xous-firmware.zip"
+    $shaName = "dabao-xous-firmware.zip.sha256"
+    $zipPath = Join-Path $fwDir $zipName
+    $shaPath = Join-Path $fwDir $shaName
+
+    New-Item -ItemType Directory -Path $fwDir -Force | Out-Null
+    Write-Info "Downloading signed Dabao firmware ($zipName) to $fwDir..."
+
+    try {
+        Invoke-WebRequest -Uri "$baseUrl/$zipName" -OutFile $zipPath -UseBasicParsing
+    } catch {
+        Write-Warning "Dabao firmware '$zipName' not found in release $Version (skipping)."
+        Remove-Item $zipPath -Force -ErrorAction SilentlyContinue
+        return $null
+    }
+
+    try {
+        Invoke-WebRequest -Uri "$baseUrl/$shaName" -OutFile $shaPath -UseBasicParsing
+        $line = (Get-Content $shaPath | Select-Object -First 1)
+        if ($line -match '^([0-9a-fA-F]{64})\s+') {
+            $expected = $matches[1].ToLower()
+            $actual = (Get-FileHash $zipPath -Algorithm SHA256).Hash.ToLower()
+            if ($actual -ne $expected) {
+                throw "Checksum mismatch for $zipName (expected $expected, got $actual)"
+            }
+            Write-Info "Verified SHA256 checksum for $zipName."
+        }
+    } catch {
+        if ($_.Exception.Message -like "Checksum mismatch*") { throw }
+        Remove-Item $shaPath -Force -ErrorAction SilentlyContinue
+    }
+
+    Expand-Archive -Path $zipPath -DestinationPath $fwDir -Force
+    Write-Info "Dabao firmware extracted to: $fwDir"
+    return $fwDir
+}
+
 function Write-PostInstall {
     Write-Host ""
     Write-Host "╔══════════════════════════════════════════════════════════════════╗" -ForegroundColor Green
@@ -161,13 +203,26 @@ function Write-PostInstall {
     Write-Host "     " -NoNewline
     Write-Host "humbled simulator" -ForegroundColor Green
     Write-Host ""
-    Write-Host "  2. Configure SSH (~/.ssh/config):"
+    Write-Host "  2. Or flash & start with physical Baochip Dabao hardware:"
+    if ($script:FirmwareDir) {
+        Write-Host "     - Signed UF2s downloaded to: " -NoNewline
+        Write-Host $script:FirmwareDir -ForegroundColor Green
+    } else {
+        Write-Host "     - Download loader.uf2, xous.uf2, apps.uf2 from:"
+        Write-Host "       https://github.com/$GITHUB_ORG/$GITHUB_REPO/releases/latest"
+    }
+    Write-Host "     - Enter PROG mode (hold PROG on USB-C plug-in, or hold PROG + tap RESET)"
+    Write-Host "     - Copy all 3 .uf2 files to the BAOCHIP drive, then press PROG"
+    Write-Host "     - Start stack: " -NoNewline
+    Write-Host "humbled start" -ForegroundColor Green
+    Write-Host ""
+    Write-Host "  3. Configure SSH (~/.ssh/config):"
     Write-Host "     Host humbled-target"
     Write-Host "         HostName <your-server>"
     Write-Host "         IdentityAgent //./pipe/humbled-ssh-agent"
-    Write-Host "         IdentityFile ~/.humbled/keys/demo.pub"
+    Write-Host "         IdentityFile ~/.ssh/humbled.pub"
     Write-Host ""
-    Write-Host "  3. Connect:"
+    Write-Host "  4. Connect:"
     Write-Host "     " -NoNewline
     Write-Host "ssh humbled-target" -ForegroundColor Green
     Write-Host ""
@@ -193,6 +248,7 @@ try {
     
     Write-Info "Installing Humbled $Version..."
     Install-Humbled -Version $Version
+    $script:FirmwareDir = Get-DabaoFirmware -Version $Version
     Write-PostInstall
     
 } catch {
