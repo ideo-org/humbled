@@ -1,9 +1,8 @@
 import { expect, test } from '@playwright/test';
 
-// In CI, skip tests that require device/hardware connection
-const it = process.env.CI ? test.skip : test;
-
 test.describe('Humbled Enterprise MPA Overview & Streamlined Onboarding Navigation', () => {
+	// In CI, skip tests that require device/hardware connection
+	const it = process.env.CI ? test.skip : test;
 	it('renders traditional macOS desktop on / with folder icons, Launchpad, Home.app, Mission.app, GitHub.app, and strictly ?code= PIN entry', async ({
 		page
 	}) => {
@@ -101,8 +100,6 @@ test.describe('Humbled Enterprise MPA Overview & Streamlined Onboarding Navigati
 		await page.goto('/playground');
 		await expect(page.getByRole('heading', { name: 'Developer Simulation Sandbox' })).toBeVisible();
 	});
-
-	const it = process.env.CI ? test.skip : test;
 
 	it('completes interactive one-time /onboarding with 12-hue selection, zero-leak challenge, and zero localStorage persistence', async ({
 		page
