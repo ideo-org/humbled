@@ -1,80 +1,80 @@
 <script lang="ts">
-	import logo from '#lib/assets/humbled-logo.png';
+	import HumbledLogo from '#lib/components/HumbledLogo.svelte';
 	import { APP_URL, GITHUB_REPO_URL, SECURITY_EMAIL } from '#lib/data/landing.js';
 </script>
 
-<footer class="w-full bg-surface-container-lowest border-t border-outline-variant/40">
-	<div class="max-w-7xl mx-auto px-margin lg:px-margin-desktop py-space-xl">
+<footer class="w-full bg-obsidian-canvas border-t border-hairline-border">
+	<div class="max-w-7xl mx-auto px-margin lg:px-8 py-space-xl">
 		<div
-			class="p-space-md rounded bg-surface-container-low border border-outline-variant/40 mb-space-lg flex flex-col md:flex-row md:items-center justify-between gap-space-md"
+			class="p-4 rounded-lg bg-carbon-card border border-hairline-border mb-8 flex flex-col md:flex-row md:items-center justify-between gap-4"
 		>
-			<div class="flex items-center gap-space-sm">
-				<span class="w-2 h-2 rounded-full bg-primary shrink-0"></span>
-				<span class="font-mono-sm text-mono-sm text-on-surface font-medium uppercase tracking-wider">
-					Baochip-1x Silicon + Wireless BLE
+			<div class="flex flex-wrap items-center gap-2">
+				<span class="w-2 h-2 rounded-full bg-silicon-teal shrink-0"></span>
+				<span class="font-mono text-mono-sm text-light-ink font-semibold uppercase tracking-wider">
+					Baochip-1x Silicon + Dual-SoC Wireless BLE
 				</span>
-				<span class="text-on-surface-variant font-mono-sm text-mono-sm">
-					— Native OpenSSH IPC, HMBL-HID USB-C, Chrome WebHID / Web Bluetooth, and WASM enclave at
-					<a href={APP_URL} target="_blank" rel="noopener noreferrer" class="text-primary hover:underline">app.humbled.ideomind.org</a>.
+				<span class="text-slate-body font-mono text-mono-sm">
+					— Native OpenSSH IPC, HMBL-HID USB-C, Chrome WebHID / Web Bluetooth &amp; WASM enclave at
+					<a href={APP_URL} target="_blank" rel="noopener noreferrer" class="text-silicon-teal hover:underline">app.humbled.ideomind.org</a>.
 				</span>
 			</div>
-			<div class="font-mono-sm text-mono-sm text-on-surface-variant shrink-0">
+			<div class="font-mono text-mono-sm text-signal-gold shrink-0">
 				SILICON://BAOCHIP-1X-DABAO
 			</div>
 		</div>
 
-		<div class="flex flex-col md:flex-row items-start md:items-center justify-between gap-space-lg mb-space-xl">
-			<div class="space-y-space-xs">
-				<div class="flex items-center gap-space-sm">
+		<div class="flex flex-col md:flex-row items-start md:items-center justify-between gap-6 mb-8">
+			<div class="space-y-1.5">
+				<div class="flex items-center gap-3">
 					<a href="/" aria-label="Humbled landing page" class="hover:opacity-90 transition-opacity">
-						<img src={logo} alt="Humbled" class="h-6 w-auto object-contain brightness-0 invert" />
+						<HumbledLogo class="h-6 w-auto text-light-ink" />
 					</a>
-					<span class="font-mono-sm text-mono-sm text-primary">v2 Enclave</span>
+					<span class="font-mono text-[11px] px-2 py-0.5 rounded-xs bg-silicon-teal-tint border border-silicon-teal-dim text-silicon-teal font-semibold">
+						v2 Enclave
+					</span>
 				</div>
-				<p class="font-body-sm text-body-sm text-on-surface-variant">
-					Open-source hardware-enforced OpenSSH authentication.
+				<p class="font-body-sm text-body-sm text-slate-muted">
+					Humbled × Baochip · Open-source hardware-enforced OpenSSH authentication.
 				</p>
 			</div>
 
-			<nav class="flex flex-wrap items-center gap-space-md font-mono-sm text-mono-sm" aria-label="Footer">
+			<nav class="flex flex-wrap items-center gap-4 font-mono text-mono-sm" aria-label="Footer">
 				<a
-					class="text-primary font-semibold hover:underline"
+					class="text-silicon-teal font-semibold hover:underline"
 					href={APP_URL}
 					rel="noopener noreferrer"
 					target="_blank"
 				>
-					Web App (app.humbled.ideomind.org)
+					app.humbled.ideomind.org
 				</a>
-				<a class="text-on-surface-variant hover:text-primary transition-colors" href="/#gallery">
+				<a class="text-slate-body hover:text-light-ink transition-colors" href="/#demo">
+					9m Demo
+				</a>
+				<a class="text-slate-body hover:text-light-ink transition-colors" href="/#gallery">
 					Gallery
 				</a>
-				<a class="text-on-surface-variant hover:text-primary transition-colors" href="/#request-access">
-					Early Access
+				<a class="text-slate-body hover:text-light-ink transition-colors" href="/#audits">
+					Security Audits
 				</a>
-				<a class="text-on-surface-variant hover:text-primary transition-colors" href="/privacy">
+				<a class="text-slate-body hover:text-light-ink transition-colors" href="/llms.txt" target="_blank" rel="noopener noreferrer">
+					/llms.txt
+				</a>
+				<a class="text-slate-body hover:text-light-ink transition-colors" href="/privacy">
 					Privacy
 				</a>
-				<a class="text-on-surface-variant hover:text-primary transition-colors" href="/security">
+				<a class="text-slate-body hover:text-light-ink transition-colors" href="/security">
 					Security
 				</a>
 				<a
-					class="text-on-surface-variant hover:text-primary transition-colors"
+					class="text-slate-body hover:text-light-ink transition-colors"
 					href={GITHUB_REPO_URL}
 					rel="noopener noreferrer"
 					target="_blank"
 				>
-					GitHub
+					GitHub (GPLv3)
 				</a>
 				<a
-					class="text-on-surface-variant hover:text-primary transition-colors"
-					href="{GITHUB_REPO_URL}/blob/main/LICENSE"
-					rel="noopener noreferrer"
-					target="_blank"
-				>
-					Licence (GPL-3.0)
-				</a>
-				<a
-					class="text-on-surface-variant hover:text-primary transition-colors"
+					class="text-slate-body hover:text-light-ink transition-colors"
 					href="mailto:{SECURITY_EMAIL}"
 				>
 					{SECURITY_EMAIL}
@@ -83,10 +83,10 @@
 		</div>
 
 		<div
-			class="flex flex-col md:flex-row items-start md:items-center justify-between gap-space-sm text-on-surface-variant font-mono-sm text-mono-sm border-t border-outline-variant/30 pt-4"
+			class="flex flex-col md:flex-row items-start md:items-center justify-between gap-2 text-slate-muted font-mono text-mono-sm border-t border-hairline-border pt-4"
 		>
 			<p>© 2026 Humbled / Ideomind. Your laptop can ask. The chip decides.</p>
-			<p class="text-outline font-label-caps text-label-caps tracking-widest uppercase">
+			<p class="text-slate-muted font-label-caps text-label-caps tracking-widest uppercase">
 				PHYSICAL BAOCHIP-1X SUPPORTED · GPL-3.0 OPEN SOURCE
 			</p>
 		</div>

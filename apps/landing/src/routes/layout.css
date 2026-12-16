@@ -2,62 +2,76 @@
 @plugin '@tailwindcss/forms';
 
 @theme {
-	/* Cryptographic Obsidian Color System */
-	--color-background: #0d0f0e;
-	--color-on-background: #e2e3e0;
+	/* Humbled v2 — Hardware Security Enclave Color System */
+	--color-obsidian-canvas: #080d16;
+	--color-carbon-card: #0f1724;
+	--color-carbon-elevated: #152033;
+	--color-hairline-border: #1e293b;
 
-	--color-surface: #0f1210;
-	--color-surface-dim: #0d0f0e;
-	--color-surface-bright: #383a38;
-	--color-surface-variant: #252927;
-	--color-surface-tint: #1ce289;
+	--color-silicon-teal: #2dd4bf;
+	--color-silicon-teal-dim: #003731;
+	--color-silicon-teal-tint: #072624;
 
-	--color-surface-container-lowest: #090b0a;
-	--color-surface-container-low: #161917;
-	--color-surface-container: #1b1e1c;
-	--color-surface-container-high: #212523;
-	--color-surface-container-highest: #2d322f;
+	--color-signal-gold: #f5c542;
+	--color-signal-gold-dim: #3e2e00;
+	--color-signal-gold-tint: #211a06;
 
-	--color-on-surface: #e2e3e0;
-	--color-on-surface-variant: #9eb2a3;
-	--color-inverse-surface: #e2e3e0;
-	--color-inverse-on-surface: #2f312f;
+	--color-alert-orange: #e85d2a;
+	--color-alert-orange-dim: #390c00;
+	--color-alert-orange-tint: #24110b;
 
-	--color-outline: #859587;
-	--color-outline-variant: #2a352d;
+	--color-light-ink: #f8fafc;
+	--color-slate-body: #cbd5e1;
+	--color-slate-muted: #94a3b8;
 
-	--color-primary: #73ffad;
-	--color-on-primary: #00391e;
-	--color-primary-container: #22e58b;
-	--color-on-primary-container: #00381e;
-	--color-inverse-primary: #006d3e;
-	--color-primary-fixed: #58ffa5;
-	--color-primary-fixed-dim: #1ce289;
-	--color-on-primary-fixed: #00210f;
-	--color-on-primary-fixed-variant: #00522e;
+	/* Semantic Token Mapping (Obsidian + Silicon Teal + Signal Gold + Alert Orange) */
+	--color-background: #080d16;
+	--color-on-background: #f8fafc;
 
-	--color-secondary: #bacac0;
-	--color-on-secondary: #25332c;
-	--color-secondary-container: #26332c;
-	--color-on-secondary-container: #a9b9af;
-	--color-secondary-fixed: #d6e6dc;
-	--color-secondary-fixed-dim: #bacac0;
-	--color-on-secondary-fixed: #111e18;
-	--color-on-secondary-fixed-variant: #3b4a42;
+	--color-surface: #080d16;
+	--color-surface-dim: #060a11;
+	--color-surface-bright: #1e293b;
+	--color-surface-variant: #152033;
+	--color-surface-tint: #2dd4bf;
 
-	--color-tertiary: #dde7e1;
-	--color-on-tertiary: #29322f;
-	--color-tertiary-container: #c1cbc6;
-	--color-on-tertiary-container: #4c5652;
-	--color-tertiary-fixed: #dbe5df;
-	--color-tertiary-fixed-dim: #bfc9c3;
-	--color-on-tertiary-fixed: #141d1a;
-	--color-on-tertiary-fixed-variant: #3f4945;
+	--color-surface-container-lowest: #060a12;
+	--color-surface-container-low: #0c1320;
+	--color-surface-container: #0f1724;
+	--color-surface-container-high: #152033;
+	--color-surface-container-highest: #1e293b;
 
-	--color-error: #ffb4ab;
-	--color-on-error: #690005;
-	--color-error-container: #93000a;
-	--color-on-error-container: #ffdad6;
+	--color-on-surface: #f8fafc;
+	--color-on-surface-variant: #cbd5e1;
+	--color-inverse-surface: #f8fafc;
+	--color-inverse-on-surface: #0f1724;
+
+	--color-outline: #94a3b8;
+	--color-outline-variant: #1e293b;
+
+	--color-primary: #2dd4bf;
+	--color-on-primary: #00201c;
+	--color-primary-container: #14b8a6;
+	--color-on-primary-container: #00201c;
+	--color-inverse-primary: #0d9488;
+	--color-primary-fixed: #5eead4;
+	--color-primary-fixed-dim: #2dd4bf;
+	--color-on-primary-fixed: #00201c;
+	--color-on-primary-fixed-variant: #003731;
+
+	--color-secondary: #f5c542;
+	--color-on-secondary: #251a00;
+	--color-secondary-container: #211a06;
+	--color-on-secondary-container: #fde68a;
+
+	--color-tertiary: #e85d2a;
+	--color-on-tertiary: #000000;
+	--color-tertiary-container: #24110b;
+	--color-on-tertiary-container: #fdba74;
+
+	--color-error: #ff7b6b;
+	--color-on-error: #390c00;
+	--color-error-container: #450a0a;
+	--color-on-error-container: #fecaca;
 
 	/* Spacing Scale */
 	--spacing-space-xs: 0.25rem;
@@ -76,54 +90,54 @@
 	--font-mono: 'JetBrains Mono', ui-monospace, SFMono-Regular, Menlo, monospace;
 
 	/* Typography Scale */
-	--text-headline-xl: 3rem;
+	--text-headline-xl: 3.125rem;
 	--text-headline-xl--line-height: 3.5rem;
 	--text-headline-xl--letter-spacing: -0.03em;
-	--text-headline-xl--font-weight: 600;
+	--text-headline-xl--font-weight: 700;
 
-	--text-headline-lg: 2rem;
-	--text-headline-lg--line-height: 2.5rem;
-	--text-headline-lg--letter-spacing: -0.02em;
-	--text-headline-lg--font-weight: 600;
+	--text-headline-lg: 2.25rem;
+	--text-headline-lg--line-height: 2.65rem;
+	--text-headline-lg--letter-spacing: -0.025em;
+	--text-headline-lg--font-weight: 700;
 
-	--text-headline-md: 1.375rem;
-	--text-headline-md--line-height: 1.875rem;
+	--text-headline-md: 1.5rem;
+	--text-headline-md--line-height: 2rem;
 	--text-headline-md--letter-spacing: -0.015em;
-	--text-headline-md--font-weight: 500;
+	--text-headline-md--font-weight: 600;
 
 	--text-headline-sm: 1.125rem;
 	--text-headline-sm--line-height: 1.625rem;
 	--text-headline-sm--letter-spacing: -0.01em;
-	--text-headline-sm--font-weight: 500;
+	--text-headline-sm--font-weight: 600;
 
-	--text-body-lg: 1rem;
-	--text-body-lg--line-height: 1.625rem;
-	--text-body-lg--letter-spacing: -0.015em;
+	--text-body-lg: 1.0625rem;
+	--text-body-lg--line-height: 1.6875rem;
+	--text-body-lg--letter-spacing: -0.01em;
 	--text-body-lg--font-weight: 400;
 
-	--text-body-md: 0.875rem;
-	--text-body-md--line-height: 1.375rem;
+	--text-body-md: 0.9375rem;
+	--text-body-md--line-height: 1.5rem;
 	--text-body-md--font-weight: 400;
 
-	--text-body-sm: 0.75rem;
-	--text-body-sm--line-height: 1.125rem;
+	--text-body-sm: 0.8125rem;
+	--text-body-sm--line-height: 1.25rem;
 	--text-body-sm--font-weight: 400;
 
-	--text-mono-lg: 0.875rem;
-	--text-mono-lg--line-height: 1.375rem;
+	--text-mono-lg: 0.9375rem;
+	--text-mono-lg--line-height: 1.45rem;
 	--text-mono-lg--letter-spacing: -0.01em;
-	--text-mono-lg--font-weight: 500;
+	--text-mono-lg--font-weight: 600;
 
-	--text-mono-md: 0.75rem;
-	--text-mono-md--line-height: 1.125rem;
-	--text-mono-md--font-weight: 400;
+	--text-mono-md: 0.8125rem;
+	--text-mono-md--line-height: 1.25rem;
+	--text-mono-md--font-weight: 500;
 
-	--text-mono-sm: 0.6875rem;
-	--text-mono-sm--line-height: 1rem;
-	--text-mono-sm--font-weight: 400;
+	--text-mono-sm: 0.75rem;
+	--text-mono-sm--line-height: 1.125rem;
+	--text-mono-sm--font-weight: 500;
 
-	--text-label-caps: 0.625rem;
-	--text-label-caps--line-height: 0.875rem;
+	--text-label-caps: 0.6875rem;
+	--text-label-caps--line-height: 1rem;
 	--text-label-caps--letter-spacing: 0.08em;
 	--text-label-caps--font-weight: 600;
 }
@@ -175,8 +189,8 @@
 	body {
 		margin: 0;
 		padding: 0;
-		background-color: #0d0f0e;
-		color: #e2e3e0;
+		background-color: #080d16;
+		color: #f8fafc;
 		overscroll-behavior: none;
 	}
 
@@ -185,7 +199,7 @@
 	}
 
 	:focus-visible {
-		outline: 2px solid #73ffad;
+		outline: 2px solid #2dd4bf;
 		outline-offset: 2px;
 	}
 
@@ -201,9 +215,9 @@
 .glow-card {
 	position: relative;
 	transition:
-		transform 0.25s ease,
-		border-color 0.25s ease,
-		box-shadow 0.25s ease;
+		transform 0.16s ease-out,
+		border-color 0.16s ease-out,
+		box-shadow 0.16s ease-out;
 }
 
 .glow-card::before {
@@ -212,13 +226,13 @@
 	inset: -1px;
 	border-radius: inherit;
 	background: radial-gradient(
-		400px circle at var(--mouse-x, 50%) var(--mouse-y, 50%),
-		rgba(34, 229, 139, 0.15),
-		transparent 40%
+		420px circle at var(--mouse-x, 50%) var(--mouse-y, 50%),
+		rgba(45, 212, 191, 0.16),
+		transparent 45%
 	);
 	pointer-events: none;
 	opacity: 0;
-	transition: opacity 0.3s ease;
+	transition: opacity 0.25s ease;
 	z-index: 1;
 }
 
@@ -231,21 +245,60 @@
 	z-index: 2;
 }
 
-/* Silicon Grid Canvas & OLED Housing */
+/* 24px Blueprint Dot & Grid Textures */
+.blueprint-grid {
+	background-image:
+		radial-gradient(rgba(45, 212, 191, 0.16) 1px, transparent 1px),
+		linear-gradient(to right, rgba(30, 41, 59, 0.5) 1px, transparent 1px),
+		linear-gradient(to bottom, rgba(30, 41, 59, 0.5) 1px, transparent 1px);
+	background-size: 24px 24px;
+}
+
+.blueprint-dots {
+	background-image: radial-gradient(rgba(148, 163, 184, 0.22) 1px, transparent 1px);
+	background-size: 24px 24px;
+}
+
+.die-starfield {
+	background-image:
+		radial-gradient(rgba(45, 212, 191, 0.22) 1px, transparent 1px),
+		radial-gradient(rgba(245, 197, 66, 0.18) 1px, transparent 1px);
+	background-size: 32px 32px, 48px 48px;
+	background-position: 0 0, 16px 16px;
+}
+
 .die-pattern {
 	background-image:
-		linear-gradient(to right, rgba(34, 229, 139, 0.04) 1px, transparent 1px),
-		linear-gradient(to bottom, rgba(34, 229, 139, 0.04) 1px, transparent 1px);
+		linear-gradient(to right, rgba(45, 212, 191, 0.06) 1px, transparent 1px),
+		linear-gradient(to bottom, rgba(45, 212, 191, 0.06) 1px, transparent 1px);
 	background-size: 24px 24px;
 }
 
 .oled-glass {
-	background: radial-gradient(120% 120% at 50% 10%, #151c18 0%, #060907 100%);
+	background: radial-gradient(120% 120% at 50% 10%, #0f1724 0%, #060a12 100%);
 	box-shadow:
 		inset 0 0 16px rgba(0, 0, 0, 0.9),
-		0 0 20px rgba(34, 229, 139, 0.08);
+		0 0 24px rgba(45, 212, 191, 0.1);
 }
 
 .tabular-nums {
 	font-variant-numeric: tabular-nums;
 }
+
+/* 16 uniform distinct CVD-conscious hues for the 8x8 1P* challenge matrix (4 tiles per hue) */
+.h-0  { background-color: #134e4a; color: #5eead4; border-color: #2dd4bf; }
+.h-1  { background-color: #1e3a8a; color: #93c5fd; border-color: #3b82f6; }
+.h-2  { background-color: #3b0764; color: #d8b4fe; border-color: #a855f7; }
+.h-3  { background-color: #701a75; color: #f0abfc; border-color: #d946ef; }
+.h-4  { background-color: #831843; color: #f9a8d4; border-color: #ec4899; }
+.h-5  { background-color: #7f1d1d; color: #fca5a5; border-color: #ef4444; }
+.h-6  { background-color: #7c2d12; color: #fdba74; border-color: #f97316; }
+.h-7  { background-color: #78350f; color: #fcd34d; border-color: #f59e0b; }
+.h-8  { background-color: #365314; color: #bef264; border-color: #84cc16; }
+.h-9  { background-color: #14532d; color: #86efac; border-color: #22c55e; }
+.h-10 { background-color: #064e3b; color: #6ee7b7; border-color: #10b981; }
+.h-11 { background-color: #164e63; color: #67e8f9; border-color: #06b6d4; }
+.h-12 { background-color: #0c4a6e; color: #7dd3fc; border-color: #0ea5e9; }
+.h-13 { background-color: #312e81; color: #a5b4fc; border-color: #6366f1; }
+.h-14 { background-color: #4c1d95; color: #c4b5fd; border-color: #8b5cf6; }
+.h-15 { background-color: #334155; color: #e2e8f0; border-color: #94a3b8; }

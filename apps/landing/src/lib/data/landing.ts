@@ -48,10 +48,46 @@ export interface NavLink {
 export interface TrustItem {
 	title: string;
 	subtitle: string;
+	accent: 'teal' | 'gold' | 'orange';
 	href?: string;
 }
 
-export type GalleryCategory = 'all' | 'hardware-photo' | 'hardware-video' | 'ssh-e2e' | 'auth-ui';
+export interface DemoChapter {
+	id: string;
+	timestamp: string;
+	seconds: number;
+	label: string;
+	tag: string;
+	tone: 'teal' | 'gold' | 'orange';
+	summary: string;
+	quote: string;
+}
+
+export interface BreachCallout {
+	badge: string;
+	tone: 'orange' | 'gold';
+	headline: string;
+	summary: string;
+}
+
+export interface EngineeringFix {
+	step: string;
+	title: string;
+	problem: string;
+	resolution: string;
+	metric: string;
+}
+
+export interface AuditOddsRow {
+	profile: string;
+	rounds: string;
+	baseOdds: string;
+	effectiveOdds: string;
+	bruteForceTime: string;
+	recommended?: boolean;
+}
+
+export type GalleryCategory = 'all' | 'app-ui' | 'auth-ui' | 'ssh-e2e' | 'hardware-photo' | 'hardware-video';
 
 export interface GalleryItem {
 	id: string;
@@ -83,10 +119,11 @@ export interface ThreatCard {
 export interface PipelineStep {
 	step: string;
 	icon: IconName;
+	badge: string;
 	title: string;
 	description: string;
 	command: string;
-	commandTone: 'secondary' | 'primary';
+	tone: 'neutral' | 'orange' | 'teal';
 }
 
 export type DieBlockId = 'rv32' | 'hid' | 'crypto' | 'rram' | 'trng' | 'tamper';
@@ -148,81 +185,279 @@ export interface FaqItem {
 
 export const GITHUB_REPO_URL = 'https://github.com/ideo-org/humbled';
 export const APP_URL = 'https://app.humbled.ideomind.org';
+export const LANDING_URL = 'https://humbled.ideomind.org';
+export const DEMO_YOUTUBE_ID = 'w9eCtHI3tt8';
+export const DEMO_YOUTUBE_URL = 'https://youtu.be/w9eCtHI3tt8';
 export const SECURITY_EMAIL = 'security@ideomind.org';
 
+export const INSTALL_COMMANDS = {
+	unix: 'curl -sSL https://raw.githubusercontent.com/ideo-org/humbled/main/install.sh | sudo bash',
+	win: 'irm https://raw.githubusercontent.com/ideo-org/humbled/main/install.ps1 | iex',
+	agent: 'Read https://humbled.ideomind.org/llms.txt and set up Humbled for me.'
+} as const;
+
 export const HEADER_NAV_LINKS: NavLink[] = [
-	{ id: 'gallery', label: 'Gallery', href: '#gallery' },
-	{ id: 'how-it-works', label: 'Architecture', href: '#how-it-works' },
-	{ id: 'silicon', label: 'Silicon', href: '#silicon' },
-	{ id: 'open-source', label: 'Open Source', href: '#open-source' },
+	{ id: 'demo', label: '9m Demo', href: '#demo' },
+	{ id: 'architecture', label: 'Architecture', href: '#architecture' },
+	{ id: 'silicon', label: 'Hardware', href: '#silicon' },
+	{ id: 'protocol', label: '1P* & Audits', href: '#protocol' },
+	{ id: 'enterprise', label: 'Open Silicon', href: '#enterprise' },
 	{ id: 'request-access', label: 'Early Access', href: '#request-access' }
 ];
 
 export const NAV_LINKS: NavLink[] = [
-	{ id: 'gallery', label: 'Gallery', href: '#gallery' },
-	{ id: 'how-it-works', label: 'Architecture', href: '#how-it-works' },
-	{ id: 'silicon', label: 'Silicon Spec', href: '#silicon' },
-	{ id: 'telemetry', label: 'Enclave Monitor', href: '#telemetry' },
-	{ id: 'features', label: 'Capabilities', href: '#features' },
-	{ id: 'open-source', label: 'Open Silicon', href: '#open-source' },
+	{ id: 'demo', label: '9-Min Silicon Demo', href: '#demo' },
+	{ id: 'how-it-works', label: 'Why Humbled', href: '#how-it-works' },
+	{ id: 'architecture', label: 'Dual-SoC Architecture', href: '#architecture' },
+	{ id: 'silicon', label: 'Real Silicon & Bento', href: '#silicon' },
+	{ id: 'gallery', label: 'Media Gallery', href: '#gallery' },
+	{ id: 'protocol', label: '1P* & Anti-Bruteforce', href: '#protocol' },
+	{ id: 'audits', label: 'Audits & Fixes', href: '#audits' },
+	{ id: 'silicon-spec', label: 'Silicon Subsystems', href: '#silicon-spec' },
+	{ id: 'enterprise', label: 'Open Silicon USP', href: '#enterprise' },
 	{ id: 'request-access', label: 'Request Early Access', href: '#request-access' },
 	{ id: 'faq', label: 'FAQ', href: '#faq' }
 ];
 
 export const TRUST_ITEMS: TrustItem[] = [
 	{
-		title: 'BAOCHIP-1X / DABAO SUPPORTED',
-		subtitle: 'Xous humbled-enclave · HMBL-HID + HB03',
+		title: 'BAOCHIP-1X / DABAO SILICON',
+		subtitle: 'Standalone Xous humbled-enclave · HMBL-HID + HB03',
+		accent: 'teal',
 		href: 'https://www.crowdsupply.com/baochip/dabao'
 	},
 	{
-		title: 'WEB APP & BLE SIGNER',
-		subtitle: 'WebHID & Web Bluetooth at app.humbled.ideomind.org',
+		title: 'DUAL-SOC BLE + WEBHID',
+		subtitle: 'Untethered ESP32 UART2 bridge & Chrome WebHID',
+		accent: 'orange',
 		href: APP_URL
 	},
 	{
-		title: 'OPENSSH NATIVE AGENT',
-		subtitle: 'Stock ssh & git via OS IPC Sockets / Pipes'
+		title: 'AUDIT v2-003 PUBLISHED',
+		subtitle: '0.0328% 5-char odds · 5^30 (~3.54×10¹⁵ yr) ceiling',
+		accent: 'gold',
+		href: `${GITHUB_REPO_URL}/tree/main/docs/audit`
 	},
 	{
-		title: 'GPL-3.0 OPEN SOURCE',
-		subtitle: '161 Rust Tests & Public Security Audits',
+		title: 'GPL-3.0 OPEN HARDWARE STACK',
+		subtitle: '161 Rust tests · Reprogrammable dev Slot 3',
+		accent: 'teal',
 		href: GITHUB_REPO_URL
+	}
+];
+
+export const DEMO_CHAPTERS: DemoChapter[] = [
+	{
+		id: 'cold-open',
+		timestamp: '00:00',
+		seconds: 0,
+		label: 'Live SSH + 1P* Cold Open',
+		tag: 'LIVE TERMINAL + SILICON',
+		tone: 'teal',
+		summary:
+			'Stock `ssh` connects through the thin local relay with zero keys on disk. A fresh 16-hue grid appears with the legend completely stripped and a strictly monochrome keypad.',
+		quote: '“I never click a blind approve button. I just tap the memorized directions for my colors.”'
+	},
+	{
+		id: 'end-to-end',
+		timestamp: '00:52',
+		seconds: 52,
+		label: 'humbled start → ssh humbled',
+		tag: 'END-TO-END FLOW',
+		tone: 'teal',
+		summary:
+			'Running `humbled start` + `ssh humbled`: intermediate rounds advance in constant-time superposition without leaking correctness until the final round collapses into a single-use Ed25519 signature.',
+		quote: '“Silicon releases a single-use Ed25519 signature and OpenSSH drops me straight into the server.”'
+	},
+	{
+		id: 'why-laptops-fail',
+		timestamp: '01:58',
+		seconds: 118,
+		label: 'Why Laptops Fail ($44M / $6.3B)',
+		tag: 'HOST COMPROMISE',
+		tone: 'orange',
+		summary:
+			'CoinDCX ($44M), Binance ($6.3B), and poisoned `git pull` repos all start on a developer workstation holding SSH keys in host memory. Humbled moves signing authority off the laptop.',
+		quote: '“Make stealing a key from a developer laptop stop being enough.”'
+	},
+	{
+		id: 'dual-soc-bench',
+		timestamp: '03:12',
+		seconds: 192,
+		label: 'Dual-SoC Bench & Wall BLE',
+		tag: 'PHYSICAL HARDWARE',
+		tone: 'orange',
+		summary:
+			'Physical Baochip Dabao v3e (CERN OHL-W-2.0) piggybacked onto an untrusted ESP32-WROOM-32 over 3.3V UART2 (`PB13`/`PB14`), plus untethered wall-powered BLE GATT pings, TRNG telemetry & RRAM keys.',
+		quote: '“What you are looking at here is real physical silicon on my bench, not a 3D render.”'
+	},
+	{
+		id: 'one-p-star',
+		timestamp: '04:38',
+		seconds: 278,
+		label: '1P* Superposition & 5^30 Lock',
+		tag: 'ANTI-BRUTEFORCE',
+		tone: 'gold',
+		summary:
+			'Zero-legend 64-tile uniform grid (4 tiles/hue), hidden Skip decoys, shadow PIN sessions, and persistent `2^f - 1` escalation locking attackers behind `5^30` (~3.54×10¹⁵ years) after 5 wrong guesses.',
+		quote: '“5 to the 30th power — over 3 quadrillion years — while valid logins step the count back down.”'
+	},
+	{
+		id: 'silicon-fixes',
+		timestamp: '06:14',
+		seconds: 374,
+		label: '4 Silicon Fixes (v1 → v2)',
+		tag: 'ENGINEERING BREAKTHROUGHS',
+		tone: 'teal',
+		summary:
+			'Escaping console stalls & 1.54 MB SRAM limits via standalone Xous `humbled-enclave`, fixing 8-packet USB HID FIFO drops with 5 ms pacing, UART2 alongside Xous logs, and `HB03` Slot 199 auto-unseal.',
+		quote: '“We replaced passphrase-locked HB02 with HB03 auto-unsealing on boot via a hardware key in Slot 199.”'
+	},
+	{
+		id: 'audits-usp',
+		timestamp: '06:58',
+		seconds: 418,
+		label: 'Public Audits & Open Silicon',
+		tag: 'AUDIT v2-003 · GPLV3',
+		tone: 'gold',
+		summary:
+			'Full v1/v2 audit registry published in the repo with honest 0.0328% 5-char odds, tracked roadmap items, reprogrammable Slot 3 devchips, custom enterprise rules, and Passkeys/FIDO2 roadmap.',
+		quote: '“Closed security tokens force you to trust opaque binary firmware and turn old hardware into e-waste.”'
+	},
+	{
+		id: 'try-30s',
+		timestamp: '07:54',
+		seconds: 474,
+		label: 'WASM Sandbox, WebHID & CI',
+		tag: 'TRY IN 30 SECONDS',
+		tone: 'teal',
+		summary:
+			'Test immediately at `app.humbled.ideomind.org` using the Rust WASM enclave, Chrome WebHID (`0x1D50:0x6197`), or Web Bluetooth—plus one-line installers, `/llms.txt`, and `dabao-emu` CI.',
+		quote: '“You do not need a board on your desk to test this right now.”'
+	},
+	{
+		id: 'why-baochip',
+		timestamp: '08:23',
+		seconds: 503,
+		label: 'Why Only Baochip + Ostros E-Ink',
+		tag: 'OPEN SILICON CLIMAX',
+		tone: 'gold',
+		summary:
+			'MMU process isolation under Xous, on-chip SRAM & RRAM with no external memory bus to probe, hardware ring-oscillator entropy, open RTL without an NDA—and next stop: Crossbar Ostros E-Ink glass.',
+		quote: '“Next stop: putting 1P* straight onto Ostros E-Ink glass.”'
+	}
+];
+
+export const BREACH_CALLOUTS: BreachCallout[] = [
+	{
+		badge: '$44M · CoinDCX (Jul 2025)',
+		tone: 'orange',
+		headline: 'Compromised Engineer Laptop',
+		summary:
+			'Public reporting linked the incident to a compromised work laptop following a fake part-time job approach.'
+	},
+	{
+		badge: '$6.3B · Binance (Oct 2026)',
+		tone: 'orange',
+		headline: 'Trojanized DevOps Workstation',
+		summary:
+			'Attackers used a fake job interview and software hidden in an ad to compromise a DevOps machine.'
+	},
+	{
+		badge: 'Real Developer Risk',
+		tone: 'gold',
+		headline: 'Poisoned git pull & Host RAM',
+		summary:
+			'Even an ordinary git pull from an infected teammate can expose disk keys or scrape unlocked ssh-agent RAM.'
+	}
+];
+
+export const ENGINEERING_FIXES: EngineeringFix[] = [
+	{
+		step: 'FIX 01',
+		title: 'Standalone Xous Process',
+		problem: 'Dabao console queue stalls & 1.54 MB SRAM ceiling blocked monolith builds.',
+		resolution: 'Extracted a dedicated swapless `apps-dabao/humbled-enclave` process modeled on RailBao.',
+		metric: '~1.20 MB apps.uf2'
+	},
+	{
+		step: 'FIX 02',
+		title: '5 ms USB HID Pacing',
+		problem: 'Debugging blind without a UART dongle uncovered an 8-packet USB HID FIFO drop.',
+		resolution: 'Added deterministic 5 ms Xous IN report pacing across 64B `HMBL-HID` frames.',
+		metric: '0 Dropped Frames'
+	},
+	{
+		step: 'FIX 03',
+		title: 'UART2 + Xous Log Coexistence',
+		problem: 'Wireless BLE forwarding collided with kernel console I/O.',
+		resolution: 'Dedicated `_humbled-enclave-uart2_` listener on `PB13`/`PB14` at 1,000,000 baud.',
+		metric: '1 Mbps Clean Bridge'
+	},
+	{
+		step: 'FIX 04',
+		title: 'HB03 Slot 199 Auto-Unseal',
+		problem: 'Passphrase-locked `HB02` forced tedious passphrase re-entry after every power cycle.',
+		resolution: 'Hardware-bound 32B KEK in Keystore Slot 199 auto-unseals RRAM slots 200..264 on boot.',
+		metric: 'Zero Re-Entry UX'
+	}
+];
+
+export const AUDIT_ODDS_ROWS: AuditOddsRow[] = [
+	{
+		profile: '1-Char (min=2)',
+		rounds: '2, 3, 5, 9, 17',
+		baseOdds: '4.00%',
+		effectiveOdds: '4.832% (~1 in 21)',
+		bruteForceTime: '~3.54 × 10¹⁵ yrs'
+	},
+	{
+		profile: '4-Char (L=4)',
+		rounds: '4, 5, 7, 11, 19',
+		baseOdds: '0.16%',
+		effectiveOdds: '0.165% (~1 in 606)',
+		bruteForceTime: '~3.54 × 10¹⁵ yrs'
+	},
+	{
+		profile: '5+ Char (Recommended)',
+		rounds: '5, 6, 8, 12, 20',
+		baseOdds: '0.032%',
+		effectiveOdds: '0.0328% (1 in 3,052)',
+		bruteForceTime: '~3.54 × 10¹⁵ yrs',
+		recommended: true
+	},
+	{
+		profile: '6-Char / Admin',
+		rounds: '6, 7, 9, 13, 21',
+		baseOdds: '0.0064%',
+		effectiveOdds: '0.0065% (1 in 15k)',
+		bruteForceTime: '~3.54 × 10¹⁵ yrs'
 	}
 ];
 
 export const GALLERY_ITEMS: GalleryItem[] = [
 	{
-		id: 'unit-powered',
-		category: 'hardware-photo',
-		kind: 'image',
-		src: '/hardware/humbled-unit-powered.jpg',
-		title: 'Assembled Baochip-1x Dabao + ESP32-WROOM-32 Stack',
-		shortTitle: 'Powered Baochip + ESP32',
-		caption:
-			'Live physical hardware stack with status LEDs active — standalone Xous humbled-enclave mated to the ESP32 BLE GATT bridge over 3.3V UART2.',
-		tag: 'Hardware Photo',
-		contextMode: 'hardware'
-	},
-	{
-		id: 'assembly-video',
-		category: 'hardware-video',
+		id: 'onboarding-auth',
+		category: 'auth-ui',
 		kind: 'video',
-		src: '/videos/humbled-hardware-assembly.mp4',
-		poster: '/hardware/humbled-unit-powered.jpg',
-		title: 'Physical Hardware Assembly & Enclosure Build',
-		shortTitle: 'Hardware Assembly',
+		src: '/videos/humbled-onboarding-auth-demo.mp4',
+		poster: '/screenshots/app-onboarding.png',
+		vtt: '/videos/humbled-onboarding-auth-demo.vtt',
+		title: '1P* Onboarding, HB03 RRAM Sealing & Live SSH Auth',
+		shortTitle: '1P* Onboarding + Auth',
 		caption:
-			'Unedited assembly and packaging footage of the Baochip-1x (Dabao) hardware enclave paired with its companion ESP32 wireless bridge.',
-		tag: 'Hardware Video',
-		duration: '44s',
-		contextMode: 'hardware'
+			'Choose 4 colors, manually map your private U/D/L/R legend once, mint & seal your hardware Ed25519 key under Slot 199 KEK, and sign ssh sessions without retyping passphrases.',
+		tag: 'Onboarding · Subtitled',
+		duration: '42s',
+		contextMode: 'terminal',
+		outcome: 'success'
 	},
 	{
 		id: 'e2e-usb-hid',
 		category: 'ssh-e2e',
 		kind: 'video',
 		src: '/videos/humbled-ssh-e2e-usb-hid.mp4',
+		poster: '/screenshots/app-device-pin.png',
 		title: 'Physical Baochip Silicon (USB-HID) + ssh humbled E2E',
 		shortTitle: 'Silicon USB-HID SSH E2E',
 		caption:
@@ -233,41 +468,81 @@ export const GALLERY_ITEMS: GalleryItem[] = [
 		outcome: 'success'
 	},
 	{
-		id: 'dabao-back',
-		category: 'hardware-photo',
+		id: 'app-os-overview',
+		category: 'app-ui',
 		kind: 'image',
-		src: '/hardware/dabao-devcon-back.jpg',
-		title: 'Baochip Dabao (Crossbar / Devcon Silkscreen)',
-		shortTitle: 'Dabao Rear Silkscreen',
+		src: '/screenshots/app-overview.png',
+		title: 'Humbled OS — Web Console Desktop & Launchpad',
+		shortTitle: 'Humbled OS Desktop',
 		caption:
-			'Rear view of the Crossbar Baochip-1x Dabao RISC-V board showing interconnects to the companion ESP32-WROOM-32 wireless module.',
-		tag: 'Hardware Photo',
-		contextMode: 'hardware'
+			'Live Humbled OS desktop at app.humbled.ideomind.org featuring Onboarding.app, Terminal.app, Sandbox.app, Sandbox-Bao.app, and Activity Monitor.',
+		tag: 'App UI · Overview',
+		contextMode: 'terminal',
+		outcome: 'success'
 	},
 	{
-		id: 'wall-ble',
-		category: 'hardware-photo',
+		id: 'app-connect-device',
+		category: 'app-ui',
 		kind: 'image',
-		src: '/hardware/humbled-wall-powered-ble.jpg',
-		title: 'Untethered Wall-Powered BLE Signing Mode',
-		shortTitle: 'Wall-Powered BLE',
+		src: '/screenshots/app-connect-modal.png',
+		title: 'Humbled OS — Unified BLE, WebHID & WASM Device Connector',
+		shortTitle: 'Device Connector',
 		caption:
-			'Running standalone off wall USB power with HB03 hardware-KEK auto-unseal — zero laptop USB tether or passphrase re-entry after power cycle.',
-		tag: 'Hardware Photo',
-		contextMode: 'hardware'
+			'Connect directly via Wireless BLE (ESP32 Bridge), USB-C Direct WebHID (Baochip Dabao), Local Daemon, or the in-browser Rust WASM Enclave Emulator.',
+		tag: 'App UI · Transports',
+		contextMode: 'hardware',
+		outcome: 'success'
 	},
 	{
-		id: 'onboarding-auth',
+		id: 'app-onboarding-colors',
+		category: 'app-ui',
+		kind: 'image',
+		src: '/screenshots/app-onboarding.png',
+		title: 'Onboarding.app — 4-Color 16-Hue & CVD-Safe Provisioning',
+		shortTitle: 'Onboarding.app (1/4)',
+		caption:
+			'Step 1 of 4 in Onboarding.app: pick 4 colors from Rainbow, Extended, or Color-Blind-Safe palettes before mapping directions and sealing into Baochip RRAM.',
+		tag: 'App UI · Onboarding',
+		contextMode: 'terminal',
+		outcome: 'success'
+	},
+	{
+		id: 'app-device-pin',
+		category: 'app-ui',
+		kind: 'image',
+		src: '/screenshots/app-device-pin.png',
+		title: '1P*Auth.app — Single-Use 6-Digit Device Authorization PIN',
+		shortTitle: '1P*Auth.app PIN',
+		caption:
+			'Pre-filled 6-digit proximity verification PIN (60s expiry, single-use burn protection) linking stock `ssh` in the terminal to the browser enclave UI.',
+		tag: 'App UI · Device Auth',
+		contextMode: 'terminal',
+		outcome: 'success'
+	},
+	{
+		id: 'app-sandbox-wasm',
+		category: 'app-ui',
+		kind: 'image',
+		src: '/screenshots/app-sandbox.png',
+		title: 'Sandbox.app — Developer Simulation & Rust WASM Enclave',
+		shortTitle: 'Sandbox.app (WASM)',
+		caption:
+			'In-browser Rust WASM simulator workbench with multi-round cyclic UTF-8 passphrases, latency presets, and live session/digest inspection.',
+		tag: 'App UI · WASM Lab',
+		contextMode: 'terminal',
+		outcome: 'success'
+	},
+	{
+		id: 'terminal-onboarding',
 		category: 'auth-ui',
 		kind: 'video',
-		src: '/videos/humbled-onboarding-auth-demo.mp4',
-		vtt: '/videos/humbled-onboarding-auth-demo.vtt',
-		title: '1P* Onboarding, HB03 RRAM Sealing & Live SSH Auth',
-		shortTitle: '1P* Onboarding + Auth',
+		src: '/videos/humbled-terminal-onboarding.mp4',
+		title: 'Terminal + Enclave First-Time Onboarding Flow',
+		shortTitle: 'CLI Onboarding Flow',
 		caption:
-			'Choose 4 colors, manually map your private U/D/L/R legend once, mint & seal your hardware Ed25519 key under Slot 199 KEK, and sign ssh sessions without retyping passphrases.',
-		tag: '1P* UI · Subtitled',
-		duration: '42s',
+			'End-to-end onboarding from CLI bring-up through 4-color legend mapping, verification crack-check, and RRAM sealing.',
+		tag: 'Onboarding · CLI',
+		duration: 'Onboarding',
 		contextMode: 'terminal',
 		outcome: 'success'
 	},
@@ -286,16 +561,32 @@ export const GALLERY_ITEMS: GalleryItem[] = [
 		outcome: 'success'
 	},
 	{
-		id: 'stack-profile',
-		category: 'hardware-photo',
-		kind: 'image',
-		src: '/hardware/humbled-stack-profile.jpg',
-		title: 'Side Profile — 3.3V UART2 Stacked Pinout',
-		shortTitle: 'UART2 Stack Profile',
+		id: 'auth-1',
+		category: 'auth-ui',
+		kind: 'video',
+		src: '/videos/1p-star-auth-1.mp4',
+		title: '1P* Visual Challenge — 16-Hue Uniform Grid',
+		shortTitle: '1P* Challenge Flavour 1',
 		caption:
-			'Compact dual-board profile wired over 3.3V UART2 (PB13/PB14 at 1,000,000 baud) with common ground between Baochip and ESP32.',
-		tag: 'Hardware Photo',
-		contextMode: 'hardware'
+			'Zero on-screen legend, 16+ uniform tile hues (4 characters per hue), and monochrome U/D/L/R/S keypad backed by hardware ring-oscillator TRNG.',
+		tag: '1P* Auth UI',
+		duration: '27s',
+		contextMode: 'terminal',
+		outcome: 'success'
+	},
+	{
+		id: 'auth-2',
+		category: 'auth-ui',
+		kind: 'video',
+		src: '/videos/1p-star-auth-2.mp4',
+		title: '1P* Visual Challenge — Alternate Approval Flow',
+		shortTitle: '1P* Challenge Flavour 2',
+		caption:
+			'Alternate zero-knowledge 1P* challenge layout showing cyclic multi-character verification and decoy Skip rounds.',
+		tag: '1P* Auth UI',
+		duration: '22s',
+		contextMode: 'terminal',
+		outcome: 'success'
 	},
 	{
 		id: 'e2e-failure-1',
@@ -340,6 +631,104 @@ export const GALLERY_ITEMS: GalleryItem[] = [
 		outcome: 'failure'
 	},
 	{
+		id: 'stack-angle-2',
+		category: 'hardware-photo',
+		kind: 'image',
+		src: '/hardware/humbled-stack-angle-2.jpg',
+		title: 'Dual-SoC Stack Live — Active Baochip + ESP32 Status LEDs',
+		shortTitle: 'Dual-SoC Live LEDs',
+		caption:
+			'Close-up angled bench view of the Baochip-1x Dabao stacked with ESP32-WROOM-32 showing active green, blue, and red hardware state indicators over UART2.',
+		tag: 'Hardware Photo · New',
+		contextMode: 'hardware'
+	},
+	{
+		id: 'perfboard-alt',
+		category: 'hardware-photo',
+		kind: 'image',
+		src: '/hardware/humbled-perfboard-proto-alt.jpg',
+		title: 'Top-Down Perfboard — Dual Tactile Switches + Stacked SoCs',
+		shortTitle: 'Top-Down Perfboard Rig',
+		caption:
+			'Top-down macro of the custom perfboard carrier with dual tactile pushbuttons, status indicator LED, and piggybacked Baochip-1x + ESP32 wireless bridge.',
+		tag: 'Hardware Photo · New',
+		contextMode: 'hardware'
+	},
+	{
+		id: 'unit-powered',
+		category: 'hardware-photo',
+		kind: 'image',
+		src: '/hardware/humbled-unit-powered.jpg',
+		title: 'Assembled Baochip-1x Dabao + ESP32-WROOM-32 Stack',
+		shortTitle: 'Powered Baochip + ESP32',
+		caption:
+			'Live physical hardware stack with status LEDs active — standalone Xous humbled-enclave mated to the ESP32 BLE GATT bridge over 3.3V UART2.',
+		tag: 'Hardware Photo',
+		contextMode: 'hardware'
+	},
+	{
+		id: 'dabao-back',
+		category: 'hardware-photo',
+		kind: 'image',
+		src: '/hardware/dabao-devcon-back.jpg',
+		title: 'Baochip Dabao (Crossbar / Devcon bunnie v3e Silkscreen)',
+		shortTitle: 'Dabao v3e Backplate',
+		caption:
+			'Rear view of the Crossbar Baochip-1x Dabao (bunnie v3e 02/26 · CERN OHL-W-2.0) piggybacked onto the ESP32-WROOM-32 headers.',
+		tag: 'Hardware Photo',
+		contextMode: 'hardware'
+	},
+	{
+		id: 'stack-profile',
+		category: 'hardware-photo',
+		kind: 'image',
+		src: '/hardware/humbled-stack-profile.jpg',
+		title: 'Free-Air Side Profile — 3.3V UART2 Stacked Pinout',
+		shortTitle: 'UART2 Stack Profile',
+		caption:
+			'Compact dual-board profile wired over 3.3V UART2 (PB13/PB14 at 1,000,000 baud) with common ground between Baochip and ESP32.',
+		tag: 'Hardware Photo',
+		contextMode: 'hardware'
+	},
+	{
+		id: 'wall-ble',
+		category: 'hardware-photo',
+		kind: 'image',
+		src: '/hardware/humbled-wall-powered-ble.jpg',
+		title: 'Untethered Wall-Powered BLE Signing Mode',
+		shortTitle: 'Wall-Powered BLE',
+		caption:
+			'Running completely untethered off wall USB power with HB03 hardware-KEK auto-unseal — zero laptop USB cable or passphrase re-entry after power cycle.',
+		tag: 'Hardware Photo',
+		contextMode: 'hardware'
+	},
+	{
+		id: 'perfboard',
+		category: 'hardware-photo',
+		kind: 'image',
+		src: '/hardware/humbled-perfboard-proto.jpg',
+		title: 'Bench Perfboard Prototype Running Untethered',
+		shortTitle: 'Perfboard Wall Rig',
+		caption:
+			'Early bench prototype wiring tactile confirmation switches, status indicators, and Baochip GPIO breakouts running off wall USB power.',
+		tag: 'Hardware Photo',
+		contextMode: 'hardware'
+	},
+	{
+		id: 'assembly-video',
+		category: 'hardware-video',
+		kind: 'video',
+		src: '/videos/humbled-hardware-assembly.mp4',
+		poster: '/hardware/humbled-stack-angle-2.jpg',
+		title: 'Physical Hardware Assembly & Stack Build',
+		shortTitle: 'Hardware Assembly',
+		caption:
+			'Unedited assembly and packaging footage of the Baochip-1x (Dabao) hardware enclave paired with its companion ESP32 wireless bridge.',
+		tag: 'Hardware Video',
+		duration: '44s',
+		contextMode: 'hardware'
+	},
+	{
 		id: 'timelapse-video',
 		category: 'hardware-video',
 		kind: 'video',
@@ -352,46 +741,6 @@ export const GALLERY_ITEMS: GalleryItem[] = [
 		tag: 'Timelapse Video',
 		duration: 'Timelapse',
 		contextMode: 'hardware'
-	},
-	{
-		id: 'perfboard',
-		category: 'hardware-photo',
-		kind: 'image',
-		src: '/hardware/humbled-perfboard-proto.jpg',
-		title: 'Bench Perfboard Prototype with Tactile Buttons',
-		shortTitle: 'Perfboard Prototype',
-		caption:
-			'Early bench prototype wiring tactile confirmation switches, status indicators, and Baochip GPIO breakouts prior to stacked assembly.',
-		tag: 'Hardware Photo',
-		contextMode: 'hardware'
-	},
-	{
-		id: 'auth-1',
-		category: 'auth-ui',
-		kind: 'video',
-		src: '/videos/1p-star-auth-1.mp4',
-		title: '1P* Visual Challenge — 16-Hue Uniform Grid',
-		shortTitle: '1P* Challenge Flavour 1',
-		caption:
-			'Zero on-screen legend, 16+ uniform tile hues (4 characters per hue), and monochrome U/D/L/R/S keypad backed by hardware ring-oscillator TRNG.',
-		tag: '1P* Auth UI',
-		duration: '27s',
-		contextMode: 'terminal',
-		outcome: 'success'
-	},
-	{
-		id: 'auth-2',
-		category: 'auth-ui',
-		kind: 'video',
-		src: '/videos/1p-star-auth-2.mp4',
-		title: '1P* Visual Challenge — Alternate Approval Flow',
-		shortTitle: '1P* Challenge Flavour 2',
-		caption:
-			'Alternate zero-knowledge 1P* challenge layout showing cyclic multi-character verification and decoy Skip rounds.',
-		tag: '1P* Auth UI',
-		duration: '22s',
-		contextMode: 'terminal',
-		outcome: 'success'
 	}
 ];
 
@@ -434,38 +783,42 @@ export const PIPELINE_STEPS: PipelineStep[] = [
 	{
 		step: '01',
 		icon: 'terminal',
-		title: 'Standard `ssh`',
+		badge: 'HOST CLIENT',
+		title: 'Stock OpenSSH',
 		description:
-			'Run unmodified ssh, ssh-add, or git push. Stock OpenSSH resolves humbled-agent automatically via its native Unix socket or Windows Named Pipe.',
+			'Run unmodified ssh, ssh-add, git push, or rsync. Stock OpenSSH resolves humbled-agent automatically via its native IdentityAgent.',
 		command: '$ ssh humbled',
-		commandTone: 'secondary'
+		tone: 'neutral'
 	},
 	{
 		step: '02',
-		icon: 'usb',
-		title: 'USB-HID or BLE Bridge',
+		icon: 'layers',
+		badge: 'LOCAL RELAY',
+		title: 'humbled-agent',
 		description:
-			'humbled-agent sends 64-byte HMBL-HID frames directly to Baochip-1x over USB-C (0x1D50:0x6197), or hands off to Chrome WebHID / ESP32 BLE.',
-		command: 'HMBL-HID // 0x1D50:0x6197 + BLE',
-		commandTone: 'secondary'
+			'Thin POSIX Unix socket or Windows Named Pipe relay holding zero private keys in host memory.',
+		command: '0 keys on disk or RAM',
+		tone: 'neutral'
 	},
 	{
 		step: '03',
-		icon: 'touch_app',
-		title: '1P* Visual Challenge',
+		icon: 'bluetooth',
+		badge: 'UNTRUSTED WIRE',
+		title: 'USB-C HID or Wireless BLE',
 		description:
-			'Payload digests bind to a 16-hue grid (with CVD-safe mode and zero on-screen legend after onboarding). Wrong guesses trigger 2^f - 1 round explosion.',
-		command: '1P* ZERO-LEGEND GRID + ESCALATION',
-		commandTone: 'primary'
+			'Requests travel as opaque HMBL v1 / 64-byte HMBL-HID frames over USB-C (0x1D50:0x6197) or untrusted ESP32 BLE.',
+		command: 'HMBL-HID // 0x1D50:0x6197',
+		tone: 'orange'
 	},
 	{
 		step: '04',
 		icon: 'lock',
-		title: 'HB03 Auto-Unseal & Sign',
+		badge: 'TRUSTED SILICON',
+		title: 'Baochip-1x Enclave',
 		description:
-			'humbled-enclave auto-unseals its RRAM vault under Slot 199 Hardware KEK with zero passphrase re-entry and returns only the single-use Ed25519 signature.',
+			'Standalone Xous OS enclave auto-unseals HB03 RRAM under Slot 199 KEK and returns a single-use Ed25519 signature after 1P* collapse.',
 		command: 'SIG_OUT <ssh-ed25519>',
-		commandTone: 'primary'
+		tone: 'teal'
 	}
 ];
 
@@ -691,7 +1044,7 @@ export const COMPATIBILITY_ROWS: CompatibilityRow[] = [
 		status: 'Supported'
 	},
 	{
-		icon: 'usb',
+		icon: 'bluetooth',
 		iconTone: 'primary',
 		platform: 'ESP32-WROOM-32 BLE Bridge',
 		sublabel: 'Wireless BLE GATT <-> Baochip 3.3V UART2 (Humbled-ESP32-BLE)',
@@ -725,9 +1078,9 @@ export const COMPATIBILITY_ROWS: CompatibilityRow[] = [
 	{
 		icon: 'extension',
 		iconTone: 'outline',
-		platform: 'PKCS#11 & Go Module',
-		sublabel: 'Dynamic provider library (.so / .dylib) for Vault & Cosign',
-		mechanism: 'Hardware-backed PKCS#11 bridge targeting humbled-enclave',
+		platform: 'Passkeys, FIDO2 & PKCS#11',
+		sublabel: 'WebAuthn + .so/.dylib hardware provider targeting humbled-enclave',
+		mechanism: 'Extending RawFido HID + RRAM Keystore enclave to WebAuthn & Cosign',
 		status: 'Planned'
 	}
 ];
@@ -736,7 +1089,7 @@ export const FAQ_ITEMS: FaqItem[] = [
 	{
 		question: 'Does Humbled run on real Baochip-1x / Dabao hardware today?',
 		answer:
-			'Yes. Physical Baochip-1x / Dabao silicon is supported via standalone Xous apps-dabao/humbled-enclave (~1.2 MB apps.uf2), binary USB HID (HMBL-HID v1, VID 0x1D50 / PID 0x6197), Chrome WebHID, HB03 Hardware-KEK RRAM auto-unseal across reboots, and the companion ESP32 BLE GATT bridge over 3.3V UART2. You can also test without hardware via dabao-emu, humbled simulator, or the Rust WASM enclave in apps/web2.'
+			'Yes. Physical Baochip-1x / Dabao silicon is supported via standalone Xous apps-dabao/humbled-enclave (~1.2 MB apps.uf2), binary USB HID (HMBL-HID v1, VID 0x1D50 / PID 0x6197), Chrome WebHID, HB03 Hardware-KEK RRAM auto-unseal across reboots, and the companion ESP32 BLE GATT bridge over 3.3V UART2. You can also test without hardware via dabao-emu, humbled simulator, or the Rust WASM enclave at app.humbled.ideomind.org.'
 	},
 	{
 		question: 'How does Humbled compare to FIDO2 tokens or software ssh-agent?',
@@ -756,7 +1109,7 @@ export const FAQ_ITEMS: FaqItem[] = [
 	{
 		question: 'Is Humbled open source, and what are your security advisories?',
 		answer:
-			'Yes. The full hardware firmware, Xous enclave, ESP32 bridge, Rust host stack, and web console are GPL-3.0 open source. We publish all internal security audits and advisories openly in docs/audit/ and docs/security/ (including the Slot 3 dev.key vs. production OTP hardware boundary and Roadmap items in ROADMAP.md).'
+			'Yes. The full hardware firmware, Xous enclave, ESP32 bridge, Rust host stack, and web console are GPL-3.0 open source. We publish all internal security audits and advisories openly in docs/audit/ and docs/security/ (including Audit v2-003, the Slot 3 dev.key vs. production OTP hardware boundary, and Roadmap items in ROADMAP.md).'
 	},
 	{
 		question: 'How do I get hardware or request early access?',

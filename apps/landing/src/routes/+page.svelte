@@ -2,13 +2,15 @@
 	import ArchitectureSection from '#lib/components/ArchitectureSection.svelte';
 	import ClosingCta from '#lib/components/ClosingCta.svelte';
 	import CompatibilitySection from '#lib/components/CompatibilitySection.svelte';
+	import DemoShowcaseSection from '#lib/components/DemoShowcaseSection.svelte';
 	import FaqSection from '#lib/components/FaqSection.svelte';
-	import FeaturesSection from '#lib/components/FeaturesSection.svelte';
 	import Footer from '#lib/components/Footer.svelte';
 	import GallerySection from '#lib/components/GallerySection.svelte';
+	import HardwareBentoSection from '#lib/components/HardwareBentoSection.svelte';
 	import Header from '#lib/components/Header.svelte';
 	import HeroSection from '#lib/components/HeroSection.svelte';
 	import OpenSourceSection from '#lib/components/OpenSourceSection.svelte';
+	import ProtocolAuditSection from '#lib/components/ProtocolAuditSection.svelte';
 	import RequestAccessSection from '#lib/components/RequestAccessSection.svelte';
 	import SiliconExplorer from '#lib/components/SiliconExplorer.svelte';
 	import TelemetryCockpit from '#lib/components/TelemetryCockpit.svelte';
@@ -49,23 +51,25 @@
 </script>
 
 <svelte:head>
-	<title>Humbled — Hardware-Backed SSH Key on Baochip-1x Silicon</title>
+	<title>Humbled v2 — Hardware SSH Enclave &amp; 1P* Visual Authentication</title>
 </svelte:head>
 
 <Header {activeSection} />
 
-<main class="w-full pt-16 bg-surface">
+<main class="w-full pt-16 bg-obsidian-canvas">
 	<div class="flex flex-col w-full">
 		<HeroSection />
 		<TrustStrip />
-		<GallerySection />
+		<DemoShowcaseSection />
 		<ThreatModelSection />
 		<ArchitectureSection />
+		<HardwareBentoSection />
+		<GallerySection />
+		<ProtocolAuditSection />
 		<SiliconExplorer />
 		<TelemetryCockpit />
-		<FeaturesSection />
-		<CompatibilitySection />
 		<OpenSourceSection />
+		<CompatibilitySection />
 		<RequestAccessSection />
 		<FaqSection />
 		<ClosingCta />
