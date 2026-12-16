@@ -2,8 +2,8 @@ import { expect, test } from '@playwright/test';
 
 test.describe('Humbled Enterprise MPA Overview & Streamlined Onboarding Navigation', () => {
 	// In CI, skip tests that require device/hardware connection
-	const it = process.env.CI ? test.skip : test;
-	it('renders traditional macOS desktop on / with folder icons, Launchpad, Home.app, Mission.app, GitHub.app, and strictly ?code= PIN entry', async ({
+	test.skip(!!process.env.CI, 'Requires device/hardware connection');
+	test('renders traditional macOS desktop on / with folder icons, Launchpad, Home.app, Mission.app, GitHub.app, and strictly ?code= PIN entry', async ({
 		page
 	}) => {
 		await page.goto('/');
@@ -53,7 +53,7 @@ test.describe('Humbled Enterprise MPA Overview & Streamlined Onboarding Navigati
 		await expect(page.getByRole('button', { name: /Launch Star-Crawl Intro/i })).toBeVisible();
 	});
 
-	it('navigates apps via minimal macOS Dock and Launchpad and remembers last page on /', async ({
+	test('navigates apps via minimal macOS Dock and Launchpad and remembers last page on /', async ({
 		page
 	}) => {
 		// Isolate from any live local humbled-agent/Baochip running on localhost so Onboarding.app is unlocked
@@ -101,7 +101,7 @@ test.describe('Humbled Enterprise MPA Overview & Streamlined Onboarding Navigati
 		await expect(page.getByRole('heading', { name: 'Developer Simulation Sandbox' })).toBeVisible();
 	});
 
-	it('completes interactive one-time /onboarding with 12-hue selection, zero-leak challenge, and zero localStorage persistence', async ({
+	test('completes interactive one-time /onboarding with 12-hue selection, zero-leak challenge, and zero localStorage persistence', async ({
 		page
 	}) => {
 		// Isolate from any live local humbled-agent/Baochip running on localhost so tests exercise WASM safely
@@ -197,13 +197,13 @@ test.describe('Humbled Enterprise MPA Overview & Streamlined Onboarding Navigati
 		await expect(disabledDesktopOnboarding).toBeDisabled();
 	});
 
-	it('soft-disables SSHKeyManager on unmounted /settings route with rationale', async ({ page }) => {
+	test('soft-disables SSHKeyManager on unmounted /settings route with rationale', async ({ page }) => {
 		await page.goto('/settings');
 		await expect(page.getByRole('heading', { name: 'Multi-Key Management Disabled' })).toBeVisible();
 		await expect(page.getByRole('heading', { name: /SSH Key Manager/i })).toHaveCount(0);
 	});
 
-	it('supports /usb direct host mode and /esp32 lockout when USB-only policy is enabled', async ({
+	test('supports /usb direct host mode and /esp32 lockout when USB-only policy is enabled', async ({
 		page
 	}) => {
 		await page.goto('/usb');
@@ -224,7 +224,7 @@ test.describe('Humbled Enterprise MPA Overview & Streamlined Onboarding Navigati
 		).toBeVisible();
 	});
 
-	it('launches /oauth/device from 6-digit PIN form on overview', async ({ page }) => {
+	test('launches /oauth/device from 6-digit PIN form on overview', async ({ page }) => {
 		await page.goto('/');
 
 		// Only run if PIN form is visible (requires device connection)
