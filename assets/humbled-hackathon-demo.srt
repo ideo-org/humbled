@@ -1,0 +1,715 @@
+1
+00:00:00,080 --> 00:00:02,480
+Before we get into the slides, watch
+
+2
+00:00:02,480 --> 00:00:04,480
+what happens when I connect to a remote
+
+3
+00:00:04,480 --> 00:00:07,440
+server. I start the local humbled relay
+
+4
+00:00:07,440 --> 00:00:10,559
+in my terminal, then run an ordinary SSH
+
+5
+00:00:10,559 --> 00:00:13,840
+command. No custom rappers, no private
+
+6
+00:00:13,840 --> 00:00:17,680
+key sitting on disk. Immediately, a 16
+
+7
+00:00:17,680 --> 00:00:19,920
+color grid appears with no legend and a
+
+8
+00:00:19,920 --> 00:00:23,680
+monochrome keypad. I never
+
+9
+00:00:23,680 --> 00:00:26,720
+click a blind approve button. I just tap
+
+10
+00:00:26,720 --> 00:00:29,519
+the memorized directions for my colors.
+
+11
+00:00:29,519 --> 00:00:31,840
+And on the final round, the biochip
+
+12
+00:00:31,840 --> 00:00:34,719
+enclave signs the exact SSH payload and
+
+13
+00:00:34,719 --> 00:00:37,360
+lets me straighten. Here's how we built
+
+14
+00:00:37,360 --> 00:00:39,840
+it and why it takes open silicon to make
+
+15
+00:00:39,840 --> 00:00:43,160
+this real.
+
+16
+00:00:52,559 --> 00:00:55,440
+Now let's watch it run end to end. In
+
+17
+00:00:55,440 --> 00:00:58,399
+the terminal, I launch humbled start to
+
+18
+00:00:58,399 --> 00:01:01,280
+spin up our thin local SSH agent.
+
+19
+00:01:01,280 --> 00:01:04,320
+Remember it holds zero private keys. And
+
+20
+00:01:04,320 --> 00:01:07,760
+then run stock SSH humbled. The request
+
+21
+00:01:07,760 --> 00:01:10,080
+hits the botchive enclave which returns
+
+22
+00:01:10,080 --> 00:01:14,640
+a fresh 16 hue one star grid with the
+
+23
+00:01:14,640 --> 00:01:17,759
+legend completely stripped. Using only
+
+24
+00:01:17,759 --> 00:01:19,920
+the monochrome keypad, I enter my
+
+25
+00:01:19,920 --> 00:01:22,960
+memorized directions across each round.
+
+26
+00:01:22,960 --> 00:01:25,040
+Notice that nothing reveals whether an
+
+27
+00:01:25,040 --> 00:01:27,680
+individual round was right or wrong
+
+28
+00:01:27,680 --> 00:01:31,119
+until the final round collapses.
+
+29
+00:01:31,119 --> 00:01:34,720
+Silicon releases a singleuse ED25519
+
+30
+00:01:34,720 --> 00:01:38,079
+signature and Open SSH drops me straight
+
+31
+00:01:38,079 --> 00:01:41,560
+into the server.
+
+32
+00:01:58,479 --> 00:02:00,799
+Every major infrastructure breach starts
+
+33
+00:02:00,799 --> 00:02:03,439
+on the same weak link, a developer's
+
+34
+00:02:03,439 --> 00:02:06,079
+laptop holding an SSH private key in
+
+35
+00:02:06,079 --> 00:02:08,879
+host memory. Humboldt version two moves
+
+36
+00:02:08,879 --> 00:02:12,480
+the entire ED25519 signing authority and
+
+37
+00:02:12,480 --> 00:02:15,280
+one Pyar visual challenge engine into a
+
+38
+00:02:15,280 --> 00:02:17,840
+standalone Exius enclave on bow chip
+
+39
+00:02:17,840 --> 00:02:22,080
+silicon. Coind DCX lost $44 million
+
+40
+00:02:22,080 --> 00:02:24,160
+after an engineer's work laptop was
+
+41
+00:02:24,160 --> 00:02:27,280
+compromised through a fake job approach.
+
+42
+00:02:27,280 --> 00:02:30,720
+Binance's $6.3 billion incident also
+
+43
+00:02:30,720 --> 00:02:33,271
+started on a DevOps machine.
+
+44
+00:02:33,271 --> 00:02:35,040
+[sighs and gasps] And my own laptop was
+
+45
+00:02:35,040 --> 00:02:37,120
+once infected through an ordinary git
+
+46
+00:02:37,120 --> 00:02:39,360
+pole when a teammate's machine poisoned
+
+47
+00:02:39,360 --> 00:02:41,440
+our repository.
+
+48
+00:02:41,440 --> 00:02:43,920
+The goal is simple. Make stealing a key
+
+49
+00:02:43,920 --> 00:02:46,879
+from a developer laptop being enough.
+
+50
+00:02:46,879 --> 00:02:49,519
+Humboldt requires zero custom SSH
+
+51
+00:02:49,519 --> 00:02:52,640
+trappers. Stock open SSH talks to our
+
+52
+00:02:52,640 --> 00:02:54,959
+local agent over a standard Unix socket
+
+53
+00:02:54,959 --> 00:02:58,400
+or Windows named pipe. Requests travel
+
+54
+00:02:58,400 --> 00:03:01,840
+over USBC, HID, or wireless Bluetooth to
+
+55
+00:03:01,840 --> 00:03:04,879
+the bowchip enclave where keys never
+
+56
+00:03:04,879 --> 00:03:07,360
+leave silicon and every signature binds
+
+57
+00:03:07,360 --> 00:03:10,319
+the exact SHA 256 payload digest to
+
+58
+00:03:10,319 --> 00:03:12,879
+human visual approval. To keep wireless
+
+59
+00:03:12,879 --> 00:03:15,440
+attack surfaces isolated from our keys,
+
+60
+00:03:15,440 --> 00:03:17,760
+we built a dual sock split trust
+
+61
+00:03:17,760 --> 00:03:19,360
+architecture.
+
+62
+00:03:19,360 --> 00:03:22,720
+The ESP32 acts as a completely untrusted
+
+63
+00:03:22,720 --> 00:03:25,680
+Bluetooth radio co-processor. It cannot
+
+64
+00:03:25,680 --> 00:03:28,319
+read private keys, forge signatures, or
+
+65
+00:03:28,319 --> 00:03:32,159
+bypass monotonic counters. Over 3.3 volt
+
+66
+00:03:32,159 --> 00:03:36,239
+UART 2 on pins PB13 and PB14. Our
+
+67
+00:03:36,239 --> 00:03:39,360
+primary biochip security runs humbled as
+
+68
+00:03:39,360 --> 00:03:41,519
+a standalone zoo process. What you're
+
+69
+00:03:41,519 --> 00:03:44,319
+looking at here is real physical silicon
+
+70
+00:03:44,319 --> 00:03:47,760
+on my bench, not a 3D render. On the
+
+71
+00:03:47,760 --> 00:03:50,640
+left, you can see the assembly time
+
+72
+00:03:50,640 --> 00:03:53,120
+lapse of stacking the boards together,
+
+73
+00:03:53,120 --> 00:03:56,080
+followed by the Bunny V3E CERN open
+
+74
+00:03:56,080 --> 00:03:58,480
+hardware debau board piggybacked
+
+75
+00:03:58,480 --> 00:04:02,080
+straight onto the ESP32 headers. In the
+
+76
+00:04:02,080 --> 00:04:04,879
+side profile and macro shots, both chips
+
+77
+00:04:04,879 --> 00:04:07,360
+are running live in free air linked
+
+78
+00:04:07,360 --> 00:04:10,560
+across PB13 and PB14 with custom
+
+79
+00:04:10,560 --> 00:04:13,280
+hardware status LEDs showing active
+
+80
+00:04:13,280 --> 00:04:15,760
+enclave state. Here is the two chip
+
+81
+00:04:15,760 --> 00:04:18,959
+stack mounted on a custom PF board with
+
+82
+00:04:18,959 --> 00:04:21,280
+dual tactile push buttons powered
+
+83
+00:04:21,280 --> 00:04:23,840
+directly from a wall USB charger with
+
+84
+00:04:23,840 --> 00:04:27,280
+zero cable to the laptop over Bluetooth
+
+85
+00:04:27,280 --> 00:04:30,960
+GAT to UART 2. It returns live pings
+
+86
+00:04:30,960 --> 00:04:35,919
+hardware TRG telemetry and our
+
+87
+00:04:35,919 --> 00:04:38,880
+RM sealed public key. So, how do you
+
+88
+00:04:38,880 --> 00:04:42,639
+authorize an SSH login without typing a
+
+89
+00:04:42,639 --> 00:04:45,759
+password that key loggers can steal and
+
+90
+00:04:45,759 --> 00:04:48,479
+without a blind button tap that malware
+
+91
+00:04:48,479 --> 00:04:51,520
+can relay? That's where one P star comes
+
+92
+00:04:51,520 --> 00:04:54,720
+in. During one-time onboarding, you pick
+
+93
+00:04:54,720 --> 00:04:57,759
+four colors and map them in your head to
+
+94
+00:04:57,759 --> 00:05:01,360
+up, down, left, and right. Every time
+
+95
+00:05:01,360 --> 00:05:04,639
+you run SSH afterward, Silicon clears
+
+96
+00:05:04,639 --> 00:05:06,960
+the direction legend completely before
+
+97
+00:05:06,960 --> 00:05:09,520
+any packet leaves the chip. Nothing on
+
+98
+00:05:09,520 --> 00:05:12,000
+screen ever reveals your mapping. You
+
+99
+00:05:12,000 --> 00:05:14,960
+see 64 characters spread uniformly
+
+100
+00:05:14,960 --> 00:05:18,560
+across 16 hues. Four tiles per color, so
+
+101
+00:05:18,560 --> 00:05:20,960
+even a screenshot leaks zero statistical
+
+102
+00:05:20,960 --> 00:05:23,680
+clues. Paired with a strictly monochrome
+
+103
+00:05:23,680 --> 00:05:26,320
+keypad, you spot your secret character's
+
+104
+00:05:26,320 --> 00:05:29,520
+color, tap your memorized direction, and
+
+105
+00:05:29,520 --> 00:05:31,600
+intermediate rounds stay in constant
+
+106
+00:05:31,600 --> 00:05:33,520
+time superposition, advancing
+
+107
+00:05:33,520 --> 00:05:35,600
+identically whether right or wrong,
+
+108
+00:05:35,600 --> 00:05:38,320
+until collapsing on the final round.
+
+109
+00:05:38,320 --> 00:05:40,880
+Hidden skip decoys and shadow sessions
+
+110
+00:05:40,880 --> 00:05:43,440
+for wrong six-digit device pins shut
+
+111
+00:05:43,440 --> 00:05:45,520
+down probing even further. Wrong guesses
+
+112
+00:05:45,520 --> 00:05:48,080
+don't reset with time. Five misses
+
+113
+00:05:48,080 --> 00:05:50,240
+escalate the challenge exponentially
+
+114
+00:05:50,240 --> 00:05:52,880
+from two rounds to the permanent 30
+
+115
+00:05:52,880 --> 00:05:56,720
+round ceiling. 5 to the 30th power or
+
+116
+00:05:56,720 --> 00:06:00,320
+over 3 quadrillion years. While valid
+
+117
+00:06:00,320 --> 00:06:03,280
+owner login step the count back down
+
+118
+00:06:03,280 --> 00:06:06,560
+underneath single session locks, a six
+
+119
+00:06:06,560 --> 00:06:08,479
+request per minute burst cap,
+
+120
+00:06:08,479 --> 00:06:11,440
+exponential backoff and tamper lockouts
+
+121
+00:06:11,440 --> 00:06:14,319
+stop automated probing cold. Moving from
+
+122
+00:06:14,319 --> 00:06:16,639
+simulator to real swapless risk 5
+
+123
+00:06:16,639 --> 00:06:18,800
+silicon took four hard engineering
+
+124
+00:06:18,800 --> 00:06:21,680
+fixes. First, we escaped Dowo console
+
+125
+00:06:21,680 --> 00:06:25,919
+Qstalls and 1.54 megaby SRAMM limits by
+
+126
+00:06:25,919 --> 00:06:27,919
+extracting a standalone Kazos app
+
+127
+00:06:27,919 --> 00:06:31,120
+modeled on Nicholas's rail bow. Second,
+
+128
+00:06:31,120 --> 00:06:33,440
+debugging blind without a UART dongle.
+
+129
+00:06:33,440 --> 00:06:37,360
+We caught an 8 packet USB HID FIFO drop
+
+130
+00:06:37,360 --> 00:06:40,639
+and fixed it with 5 millisecond pacing.
+
+131
+00:06:40,639 --> 00:06:43,520
+Third, we bridged UART 2 cleanly
+
+132
+00:06:43,520 --> 00:06:46,639
+alongside Kazos log. And fourth, we
+
+133
+00:06:46,639 --> 00:06:49,759
+replaced passphrase locked HB02 with
+
+134
+00:06:49,759 --> 00:06:52,800
+HB03 auto unsealing on boot via a
+
+135
+00:06:52,800 --> 00:06:56,479
+hardware key in RAM slot 199 so users
+
+136
+00:06:56,479 --> 00:06:58,560
+never disclose their passphrase again.
+
+137
+00:06:58,560 --> 00:07:00,880
+Security should be auditable, never
+
+138
+00:07:00,880 --> 00:07:03,759
+handwaved. We published our full version
+
+139
+00:07:03,759 --> 00:07:05,919
+one and version two audit registry right
+
+140
+00:07:05,919 --> 00:07:08,479
+in the repo, including honest brute
+
+141
+00:07:08,479 --> 00:07:10,960
+force math showing why a five character
+
+142
+00:07:10,960 --> 00:07:13,759
+secret drops first five attempt odds to
+
+143
+00:07:13,759 --> 00:07:15,520
+0.03%
+
+144
+00:07:15,520 --> 00:07:17,919
+before locking behind quadrillions of
+
+145
+00:07:17,919 --> 00:07:21,039
+years. Alongside open roadmap items like
+
+146
+00:07:21,039 --> 00:07:22,960
+moving every remaining throttle check
+
+147
+00:07:22,960 --> 00:07:26,560
+fully on chip. Closed security tokens
+
+148
+00:07:26,560 --> 00:07:28,639
+force you to trust opaque binary
+
+149
+00:07:28,639 --> 00:07:31,120
+firmware and turn old hardware into
+
+150
+00:07:31,120 --> 00:07:35,199
+e-waste. With open RTL ZOS, a
+
+151
+00:07:35,199 --> 00:07:38,000
+reprogrammable slot 3 bootloader and a
+
+152
+00:07:38,000 --> 00:07:41,120
+GPL v3 stack. Security conscious
+
+153
+00:07:41,120 --> 00:07:43,120
+enterprises can compile custom
+
+154
+00:07:43,120 --> 00:07:45,680
+anti-buteforce rules directly inside
+
+155
+00:07:45,680 --> 00:07:48,319
+silicone like blacklisting keys after
+
+156
+00:07:48,319 --> 00:07:50,960
+repeated failed requests and extend the
+
+157
+00:07:50,960 --> 00:07:54,479
+same enclave to pass keys and 502.
+
+158
+00:07:54,479 --> 00:07:56,000
+You don't need a board on your desk to
+
+159
+00:07:56,000 --> 00:07:57,919
+test this right now. Visit
+
+160
+00:07:57,919 --> 00:08:00,919
+app.humble.idmind.org
+
+161
+00:08:01,120 --> 00:08:03,840
+to run our Rust web assembly sandbox.
+
+162
+00:08:03,840 --> 00:08:06,639
+Pair directly over Chrome web hid or
+
+163
+00:08:06,639 --> 00:08:09,360
+connect over web Bluetooth. We also ship
+
+164
+00:08:09,360 --> 00:08:11,680
+pre-built GitHub releases, oneline
+
+165
+00:08:11,680 --> 00:08:14,960
+installers, an LLM.ext file for coding
+
+166
+00:08:14,960 --> 00:08:18,800
+agents, and a reusable exos plus DAO emu
+
+167
+00:08:18,800 --> 00:08:23,000
+CI blueprint for other builders.
+
+168
+00:08:23,680 --> 00:08:26,000
+You really can't build this on an
+
+169
+00:08:26,000 --> 00:08:28,720
+ordinary microcontroller. getting an MMU
+
+170
+00:08:28,720 --> 00:08:31,919
+for ZOS process isolation, large onchip
+
+171
+00:08:31,919 --> 00:08:34,560
+SRAMM and ROM with no external memory
+
+172
+00:08:34,560 --> 00:08:37,200
+buster probe, hardware entropy, and open
+
+173
+00:08:37,200 --> 00:08:42,479
+RTL in one chip without an NDA is almost
+
+174
+00:08:42,479 --> 00:08:44,000
+impossible.
+
+175
+00:08:44,000 --> 00:08:46,320
+A genuine thank you to Bunny and
+
+176
+00:08:46,320 --> 00:08:48,720
+Crossbar for building the bow chip and
+
+177
+00:08:48,720 --> 00:08:51,920
+making Humbled a reality. Next stop,
+
+178
+00:08:51,920 --> 00:08:54,880
+putting one P star straight onto Ostro's
+
+179
+00:08:54,880 --> 00:08:58,440
+e- in glass.
