@@ -83,6 +83,15 @@ bao-reset port="" force="": (bao-erase port force)
 bao-bootwait port="":
     uv run --with pyserial python3 tools/hardware/bao_bootwait_disable.py {{if port != "" { "--port " + port } else { "" }}}
 
+# Generate an Ed25519 Dabao signing key, save to .env, and upload to GitHub Secrets
+[windows]
+gen-bao-signing-key:
+    pwsh -NoProfile -Command '$k = (openssl genpkey -algorithm Ed25519) -join "`n"; $k | gh secret set DABAO_SIGNING_KEY; $escaped = ($k -replace "`n", "\n"); $lines = if (Test-Path .env) { (Get-Content .env) | Where-Object { $_ -notmatch "^DABAO_SIGNING_KEY=" } } else { @() }; ($lines + "DABAO_SIGNING_KEY=`"$escaped`"") | Set-Content .env; Write-Host "[OK] Saved DABAO_SIGNING_KEY to .env and uploaded to GitHub Secrets"'
+
+[unix]
+gen-bao-signing-key:
+    bash -c 'set -euo pipefail; k="$(openssl genpkey -algorithm Ed25519)"; printf "%s\n" "$k" | gh secret set DABAO_SIGNING_KEY; escaped="$(printf "%s" "$k" | awk "{printf \"%s\\\\n\", \$0}" | sed "s/\\\\n$//")"; touch .env; grep -v "^DABAO_SIGNING_KEY=" .env > .env.tmp || true; printf "DABAO_SIGNING_KEY=\"%s\"\n" "$escaped" >> .env.tmp; mv .env.tmp .env; echo "[OK] Saved DABAO_SIGNING_KEY to .env and uploaded to GitHub Secrets"'
+
 # Add SSH public key to remote host's authorized_keys (default: humbled.pub -> point-llm)
 ssh-add-key host="point-llm" user="humbled-test" pubfile="~/.ssh/humbled.pub":
     PUB_KEY="$(cat {{pubfile}})" && ssh {{host}} "sudo -u {{user}} bash -lc 'mkdir -p ~/.ssh && chmod 700 ~/.ssh && touch ~/.ssh/authorized_keys && chmod 600 ~/.ssh/authorized_keys && grep -qxF \"$PUB_KEY\" ~/.ssh/authorized_keys || printf \"%s\\n\" \"$PUB_KEY\" >> ~/.ssh/authorized_keys && echo \"[OK] Added key to ~/.ssh/authorized_keys\"'"

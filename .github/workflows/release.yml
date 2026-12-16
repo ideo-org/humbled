@@ -129,9 +129,74 @@ jobs:
             ${{ env.CHECKSUM_PATH }}
           if-no-files-found: error
 
+  build-dabao-firmware:
+    name: Build Signed Dabao Xous UF2 (humbled-enclave)
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository with xous-core submodule
+        uses: actions/checkout@v4
+        with:
+          submodules: recursive
+          fetch-depth: 0
+
+      - name: Install Rust toolchain
+        uses: dtolnay/rust-toolchain@stable
+
+      - name: Cache Cargo & Xous target artifacts
+        uses: actions/cache@v4
+        with:
+          path: |
+            ~/.cargo/bin/
+            ~/.cargo/registry/index/
+            ~/.cargo/registry/cache/
+            ~/.cargo/git/db/
+            lib/xous-core/target
+          key: ${{ runner.os }}-dabao-xous-${{ hashFiles('Cargo.lock', 'lib/xous-core/Cargo.lock', 'lib/xous-core/apps-dabao/humbled-enclave/Cargo.toml') }}
+          restore-keys: |
+            ${{ runner.os }}-dabao-xous-
+
+      - name: Setup RISC-V Xous toolchains & SemVer tag
+        run: |
+          cd lib/xous-core
+          cargo xtask install-toolkit
+          if ! git describe --tags --match "v[0-9]*" >/dev/null 2>&1; then
+            git config user.name "ci"
+            git config user.email "ci@humbled.local"
+            git tag -a v0.10.0 -m "ci dabao build"
+          fi
+
+      - name: Build signed Dabao UF2 images (loader, xous, humbled-enclave)
+        env:
+          DABAO_SIGNING_KEY: ${{ secrets.DABAO_SIGNING_KEY }}
+        run: |
+          cd lib/xous-core
+          KEY_PATH="devkey/dev.key"
+          if [ -n "$DABAO_SIGNING_KEY" ]; then
+            KEY_PATH="/tmp/dabao-release.key"
+            printf '%s\n' "$DABAO_SIGNING_KEY" > "$KEY_PATH"
+            chmod 600 "$KEY_PATH"
+          fi
+          trap 'rm -f /tmp/dabao-release.key' EXIT
+          cargo xtask dabao humbled-enclave --no-timestamp --no-verify --loader-key "$KEY_PATH" --kernel-key "$KEY_PATH"
+
+          out="target/riscv32imac-unknown-xous-elf/release"
+          (cd "$out" && sha256sum loader.uf2 xous.uf2 apps.uf2 > dabao-xous-firmware.sha256)
+          ls -lh "$out"/*.uf2 "$out/dabao-xous-firmware.sha256"
+
+      - name: Upload Dabao firmware release assets
+        uses: actions/upload-artifact@v4
+        with:
+          name: release-package-dabao-firmware
+          path: |
+            lib/xous-core/target/riscv32imac-unknown-xous-elf/release/loader.uf2
+            lib/xous-core/target/riscv32imac-unknown-xous-elf/release/xous.uf2
+            lib/xous-core/target/riscv32imac-unknown-xous-elf/release/apps.uf2
+            lib/xous-core/target/riscv32imac-unknown-xous-elf/release/dabao-xous-firmware.sha256
+          if-no-files-found: error
+
   create-draft-release:
     name: Create Draft GitHub Release
-    needs: [build-release]
+    needs: [build-release, build-dabao-firmware]
     if: startsWith(github.ref, 'refs/tags/')
     runs-on: ubuntu-latest
     steps:
