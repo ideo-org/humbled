@@ -9,9 +9,12 @@
 
 	let activeChapter = $state<DemoChapter>(DEMO_CHAPTERS[0]);
 	let hasInteracted = $state(false);
+	let isPlaying = $state(false);
+	let playerFrame: HTMLIFrameElement | undefined = $state();
+	let playerContainer: HTMLDivElement | undefined = $state();
 
 	let embedUrl = $derived(
-		`https://www.youtube-nocookie.com/embed/${DEMO_YOUTUBE_ID}?start=${activeChapter.seconds}&rel=0&modestbranding=1${hasInteracted ? '&autoplay=1' : ''}`
+		`https://www.youtube-nocookie.com/embed/${DEMO_YOUTUBE_ID}?start=${activeChapter.seconds}&rel=0&modestbranding=1&enablejsapi=1${hasInteracted ? '&autoplay=1' : ''}`
 	);
 
 	let directTimestampUrl = $derived(
@@ -24,6 +27,48 @@
 		activeChapter = chapter;
 		hasInteracted = true;
 	}
+
+	function registerYouTubeListener() {
+		if (!playerFrame?.contentWindow) return;
+		playerFrame.contentWindow.postMessage(
+			JSON.stringify({ event: 'listening', id: 'humbled-demo-player' }),
+			'*'
+		);
+	}
+
+	function toggleFullscreen() {
+		if (!playerContainer) return;
+		if (document.fullscreenElement) {
+			document.exitFullscreen().catch(() => {});
+		} else {
+			playerContainer.requestFullscreen?.().catch(() => {});
+		}
+	}
+
+	$effect(() => {
+		if (typeof window === 'undefined') return;
+		function handleMessage(event: MessageEvent) {
+			if (
+				event.origin !== 'https://www.youtube-nocookie.com' &&
+				event.origin !== 'https://www.youtube.com'
+			) {
+				return;
+			}
+			try {
+				const data = typeof event.data === 'string' ? JSON.parse(event.data) : event.data;
+				const state = data?.info?.playerState;
+				if (state === 1) {
+					isPlaying = true;
+				} else if (state === 2 || state === 0) {
+					isPlaying = false;
+				}
+			} catch {
+				// Ignore non-JSON postMessage payloads
+			}
+		}
+		window.addEventListener('message', handleMessage);
+		return () => window.removeEventListener('message', handleMessage);
+	});
 </script>
 
 <section id="demo" class="w-full bg-obsidian-canvas py-space-xl lg:py-20 border-b border-hairline-border">
@@ -64,15 +109,20 @@
 
 		<!-- Widescreen Player + Synchronized Chapter Transcript Card -->
 		<div class="grid grid-cols-1 lg:grid-cols-12 gap-5 items-stretch">
-			<!-- 16:9 Cinema YouTube Embed (8 Cols) -->
-			<div class="lg:col-span-8 relative rounded-lg overflow-hidden border border-silicon-teal/40 bg-carbon-card blueprint-grid shadow-2xl">
+			<!-- 16:9 Cinema YouTube Embed (expands to 12 cols on play, shrinks back to 8 cols on pause) -->
+			<div
+				bind:this={playerContainer}
+				class="{isPlaying ? 'lg:col-span-12' : 'lg:col-span-8'} relative rounded-lg overflow-hidden border border-silicon-teal/40 bg-carbon-card blueprint-grid shadow-2xl transition-all duration-300"
+			>
 				<div class="aspect-video w-full bg-black">
 					{#key `${activeChapter.id}-${hasInteracted}`}
 						<iframe
+							bind:this={playerFrame}
+							onload={registerYouTubeListener}
 							src={embedUrl}
 							title="Humbled v2 — 9-Minute Hardware Enclave &amp; Live SSH Demo"
 							class="w-full h-full border-0"
-							allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture; web-share"
+							allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture; web-share; fullscreen"
 							allowfullscreen
 							loading="lazy"
 						></iframe>
@@ -82,12 +132,23 @@
 					<span class="text-slate-body">
 						CHAPTER <span class="text-silicon-teal font-semibold">{activeChapter.timestamp}</span> — {activeChapter.label}
 					</span>
-					<span class="text-signal-gold tabular-nums">TOTAL RUNTIME 08:58</span>
+					<div class="flex items-center gap-3">
+						<span class="text-signal-gold tabular-nums">
+							{isPlaying ? 'THEATER MODE · PLAYING' : 'TOTAL RUNTIME 08:58'}
+						</span>
+						<button
+							type="button"
+							onclick={toggleFullscreen}
+							class="px-2 py-0.5 rounded-xs border border-hairline-border bg-obsidian-canvas text-slate-body hover:text-silicon-teal hover:border-silicon-teal/40 cursor-pointer transition-colors"
+						>
+							Fullscreen ⛶
+						</button>
+					</div>
 				</div>
 			</div>
 
-			<!-- Synchronized Chapter Narrative & Quote Card (4 Cols) -->
-			<div class="lg:col-span-4 bg-carbon-card border border-hairline-border rounded-lg p-5 flex flex-col justify-between gap-4">
+			<!-- Synchronized Chapter Narrative & Quote Card (4 Cols, below when in theater mode) -->
+			<div class="{isPlaying ? 'lg:col-span-12' : 'lg:col-span-4'} bg-carbon-card border border-hairline-border rounded-lg p-5 flex flex-col justify-between gap-4">
 				<div class="space-y-3">
 					<div class="flex items-center justify-between gap-2 pb-2.5 border-b border-hairline-border">
 						<span
