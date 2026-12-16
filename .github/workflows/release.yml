@@ -68,6 +68,11 @@ jobs:
         with:
           targets: ${{ matrix.target }}
 
+      - name: Cache Rust dependencies
+        uses: Swatinem/rust-cache@v2
+        with:
+          key: ${{ matrix.target }}
+
       - name: Download Static Web Build
         uses: actions/download-artifact@v4
         with:
@@ -144,7 +149,7 @@ jobs:
       - name: Install Rust toolchain
         uses: dtolnay/rust-toolchain@stable
 
-      - name: Cache Cargo & Xous target artifacts
+      - name: Cache Cargo, Rustup toolchains & Xous target artifacts
         uses: actions/cache@v4
         with:
           path: |
@@ -152,6 +157,7 @@ jobs:
             ~/.cargo/registry/index/
             ~/.cargo/registry/cache/
             ~/.cargo/git/db/
+            ~/.rustup/toolchains/
             lib/xous-core/target
           key: ${{ runner.os }}-dabao-xous-${{ hashFiles('Cargo.lock', 'lib/xous-core/Cargo.lock', 'lib/xous-core/apps-dabao/humbled-enclave/Cargo.toml') }}
           restore-keys: |
