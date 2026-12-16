@@ -295,7 +295,7 @@ task e2e:fullstack     # Self-contained OpenSSH + TOTP + Headless Playwright + D
 | **[docs/humbled/demo.md](docs/humbled/demo.md)** & **[docs/humbled/deployment-matrix.md](docs/humbled/deployment-matrix.md)** | Step-by-step reproduction runbook & cross-platform target matrix |
 | **[docs/humbled/enterprise-firmware-customization.md](docs/humbled/enterprise-firmware-customization.md)** | Enterprise guide: fork the repo, build custom firmware, flash your own Dabao boards under GPLv3 |
 | **[docs/dabao/environment.md](docs/dabao/environment.md)**, **[docs/dabao/simulator-bringup.md](docs/dabao/simulator-bringup.md)** & **[docs/dabao/hosted-development.md](docs/dabao/hosted-development.md)** | Upstream Baochip BIO simulation (`smoke-trace.fst`, `blink-trace.fst`) & Xous hosted IPC |
-| **[docs/baochip/README.md](docs/baochip/README.md)** | Upstream Baochip-1x / Dabao reference hub (`baochip.com`, pinout, RTL, Xous OS) |
+| **[docs/baochip/README.md](docs/baochip/README.md)** & **[README-baochip.md](docs/baochip/README-baochip.md)** | Upstream Baochip-1x / Dabao reference hub (`baochip.com`, UF2 flashing, bootloaders, security model) |
 | **[docs/humbled/hardware/README.md](docs/humbled/hardware/README.md)** | Hardware setup diagrams, ESP32 <-> Dabao circuit/pinout (`PB13`/`PB14`) & flashing |
 | **[docs/dabao/macos-dabao-setup.md](docs/dabao/macos-dabao-setup.md)** | macOS drivers, Homebrew/`uv`/Rust setup, UF2/serial flashing & UNIX socket SSH config for Baochip Dabao |
 
@@ -304,7 +304,9 @@ task e2e:fullstack     # Self-contained OpenSSH + TOTP + Headless Playwright + D
 ## Hardware Bring-Up Handoff
 
 Connecting physical hardware requires:
-1. Building & flashing the standalone Xous OS firmware (`just setup-riscv && just bao-build && just bao-deploy`) onto physical **Baochip-1x / Dabao** silicon (`apps-dabao/humbled-enclave`).
+1. Flashing the standalone Xous OS firmware (`dabao-xous-firmware.zip` containing `loader.uf2`, `xous.uf2`, `apps.uf2` — from [GitHub Releases](https://github.com/ideo-org/humbled/releases) or `~/.humbled/firmware/<version>/` via `install.sh`/`install.ps1`, or built from source via `just setup-riscv && just bao-build && just bao-deploy`) onto physical **Baochip-1x / Dabao** silicon (`apps-dabao/humbled-enclave`).
+   - **Enter `PROG` (UF2 bootloader) mode:** Either **(a)** disconnect USB-C, hold **`PROG`** (closest to USB-C), plug in USB-C, and hold for a few seconds until `BAOCHIP` mounts; or **(b)** while plugged in, hold **`PROG`**, tap **`RESET`** (farthest from USB-C), and keep holding **`PROG`** for a few seconds until `BAOCHIP` mounts. Copy all 3 `.uf2` files to `BAOCHIP` (run `sync` on Linux), then press `PROG` to boot.
+   - Release UF2s are signed with `DABAO_SIGNING_KEY` while leaving `boot1` untouched, so devchips remain unlocked and still accept local `devkey` builds.
 2. *(Optional for wireless BLE)* Flashing [`firmware/esp32-ble-bridge/`](firmware/esp32-ble-bridge/src/main.cpp) (`just deploy-esp32`, disconnecting `D2`/`PB14` while flashing) to an ESP32-WROOM-32 board for BLE GATT <-> UART2 bridging.
 
 ---
