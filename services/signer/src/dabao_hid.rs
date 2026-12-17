@@ -358,7 +358,7 @@ mod tests {
             let ch: ChallengeData = serde_json::from_slice(&ch_resp.payload).unwrap();
             let target_char =
                 pw_chars[(ch.round.saturating_sub(1) as usize) % pw_chars.len()].to_string();
-            let mut answer_dir = "U".to_string();
+            let mut answer_dir = "Skip".to_string();
             for (color, chars) in &ch.color_buckets {
                 if chars.iter().any(|c| c == &target_char) {
                     if let Some(dir) = ch.legend.get(color) {
