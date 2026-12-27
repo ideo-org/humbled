@@ -59,11 +59,15 @@ See the [hardware guide](docs/humbled/hardware/README.md) for wiring, pinouts, a
 
 ## The 1P* paper
 
+[![DOI](https://zenodo.org/badge/DOI/10.5281/zenodo.25626200.svg)](https://doi.org/10.5281/zenodo.25626200)
+
 The visual challenge-response protocol behind Humbled is published as a preprint with reproducible verification scripts:
 
 > **1P\*: Visual Challenge-Response Leakage Analysis, Retry-Escalating Protocol Specification, and a Hardware Feasibility Study**  
 > Hiro A.H · December 2026 · CC BY 4.0  
 > DOI: [https://doi.org/10.5281/zenodo.25626200](https://doi.org/10.5281/zenodo.25626200) · ORCID: [0009-0005-7786-9542](https://orcid.org/0009-0005-7786-9542)
+
+*Supersedes the original 1P paper ([doi:10.5281/zenodo.25687619](https://doi.org/10.5281/zenodo.25687619)).*
 
 The paper proves single-channel independence under independent challenge boards, derives exact dual-channel prefix mutual information leakage for a hidden legend, specifies a retry-escalating protocol with explicit anti-rollback profiles (`Path B`), and maps the design onto Baochip-1x hardware primitives alongside a bounded FSM model checker (`verify_1p_star_fsm.py`) and math harness (`reproduce_1p_star_math.py`).
 

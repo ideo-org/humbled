@@ -10,6 +10,7 @@
 	let activePaper = $state<'1p-star-paper' | '1p-star' | '1p'>('1p-star-paper');
 
 	const ZENODO_DOI_URL = 'https://doi.org/10.5281/zenodo.25626200';
+	const ONEP_ZENODO_DOI_URL = 'https://doi.org/10.5281/zenodo.25687619';
 	const GITHUB_ARCHIVE_URL = 'https://github.com/ideo-org/humbled/tree/main/docs/protocols/1p-star-paper';
 
 	/**
@@ -254,6 +255,12 @@
 				<div class="space-y-4">
 					<div class="p-4 rounded-xl bg-surface-container-lowest border border-outline-variant/60 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
 						<div class="space-y-1">
+							<div class="flex flex-wrap items-center gap-2">
+								<span class="px-2 py-0.5 rounded-full text-[10px] font-mono bg-surface-container text-on-surface-variant border border-outline-variant/60 font-semibold">
+									DOI 10.5281/zenodo.25687619
+								</span>
+								<span class="text-[11px] font-mono text-on-surface-variant">Superseded by 1P*</span>
+							</div>
 							<div class="text-sm font-bold text-on-surface">
 								The 1P Protocol: A Quantum-Resistant, Zero-Knowledge, Single-Letter Authentication System
 							</div>
@@ -261,15 +268,26 @@
 								Hiro · September 24, 2025 · 5 Pages (PDF)
 							</div>
 						</div>
-						<a
-							href="/docs/1p-whitepaper.pdf"
-							target="_blank"
-							rel="noopener noreferrer"
-							class="px-4 py-2 rounded-xl bg-primary-container hover:bg-primary text-on-primary-container font-mono text-xs font-semibold flex items-center gap-1.5 shrink-0 transition-colors"
-						>
-							<span>Open Full PDF</span>
-							<Icon name="open_in_new" class="w-3.5 h-3.5" />
-						</a>
+						<div class="flex flex-wrap items-center gap-2 shrink-0">
+							<a
+								href="/docs/1p-whitepaper.pdf"
+								target="_blank"
+								rel="noopener noreferrer"
+								class="px-4 py-2 rounded-xl bg-primary-container hover:bg-primary text-on-primary-container font-mono text-xs font-semibold flex items-center gap-1.5 transition-colors"
+							>
+								<span>Open Full PDF</span>
+								<Icon name="open_in_new" class="w-3.5 h-3.5" />
+							</a>
+							<a
+								href={ONEP_ZENODO_DOI_URL}
+								target="_blank"
+								rel="noopener noreferrer"
+								class="px-3.5 py-2 rounded-xl border border-outline-variant/70 bg-surface-container hover:border-primary/50 text-on-surface font-mono text-xs flex items-center gap-1.5 transition-colors"
+							>
+								<span>Zenodo Record</span>
+								<Icon name="open_in_new" class="w-3.5 h-3.5 text-primary" />
+							</a>
+						</div>
 					</div>
 
 					<div class="grid grid-cols-1 md:grid-cols-2 gap-4 text-xs leading-relaxed text-on-surface-variant">

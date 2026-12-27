@@ -117,9 +117,20 @@
 		<div class="bg-carbon-card border border-silicon-teal-dim rounded-lg p-5 lg:p-6 flex flex-col lg:flex-row lg:items-center justify-between gap-5">
 			<div class="space-y-1.5 max-w-3xl">
 				<div class="flex flex-wrap items-center gap-2">
-					<span class="font-mono text-[10px] px-2 py-0.5 rounded-xs bg-silicon-teal-tint text-silicon-teal border border-silicon-teal-dim font-semibold uppercase tracking-wider">
-						PUBLISHED PREPRINT · ZENODO DOI 10.5281/zenodo.25626200
-					</span>
+					<a
+						href={PAPER_DOI_URL}
+						target="_blank"
+						rel="noopener noreferrer"
+						class="inline-flex items-center overflow-hidden rounded-xs border border-silicon-teal-dim hover:border-silicon-teal font-mono text-[10px] leading-none transition-colors"
+						title="Open 1P* preprint record on Zenodo"
+					>
+						<span class="px-2 py-1 bg-carbon-elevated text-slate-body font-semibold uppercase tracking-wider border-r border-silicon-teal-dim">
+							DOI
+						</span>
+						<span class="px-2 py-1 bg-silicon-teal-tint text-silicon-teal font-semibold tabular-nums">
+							10.5281/zenodo.25626200
+						</span>
+					</a>
 					<span class="font-mono text-[11px] text-slate-muted">46 Pages · CC BY 4.0 · Dec 2026</span>
 				</div>
 				<h3 class="font-headline-sm text-body-md text-light-ink font-semibold">
