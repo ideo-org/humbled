@@ -2,7 +2,13 @@
 	import Footer from '#lib/components/Footer.svelte';
 	import Header from '#lib/components/Header.svelte';
 	import Icon from '#lib/components/Icon.svelte';
-	import { GITHUB_REPO_URL, SECURITY_EMAIL } from '#lib/data/landing.js';
+	import {
+		GITHUB_REPO_URL,
+		PAPER_ARCHIVE_URL,
+		PAPER_DOI_URL,
+		PAPER_PDF_PATH,
+		SECURITY_EMAIL
+	} from '#lib/data/landing.js';
 </script>
 
 <svelte:head>
@@ -104,6 +110,35 @@
 						rel="noopener noreferrer"
 					>
 						docs/humbled/threat-model.md
+					</a>
+				</div>
+				<div>
+					<span class="text-outline">1P* Research Paper (Zenodo): </span>
+					<a
+						class="text-secondary hover:text-primary hover:underline"
+						href={PAPER_DOI_URL}
+						target="_blank"
+						rel="noopener noreferrer"
+					>
+						doi:10.5281/zenodo.25626200
+					</a>
+					<span class="text-outline"> · </span>
+					<a
+						class="text-primary hover:underline"
+						href={PAPER_PDF_PATH}
+						target="_blank"
+						rel="noopener noreferrer"
+					>
+						PDF (46 pp.)
+					</a>
+					<span class="text-outline"> · </span>
+					<a
+						class="text-secondary hover:text-primary hover:underline"
+						href={PAPER_ARCHIVE_URL}
+						target="_blank"
+						rel="noopener noreferrer"
+					>
+						LaTeX &amp; FSM/Math Proofs
 					</a>
 				</div>
 			</div>

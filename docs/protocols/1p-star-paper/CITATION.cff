@@ -1,0 +1,20 @@
+cff-version: 1.2.0
+message: "If you reference this preprint or its verification scripts, please cite it as below."
+title: "1P*: Visual Challenge-Response Leakage Analysis, Retry-Escalating Protocol Specification, and a Hardware Feasibility Study"
+version: "1.0"
+date-released: "2026-12-25"
+authors:
+  - given-names: "Hiro"
+    family-names: "A.H"
+    email: "hiro@ideomind.org"
+    orcid: "https://orcid.org/0009-0005-7786-9542"
+keywords:
+  - visual authentication
+  - single-channel independence
+  - dual-channel leakage
+  - information-theoretic leakage
+  - retry escalation
+  - anti-rollback
+  - Baochip-1x
+  - Toeplitz extractor
+license: CC-BY-4.0

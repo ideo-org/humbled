@@ -1,6 +1,12 @@
 <script lang="ts">
 	import Icon from '#lib/components/Icon.svelte';
-	import { AUDIT_ODDS_ROWS, ENGINEERING_FIXES } from '#lib/data/landing.js';
+	import {
+		AUDIT_ODDS_ROWS,
+		ENGINEERING_FIXES,
+		PAPER_ARCHIVE_URL,
+		PAPER_DOI_URL,
+		PAPER_PDF_PATH
+	} from '#lib/data/landing.js';
 </script>
 
 <!-- 1P* PROTOCOL & PERMANENT ANTI-BRUTEFORCE DEFENSE -->
@@ -104,6 +110,53 @@
 			<div class="bg-carbon-card border border-hairline-border rounded-sm px-4 py-3 font-mono text-[12px] text-slate-body flex items-center gap-2">
 				<span class="w-1.5 h-1.5 rounded-full bg-alert-orange shrink-0"></span>
 				<span>15m / 1h Tamper Lockouts</span>
+			</div>
+		</div>
+
+		<!-- Published Zenodo 1P* Preprint & Reproducible Proofs -->
+		<div class="bg-carbon-card border border-silicon-teal-dim rounded-lg p-5 lg:p-6 flex flex-col lg:flex-row lg:items-center justify-between gap-5">
+			<div class="space-y-1.5 max-w-3xl">
+				<div class="flex flex-wrap items-center gap-2">
+					<span class="font-mono text-[10px] px-2 py-0.5 rounded-xs bg-silicon-teal-tint text-silicon-teal border border-silicon-teal-dim font-semibold uppercase tracking-wider">
+						PUBLISHED PREPRINT · ZENODO DOI 10.5281/zenodo.25626200
+					</span>
+					<span class="font-mono text-[11px] text-slate-muted">46 Pages · CC BY 4.0 · Dec 2026</span>
+				</div>
+				<h3 class="font-headline-sm text-body-md text-light-ink font-semibold">
+					1P*: Visual Challenge-Response Leakage Analysis, Retry-Escalating Protocol Specification, and a Hardware Feasibility Study
+				</h3>
+				<p class="font-body-sm text-body-sm text-slate-body">
+					Formalizes single-channel independence, exact dual-channel prefix mutual information, <code class="font-mono text-silicon-teal">Path B</code> anti-rollback profiles, and Baochip-1x feasibility alongside <code class="font-mono text-signal-gold">verify_1p_star_fsm.py</code> &amp; <code class="font-mono text-signal-gold">reproduce_1p_star_math.py</code>.
+				</p>
+			</div>
+			<div class="flex flex-wrap items-center gap-2.5 shrink-0 font-mono text-[12px]">
+				<a
+					href={PAPER_PDF_PATH}
+					target="_blank"
+					rel="noopener noreferrer"
+					class="inline-flex items-center gap-1.5 px-4 py-2 rounded-sm bg-silicon-teal text-obsidian-canvas font-semibold hover:opacity-90 transition-opacity"
+				>
+					<span>Read 46-Page PDF</span>
+					<Icon name="open_in_new" class="w-3.5 h-3.5" />
+				</a>
+				<a
+					href={PAPER_DOI_URL}
+					target="_blank"
+					rel="noopener noreferrer"
+					class="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-sm bg-carbon-elevated border border-hairline-border text-light-ink hover:border-silicon-teal/60 hover:text-silicon-teal transition-colors"
+				>
+					<span>Zenodo DOI</span>
+					<Icon name="open_in_new" class="w-3.5 h-3.5" />
+				</a>
+				<a
+					href={PAPER_ARCHIVE_URL}
+					target="_blank"
+					rel="noopener noreferrer"
+					class="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-sm bg-carbon-elevated border border-hairline-border text-slate-body hover:border-signal-gold/60 hover:text-signal-gold transition-colors"
+				>
+					<span>FSM &amp; Math Proofs</span>
+					<Icon name="open_in_new" class="w-3.5 h-3.5" />
+				</a>
 			</div>
 		</div>
 	</div>

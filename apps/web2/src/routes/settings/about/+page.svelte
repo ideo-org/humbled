@@ -7,7 +7,10 @@
 	import { desktopStore } from '#lib/stores/desktop.svelte.js';
 	import { deviceStore } from '#lib/stores/device.svelte.js';
 
-	let activePaper = $state<'1p-star' | '1p'>('1p-star');
+	let activePaper = $state<'1p-star-paper' | '1p-star' | '1p'>('1p-star-paper');
+
+	const ZENODO_DOI_URL = 'https://doi.org/10.5281/zenodo.25626200';
+	const GITHUB_ARCHIVE_URL = 'https://github.com/ideo-org/humbled/tree/main/docs/protocols/1p-star-paper';
 
 	/**
 	 * Version hierarchy in About.app:
@@ -63,6 +66,24 @@
 					>
 						Replay Story Intro →
 					</button>
+					<a
+						href="/docs/1p-star-protocol.pdf"
+						target="_blank"
+						rel="noopener noreferrer"
+						class="px-3.5 py-2 rounded-xl border border-primary/50 bg-primary/10 hover:bg-primary/20 text-primary font-mono text-xs font-semibold flex items-center gap-1.5 transition-colors whitespace-nowrap"
+					>
+						<span>1P* Paper PDF</span>
+						<Icon name="open_in_new" class="w-3.5 h-3.5" />
+					</a>
+					<a
+						href={ZENODO_DOI_URL}
+						target="_blank"
+						rel="noopener noreferrer"
+						class="px-3.5 py-2 rounded-xl border border-outline-variant/70 bg-surface-container hover:border-primary/50 text-on-surface font-mono text-xs flex items-center gap-1.5 transition-colors whitespace-nowrap"
+					>
+						<span>Zenodo DOI</span>
+						<Icon name="open_in_new" class="w-3.5 h-3.5 text-primary" />
+					</a>
 					<a
 						href="/docs/1p-whitepaper.pdf"
 						target="_blank"
@@ -134,7 +155,18 @@
 					</h2>
 				</div>
 
-				<div class="inline-flex rounded-xl border border-outline-variant/70 bg-surface-container-lowest p-1 font-mono text-xs shrink-0" role="tablist" aria-label="Whitepaper selection">
+				<div class="inline-flex flex-wrap rounded-xl border border-outline-variant/70 bg-surface-container-lowest p-1 font-mono text-xs shrink-0" role="tablist" aria-label="Whitepaper selection">
+					<button
+						type="button"
+						role="tab"
+						aria-selected={activePaper === '1p-star-paper'}
+						onclick={() => (activePaper = '1p-star-paper')}
+						class="px-3 py-1.5 rounded-lg transition-colors cursor-pointer {activePaper === '1p-star-paper'
+							? 'bg-primary/15 text-primary font-semibold'
+							: 'text-on-surface-variant hover:text-on-surface'}"
+					>
+						1P* Paper (Zenodo)
+					</button>
 					<button
 						type="button"
 						role="tab"
@@ -144,7 +176,7 @@
 							? 'bg-primary/15 text-primary font-semibold'
 							: 'text-on-surface-variant hover:text-on-surface'}"
 					>
-						1P* Spec (v1.0)
+						1P* Spec
 					</button>
 					<button
 						type="button"
@@ -160,7 +192,70 @@
 				</div>
 			</div>
 
-			{#if activePaper === '1p-star'}
+			{#if activePaper === '1p-star-paper'}
+				<div class="space-y-4">
+					<div class="p-4 rounded-xl bg-surface-container-lowest border border-primary/40 flex flex-col lg:flex-row lg:items-center justify-between gap-4">
+						<div class="space-y-1">
+							<div class="flex flex-wrap items-center gap-2">
+								<span class="px-2 py-0.5 rounded-full text-[10px] font-mono bg-primary/15 text-primary border border-primary/40 font-semibold">
+									DOI 10.5281/zenodo.25626200
+								</span>
+								<span class="text-[11px] font-mono text-on-surface-variant">CC BY 4.0 · v1.0</span>
+							</div>
+							<div class="text-sm sm:text-base font-bold text-on-surface">
+								1P*: Visual Challenge-Response Leakage Analysis, Retry-Escalating Protocol Specification, and a Hardware Feasibility Study
+							</div>
+							<div class="text-xs font-mono text-on-surface-variant">
+								Hiro A.H (ORCID 0009-0005-7786-9542) · December 25, 2026 · 46 Pages (PDF)
+							</div>
+						</div>
+						<div class="flex flex-wrap items-center gap-2 shrink-0">
+							<a
+								href="/docs/1p-star-protocol.pdf"
+								target="_blank"
+								rel="noopener noreferrer"
+								class="px-4 py-2 rounded-xl bg-primary-container hover:bg-primary text-on-primary-container font-mono text-xs font-semibold flex items-center gap-1.5 transition-colors"
+							>
+								<span>Open 46-Page PDF</span>
+								<Icon name="open_in_new" class="w-3.5 h-3.5" />
+							</a>
+							<a
+								href={ZENODO_DOI_URL}
+								target="_blank"
+								rel="noopener noreferrer"
+								class="px-3.5 py-2 rounded-xl border border-outline-variant/70 bg-surface-container hover:border-primary/50 text-on-surface font-mono text-xs flex items-center gap-1.5 transition-colors"
+							>
+								<span>Zenodo Record</span>
+								<Icon name="open_in_new" class="w-3.5 h-3.5 text-primary" />
+							</a>
+							<a
+								href={GITHUB_ARCHIVE_URL}
+								target="_blank"
+								rel="noopener noreferrer"
+								class="px-3.5 py-2 rounded-xl border border-outline-variant/70 bg-surface-container hover:border-primary/50 text-on-surface font-mono text-xs flex items-center gap-1.5 transition-colors"
+							>
+								<span>LaTeX &amp; Proofs</span>
+								<Icon name="open_in_new" class="w-3.5 h-3.5 text-primary" />
+							</a>
+						</div>
+					</div>
+
+					<div class="grid grid-cols-1 md:grid-cols-2 gap-4 text-xs leading-relaxed text-on-surface-variant">
+						<div class="p-4 rounded-xl bg-surface-container-lowest border border-outline-variant/50 space-y-2">
+							<div class="font-mono text-[11px] font-bold text-on-surface">Leakage &amp; Baochip-1x Feasibility Analysis</div>
+							<p>
+								Proves single-channel independence under independent challenge boards, derives exact dual-channel prefix mutual information for a hidden legend, specifies retry escalation with <code class="font-mono text-primary">Path B</code> anti-rollback profiles, and maps the design onto Baochip-1x primitives.
+							</p>
+						</div>
+						<div class="p-4 rounded-xl bg-surface-container-lowest border border-outline-variant/50 space-y-2">
+							<div class="font-mono text-[11px] font-bold text-on-surface">Reproducible FSM &amp; Math Proofs</div>
+							<p>
+								Accompanied by standalone Python 3 verification scripts (<code class="font-mono text-primary">verify_1p_star_fsm.py</code> bounded BFS model checker Suites A–F and <code class="font-mono text-primary">reproduce_1p_star_math.py</code>) plus SHA-256 checksums.
+							</p>
+						</div>
+					</div>
+				</div>
+			{:else if activePaper === '1p-star'}
 				<article class="prose prose-sm max-w-none text-on-surface-variant prose-headings:text-on-surface prose-strong:text-on-surface prose-code:text-primary prose-a:text-primary prose-th:text-on-surface prose-td:text-on-surface-variant">
 					<OnePStarSpecDoc />
 				</article>

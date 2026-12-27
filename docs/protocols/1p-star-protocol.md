@@ -1,6 +1,8 @@
 # 1P* Protocol Specification — Hardened Multi-Round Visual Authentication
 
 - **Version:** 1.0 (Implemented on Humbled v0.7+ / post-`95f2142`)
+- **Published Paper (Zenodo):** Hiro A.H (2026). *"1P\*: Visual Challenge-Response Leakage Analysis, Retry-Escalating Protocol Specification, and a Hardware Feasibility Study."* [https://doi.org/10.5281/zenodo.25626200](https://doi.org/10.5281/zenodo.25626200) (ORCID: [0009-0005-7786-9542](https://orcid.org/0009-0005-7786-9542))
+- **Preprint Archive & Verification Scripts:** [`1p-star-paper/`](1p-star-paper/) ([`1p_star_protocol.pdf`](1p-star-paper/1p_star_protocol.pdf), [`1p_star_protocol.tex`](1p-star-paper/1p_star_protocol.tex), [`verify_1p_star_fsm.py`](1p-star-paper/verify_1p_star_fsm.py), [`reproduce_1p_star_math.py`](1p-star-paper/reproduce_1p_star_math.py), [`CITATION.cff`](1p-star-paper/CITATION.cff), [`SHA256SUMS.txt`](1p-star-paper/SHA256SUMS.txt))
 - **Supersedes:** Base 1P Protocol ([`1p-whitepaper.pdf`](1p-whitepaper.pdf))
 - **Status:** Implemented & Verified
 - **Related Audit:** [Security Audit 001](../audit/v1/001-1p-protocol-security-audit.md) | [Remediation Verification 002](../audit/v1/002-1p-star-remediation-verification.md)
@@ -33,16 +35,27 @@ The original **1P (1-Letter Password)** protocol introduced a zero-knowledge, So
 
 ## 3. Core 1P* Mechanisms
 
-### 3.1 Multi-Hue Distractor Grid & Hardware TRNG Subset Legend (`generate_1p_star_legend`)
+### 3.1 General $M$-Hue Distractor Grid & Hardware TRNG Bijective Legend (`generate_1p_star_legend`)
 
-In every round $r \in \{1, \dots, n\}$, the Verifier draws fresh entropy from `DabaoTrng` (NIST SP 800-90B continuous health checks) to select **4 active colors** from the 16-hue palette (`ALL_1P_STAR_COLORS`, plus `black` / `white` / `navy` and optional `cvd_safe` confusable-pair exclusion) and maps them bijectively onto $\{\text{U}, \text{D}, \text{L}, \text{R}\}$:
+At the protocol level, 1P\* does **not** fix the visual palette size to a single constant. Instead, a deployment configures a palette $\mathcal{C}$ of size $M = |\mathcal{C}| \ge 4$ (for example, $M = 12$, $M = 16$ in Humbled's current `ALL_1P_STAR_COLORS`, or $M = 16 + c$ when user-defined `custom_*` colors are added).
 
-$$\pi_r : \{c_{i_1}, c_{i_2}, c_{i_3}, c_{i_4}\} \xrightarrow{\text{TRNG random bijection}} \{\text{U}, \text{D}, \text{L}, \text{R}\}, \quad \pi_r(c_{\text{other}}) = \pi_r(\text{absent}) = \text{S}$$
+In every round $r \in \{1, \dots, n\}$, the Verifier draws fresh entropy from `DabaoTrng` (NIST SP 800-90B continuous health checks) to select an active subset $\mathcal{A}_r \subset \mathcal{C}$ of **4 distinct active hues** and maps them **bijectively (1:1)** onto $\{\text{U}, \text{D}, \text{L}, \text{R}\}$:
 
-- **`11,880` Per-Round Legend Combinations ($P(12, 4)$):** With `3×` more visual hues (`12`) scattered across the 64 tiles than active entries (`4`) in the round legend, an observer cannot deduce color-to-direction mappings across `2–3` surveillance sessions.
-- **Exact $1/5$ Probability Parity & Anti-Skip-Spam Quota:** Each of the `4` active legend hues holds **`13` characters** (`52` total -> `20.31%` per direction `U/D/L/R`), while the **`8` unmapped distractor hues hold `12` characters** (`18.75%` unmapped-color `Skip` rate $\le 1/5$). Furthermore, `SignerInner::generate_guarded_1p_star_round` enforces an explicit Skip quota per session (`<= floor(total_rounds / 2)`) and re-draws with `DabaoTrng` whenever needed so **no multi-round session can ever be solved by all-`Skip` (`0%` Skip-spam success rate)** — eliminating any statistical shortcut below the uniform SHA-like $5^{-n}$ difficulty floor.
-- **Spatial Interleaving (`ChallengeGrid.svelte`):** All `12` visual hues are interleaved in TRNG grid order across `Honeycomb`, `Radar Dial`, `Orbital`, `Spiral`, and `Matrix` with **no** quadrant clustering (`UP/DOWN/LEFT/RIGHT` boxes removed).
+$$\pi_r : \mathcal{A}_r = \{c_{i_1}, c_{i_2}, c_{i_3}, c_{i_4}\} \xrightarrow{\text{TRNG bijection}} \{\text{U}, \text{D}, \text{L}, \text{R}\}, \qquad \pi_r(c_{\text{other}}) = \pi_r(\text{absent}) = \text{S}$$
+
+- **General Per-Round Legend Space:** For palette size $M$, there are $P(M, 4) = \frac{M!}{(M-4)!}$ distinct color-to-direction bijections:
+  - $M = 4$ (baseline 1P): $P(4, 4) = 24$
+  - $M = 12$: $P(12, 4) = 11{,}880$
+  - $M = 16$ *(Humbled reference default)*: $P(16, 4) = \mathbf{43{,}680}$
+  - $M = 20$: $P(20, 4) = 116{,}280$
+  - $M = 24$: $P(24, 4) = 255{,}024$
+- **Uniform Bucket Distribution (No Bucket-Size Leak) & Skip-Parity Rejection Sampling:** All $G$ grid characters (e.g., $G = 64$) are distributed **uniformly across all $M$ hues** ($\lfloor G/M \rfloor$ or $\lceil G/M \rceil$ tiles per hue; exact `4` tiles/hue when $M = 16, G = 64$). Because every hue has identical cardinality, **an observer viewing the grid without the legend cannot distinguish active hues from unmapped distractor hues by bucket size**. To restore near-uniform `~1/5` `Skip` probability despite the larger fraction of unmapped hues ($\frac{M-4}{M}$), `SignerInner::generate_guarded_1p_star_round` uses TRNG rejection sampling (accepting a non-decoy `expected == "S"` draw with probability $1/5$, up to 32 TRNG iterations) and enforces an explicit session Skip quota (`<= floor(total_rounds / 2)`) so **no multi-round session can ever be solved by all-`Skip` (`0%` Skip-spam success rate)**.
+- **Spatial Interleaving (`ChallengeGrid.svelte`):** All $M$ visual hues are interleaved in TRNG grid order across `Honeycomb`, `Radar Dial`, `Orbital`, `Spiral`, and `Matrix` with **no** quadrant clustering (`UP/DOWN/LEFT/RIGHT` boxes removed).
 - **Color-Neutral Keypad (`DirectionPad.svelte`):** Directional controls remain strictly monochrome so no key reveals a hue under camera surveillance.
+- **Dual Legend Delivery Modes (Enclave-Sealed vs. Ephemeral Rotated):**
+  1. **Enclave-Sealed Mode (`enclave-sealed`, Humbled onboarded production default):** At onboarding, the user picks a 4-color bijective legend $\pi_{\text{user}}$ once and memorizes it. It is sealed inside the Verifier and **never transmitted on the wire or rendered on screen** — `services/signer/src/lib.rs` explicitly calls `data.legend.clear()` on both real rounds (`line 537`) and shadow sessions (`lines 1637, 1981`), and `get_auth_policy()` omits stored `palette_colors` (`None`). The frontend likewise keeps `this.legend = null` outside mock mode (`apps/web2/src/lib/stores/challenge.svelte.ts:162`). Even a full single-session screen+hand observer cannot invert $\pi_{\text{user}}$ from the frame.
+  2. **Ephemeral Rotated Mode (pre-onboarding / mock / sandbox):** The Verifier samples a fresh TRNG bijection $\pi_r$ per round via `generate_1p_star_legend` and populates `ChallengeData.legend` for zero-memorization display.
+  - *Implementation architecture note:* In Humbled today, `ChallengeData` assembly and `data.legend.clear()` enforcement run in `services/signer/src/lib.rs` (host-side signer service); `lib/xous-core/apps-dabao/humbled-enclave/src/` contains no `ChallengeData`, `legend`, or `color_buckets` logic.
 
 ### 3.2 Arbitrary-Length Passwords with Cyclic Indexing & Decoy Rounds
 
@@ -101,7 +114,7 @@ $$\text{delay}(k) = \min\big(60\text{s},\; t_{\text{base}} \cdot 2^{\min(k, 6)}\
 1. **Aggressive Single-Session Lock (`SignerError::Busy`):** Only one active challenge session may exist at any moment (`services/signer/src/lib.rs:885-898, 1057-1060`). Parallel cracking is impossible, while clean in-session round progression stays frictionless (`check_admission_for_round`).
 2. **Geometric Escalation Bound (Lifetime Guarantee, Zero Time-Reset):** Because each failed guess permanently raises the required round count $n_k = \max(2, L) + (k - 1)$ with **no 24-hour reset**, any sequence of attacks (fast or arbitrarily slow over years) converges irreversibly to $30$ rounds ($5^{30} \approx 9.31 \times 10^{20}$ combinations), bounding cumulative lifetime success probability to a small geometric sum:
    $$\sum_{k=1}^{30 - n_{\text{base}}} 5^{-(n_{\text{base}} + k - 1)} < \frac{5^{-n_{\text{base}}}}{1 - 1/5} = \frac{5}{4} \cdot 5^{-n_{\text{base}}}$$
-3. **Guarded Skip-Round & Multi-Hue Ambiguity Amplification:** On every round, `Skip (S)` preserves **`<= 20%` probability parity** (`18.75%` unmapped rate across `8` unmapped hues out of `12`, vs `13` chars / `20.31%` per cardinal bucket), yielding **`42+` surviving candidates** per `Skip` round and `$11,880$` possible per-round legends ($P(12,4)$) against partial observation — while `SignerInner::generate_guarded_1p_star_round` enforces `max_skips = floor(total_rounds / 2)` via hardware TRNG re-iteration so **all-`Skip` guessing succeeds `0%` of the time**.
+3. **Guarded Skip-Round & Multi-Hue Ambiguity Amplification:** On every round, the uniform $M$-hue grid hides active hues from bucket-size inspection, while guarded TRNG rejection sampling preserves near-uniform `<= 20%` `Skip` parity and enforces `max_skips = floor(total_rounds / 2)` so **all-`Skip` guessing succeeds `0%` of the time**. With $M = 16$ hues, each round admits $P(16,4) = 43{,}680$ color-to-direction legends (or $5{,}241{,}600$ with optional bijective Action–Symbol Indirection $\sigma \in S_5$; see Section 3.6).
 
 | Passphrase Profile ($n_{\text{base}}$) | Attempt #1 Hit Odds | Total **Lifetime** Win Ceiling *(Any Speed or Multi-Year Slow Drip)* | Step-Down Path From `30` Rounds *(Per Cleared Session)* | Escalation Saturation Ceiling |
 |---|---|---|---|---|
@@ -112,13 +125,47 @@ $$\text{delay}(k) = \min\big(60\text{s},\; t_{\text{base}} \cdot 2^{\min(k, 6)}\
 
 - **Lost-Device Alerting & SLA:** Every failed attempt logs `[SECURITY ALERT] BRUTEFORCE_ATTEMPT` / `BRUTEFORCE_LOCKOUT` telemetry (surfaced in the `/` desktop & `/settings` alerts). Because escalation never decays back to baseline with time, attackers cannot wait out `24h` windows to bypass it (`< 5%` to `< 0.04%` lifetime cap before latching $5^{30}$), while legitimate owners clear back down via exponential step-down (`30 -> 10 -> 5 -> 3 -> 2`). Operators should revoke lost SSH keys as soon as possible.
 
+### 3.6 Optional Security Layer: Bijective Action–Symbol Indirection ($\sigma \in S_5$)
+
+In **default mode**, physical/on-screen keys use the familiar 1:1 binding `↑→U`, `↓→D`, `←→L`, `→→R`, `X→S` so users have zero extra memorization burden. However, under default binding, an observer watching a user's fingers or capturing raw keystrokes learns a 1-bit **role leak**: pressing any arrow proves the round is *not* a decoy and the secret lies in an active hue, whereas pressing `X` (`Skip`) proves the secret is absent or unmapped.
+
+For higher-security deployments, 1P\* defines an **optional, strictly bijective input-key permutation** over any 5 physical or custom keys $\mathcal{K} = \{k_1, k_2, k_3, k_4, k_5\}$ (standard arrows + `X`, or 5 arbitrary custom keys):
+
+$$\sigma : \mathcal{K} \xrightarrow{\text{bijection}} \{\text{U}, \text{D}, \text{L}, \text{R}, \text{S}\}$$
+
+- **`Skip` Is Just Another Peer Role:** Because $\sigma$ is a bijection over **all 5 roles**, an arrow key can encode `Skip` (`S`), and the `Skip` key (`X`) can encode a real cardinal direction (`U/D/L/R`).
+- **$120\times$ Expanded Mapping Space:** Composing $\pi_r$ with $\sigma$ multiplies the full color-to-key space by $5! = 120$:
+  $$|\Pi_{\text{full}}| = P(M, 4) \times 5! = 120 \cdot \frac{M!}{(M - 4)!}$$
+  At $M = 16$, this gives **$43{,}680 \times 120 = 5{,}241{,}600$** distinct color-to-key mappings per round.
+- **Exact $5^{-n}$ Brute-Force Preservation:** Because $\sigma$ is strictly 1:1 (bijective, never many-to-one), blind guessing odds remain exactly $1/5$ per round ($5^{-n}$ across $n$ rounds).
+- **Key-Placement Models (Security vs. UX Tradeoff):** *(Protocol specification — not yet enabled in the default Humbled client/enclave build.)*
+
+| Indirection Mode | Stops Hand-CCTV / Keylogger? | Stops Compromised Host / Wire? | Stops Single-Session Screen+Hand Video? | UX Cost |
+|---|---|---|---|---|
+| **Default (fixed `↑↓←→X`)** | Partial (no hue known) | No (wire sees `"S"`) | No | None |
+| **A. Client-side custom keys** | Yes (without legend) | No (client sends `"U/D/L/R/S"`) | No | Low |
+| **B. Verifier TRNG $\sigma_r$ (raw `k_i` on wire)** | **Yes** (0-bit role leak) | **Yes** (wire sees opaque `k_i`) | No (if legend & finger share frame) | Low |
+| **C. Verifier private $\sigma_{\text{user}}$ (unrendered)** | **Yes** | **Yes** | **Yes** (single session) | Medium (memorize 5 keys) |
+| **D. Hybrid ($\pi_r$ TRNG + private $\sigma_{\text{user}}$)** | **Yes** | **Yes** | **Strongest** | Medium |
+
+### 3.7 Zero-Leakage Color-Vision Deficiency (CVD) Adaptation
+
+A naive accessibility fix—shrinking the palette to only 4–6 CVD-safe hues—visibly announces that the user has CVD and collapses $P(M, 4)$ from $43{,}680$ down to $24\text{–}360$.
+
+1P\* adapts **without shrinking $\mathcal{C}$ or altering public tile statistics** (implemented in `crates/protocol/src/lib.rs` via `is_cvd_confusable` and `cvd_safe`):
+
+1. **Invariant Full Palette:** All $M$ hues remain present with identical uniform tile counts ($\lfloor G/M \rfloor$ or $\lceil G/M \rceil$ per hue) and TRNG-shuffled positions.
+2. **Symmetric Confusability Relation ($\sim_{\text{CVD}}$):** Defines pairs of hues that are hard to distinguish under common deuteranopia/protanopia/tritanopia profiles (e.g., `red`–`green`, `blue`–`purple`–`indigo`–`navy`, `orange`–`red`–`yellow`, `lime`–`yellow`–`green`, `coral`–`orange`–`pink`–`red`, `brown`–`red`–`green`–`orange`, `magenta`–`pink`–`purple`, `green`–`teal`, `sky`–`teal`, `black`–`slate`, `navy`–`slate`).
+3. **Secret Target-Tile Swap:** On a non-decoy round, if `target_char` lands on an unmapped (`Skip`) hue $c_t$ that is confusable with any active legend hue $a \in \mathcal{A}_r$ ($c_t \sim_{\text{CVD}} a$), the Verifier silently swaps `target_char`'s color slot with a TRNG-chosen tile whose hue is either active or non-confusable with every active hue.
+4. **Honest Residual-Bias Caveat:** Single-shot visual histograms and hue sets are **100% invariant**. However, if a Bayesian adversary *knows* `cvd_safe = true` and observes many rounds, tiles carrying unmapped hues confusable with $\mathcal{A}_r$ have slightly reduced prior probability of holding `target_char` on non-decoy rounds. Pairing `cvd_safe` with cyclic multi-character indexing, decoy rounds, and optional $\sigma$ indirection (plus future dual texture/shape encoding) mitigates this residual prior.
+
 ---
 
 ## 4. Wire & REST Extensions
 
 ### 4.1 `ChallengeData` (`Opcode::GetChallenge = 0x07`, `Opcode::ClaimDeviceCode = 0x17`)
 
-Adds per-round `legend` (3 active hues out of 12) and `color_buckets` across all 12 hues without revealing `target_char`, password length, or decoy status:
+Returns `color_buckets` across all $M$ hues (example below shows 12 hues; Humbled default uses $M = 16+$) without revealing `target_char`, password length, or decoy status. **In onboarded `enclave-sealed` mode, `legend` is ALWAYS empty (`{}`) — never exposed on the wire or screen.** The populated `legend` example below applies only to pre-onboarding / mock / ephemeral-rotated flows:
 
 ```json
 {
@@ -143,12 +190,7 @@ Adds per-round `legend` (3 active hues out of 12) and `color_buckets` across all
     "purple": "#A855F7", "orange": "#F97316", "cyan": "#06B6D4", "pink": "#EC4899",
     "lime": "#84CC16", "indigo": "#818CF8", "teal": "#14B8A6", "coral": "#FB7185"
   },
-  "legend": {
-    "purple": "L",
-    "cyan": "U",
-    "coral": "R",
-    "skip": "S"
-  },
+  "legend": {},  // ALWAYS {} in onboarded enclave-sealed mode; populated only in pre-onboarding/mock ephemeral-rotated mode: {"purple":"L","cyan":"U","coral":"R","lime":"D","skip":"S"}
   "directions": ["U", "D", "L", "R", "S"],
   "timeout_remaining_secs": 180,
   "payload_digest": "...",
@@ -176,8 +218,10 @@ HTTP REST counterparts on both `humbled-agent` (`apps/agent/src/http_bridge.rs`)
 | **Default SSH Challenge Keyspace** | $5^1 = 5$ (fixed single round) | **Variadic starting at $2$ rounds** ($\max(2, L) + f_{\text{recent}}$, up to $5^{30}$) at `30s/round` default |
 | **Brute-Force User Alerts** | Silent until fail-closed | Real-time `[SECURITY ALERT] BRUTEFORCE_ATTEMPT` / `BRUTEFORCE_LOCKOUT` telemetry & UI banners |
 | **Default Admin/Config Keyspace** | $5^1 = 5$ | $5^6 = 15,625$ minimum, escalating to $5^{30}$ on failures |
-| **Grid Hues vs. Legend Keys** | Static 1:1 (`4` hues = `4` legend entries; `4!` = 24) | **`12` visual hues**, `4` active rotated legend keys (**`11,880`** round legends), `8` unmapped `Skip` hues (`<= 20%` parity) |
-| **Skip (`S`) Triggers** | Absent character only | Both **absent character** AND **unmapped tile color** (`18.75% <= 20%` parity, capped at `floor(rounds / 2)` -> `0%` all-`Skip` spam) |
+| **Grid Hues vs. Legend Keys** | Static 1:1 (`4` hues = `4` legend entries; `4!` = 24) | **Parameterizable $M$ hues** ($M=16$ default -> **$43{,}680$** legends; uniform bucket counts); optional **$\sigma \in S_5$** key indirection (**$5{,}241{,}600$** maps) |
+| **Skip (`S`) Triggers** | Absent character only | Both **absent character** AND **unmapped tile color** (rejection-sampled to `<= 20%` parity, capped at `floor(rounds / 2)` -> `0%` all-`Skip` spam) |
+| **Input Key-to-Role Binding** | Fixed `↑↓←→` vs. `X` (leaks decoy/presence) | Default `↑↓←→X`; **optional bijective $\sigma \in S_5$** (arrow can mean `Skip`, `X` can mean direction) |
+| **CVD Accessibility** | None / naive palette shrink | **Invariant $M$-hue palette** + secret target-tile swap against $\sim_{\text{CVD}}$ |
 | **Spatial Clustering / Quadrant Leaks** | Colored direction clusters | Shuffled mosaic order across all 5 visualizations (`ChallengeGrid.svelte`) |
 | **Keypad Color Leakage** | Color-coded direction buttons | Strictly monochrome / color-neutral buttons |
 | **Concurrency & Lockout** | Flat `2s`, unlimited retries | Single active session lock (`Busy`), exponential backoff (`2s..60s`) + `15m`/`30m`/`1h` lockouts |

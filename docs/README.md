@@ -40,7 +40,8 @@ Brand and hardware marks live in [`assets/`](../assets/).
 - **[Reference Reuse & Provenance](humbled/reference-reuse.md)** — Upstream provenance notes
 
 ### Protocols (`docs/protocols/`)
-- **[1P\* Protocol Specification](protocols/1p-star-protocol.md)** — Hardened multi-round visual authentication (`12`-hue mosaic, `4`-active legend, Skip quota, zero-time-reset escalation)
+- **[1P\* Protocol Specification](protocols/1p-star-protocol.md)** — Hardened multi-round visual authentication (`M`-hue mosaic, `4`-active legend, Skip quota, zero-time-reset escalation)
+- **[1P\* Research Paper (Zenodo)](https://doi.org/10.5281/zenodo.25626200)** & **[Local Preprint Archive](protocols/1p-star-paper/)** — *"1P\*: Visual Challenge-Response Leakage Analysis, Retry-Escalating Protocol Specification, and a Hardware Feasibility Study"* (46-page [PDF](protocols/1p-star-paper/1p_star_protocol.pdf), [LaTeX](protocols/1p-star-paper/1p_star_protocol.tex), [FSM checker](protocols/1p-star-paper/verify_1p_star_fsm.py) & [math proofs](protocols/1p-star-paper/reproduce_1p_star_math.py))
 - **[1P Whitepaper (PDF)](protocols/1p-whitepaper.pdf)** — Base 1P protocol paper (superseded by `1P*`)
 - **[HMBL Wire Framing Protocol](protocols/protocol.md)** — Binary framing, opcodes, and Multi-P cyclic indexing
 - **[v1.1.0 BLE GATT Specification](protocols/v1.1.0-ble-spec.md)** — Wireless Web Bluetooth bridge & `HMBL1:` paste fallback

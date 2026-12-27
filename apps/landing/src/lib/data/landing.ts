@@ -186,6 +186,9 @@ export interface FaqItem {
 export const GITHUB_REPO_URL = 'https://github.com/ideo-org/humbled';
 export const APP_URL = 'https://app.humbled.ideomind.org';
 export const LANDING_URL = 'https://humbled.ideomind.org';
+export const PAPER_PDF_PATH = '/docs/1p-star-protocol.pdf';
+export const PAPER_DOI_URL = 'https://doi.org/10.5281/zenodo.25626200';
+export const PAPER_ARCHIVE_URL = `${GITHUB_REPO_URL}/tree/main/docs/protocols/1p-star-paper`;
 export const DEMO_YOUTUBE_ID = 'w9eCtHI3tt8';
 export const DEMO_YOUTUBE_URL = 'https://youtu.be/w9eCtHI3tt8';
 export const SECURITY_EMAIL = 'security@ideomind.org';

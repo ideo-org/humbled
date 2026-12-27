@@ -1,6 +1,12 @@
 <script lang="ts">
 	import HumbledLogo from '#lib/components/HumbledLogo.svelte';
-	import { APP_URL, GITHUB_REPO_URL, SECURITY_EMAIL } from '#lib/data/landing.js';
+	import {
+		APP_URL,
+		GITHUB_REPO_URL,
+		PAPER_DOI_URL,
+		PAPER_PDF_PATH,
+		SECURITY_EMAIL
+	} from '#lib/data/landing.js';
 </script>
 
 <footer class="w-full bg-obsidian-canvas border-t border-hairline-border">
@@ -55,6 +61,12 @@
 				</a>
 				<a class="text-slate-body hover:text-light-ink transition-colors" href="/#audits">
 					Security Audits
+				</a>
+				<a class="text-slate-body hover:text-light-ink transition-colors" href={PAPER_PDF_PATH} target="_blank" rel="noopener noreferrer">
+					1P* Paper (PDF)
+				</a>
+				<a class="text-slate-body hover:text-light-ink transition-colors" href={PAPER_DOI_URL} target="_blank" rel="noopener noreferrer">
+					Zenodo DOI
 				</a>
 				<a class="text-slate-body hover:text-light-ink transition-colors" href="/llms.txt" target="_blank" rel="noopener noreferrer">
 					/llms.txt

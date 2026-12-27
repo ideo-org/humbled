@@ -1,0 +1,267 @@
+### COMMAND 1: python3 reproduce_1p_star_math.py
+================================================================================================
+1P* Numerical Reproducibility & Assertion Harness (reproduce_1p_star_math.py v1.0)
+================================================================================================
+
+[1] Palette-Size Analysis (Prop. 3.1 & Table 6; 95 = r*(q+1) + (M-r)*q)
+  M= 4 (95=3*24+1*23): P(4,4)=    24 ( 4.58 b) | RandSkip= 0.00% | FixedMaxSkip= 0.00% (no SKIP class) | FixedMaxMapped=25.26% (24/95 > 25.00%)
+  M= 5 (95=0*20+5*19): P(M,4)=   120 ( 6.91 b) | RandSkip=20.00% | FixedMaxSkip=20.00% (19/95) | AllSkip(4/6)= 0.160% /  0.0064%
+  M= 6 (95=5*16+1*15): P(M,4)=   360 ( 8.49 b) | RandSkip=33.33% | FixedMaxSkip=33.68% (32/95) | AllSkip(4/6)= 1.235% /  0.1372%
+  M= 8 (95=7*12+1*11): P(M,4)= 1,680 (10.71 b) | RandSkip=50.00% | FixedMaxSkip=50.53% (48/95) | AllSkip(4/6)= 6.250% /  1.5625%
+  M=12 (95=11*8+1*7): P(M,4)=11,880 (13.54 b) | RandSkip=66.67% | FixedMaxSkip=67.37% (64/95) | AllSkip(4/6)=19.753% /  8.7791%
+  M=16 (95=15*6+1*5): P(M,4)=43,680 (15.41 b) | RandSkip=75.00% | FixedMaxSkip=75.79% (72/95) | AllSkip(4/6)=31.641% / 17.7979%
+
+[2] Balanced r-to-1 Legend-Space Scaling (Prop. 3.2)
+  r=1 (M= 5, 95=0*20+5*19): |Pi_r| =           120 ( 6.91 bits)
+  r=2 (M=10, 95=5*10+5*9): |Pi_r| =       113,400 (16.79 bits)
+  r=3 (M=15, 95=5*7+10*6): |Pi_r| =   168,168,000 (27.33 bits)
+
+[3] Binary Toeplitz 2-Universal Extractor, Strong LHL & DRBG Budget (Rem. 5.1)
+  Exact 2-universality verified on (n=4, m=3) | Production: n_in=1024 b -> m=256 b, |S|=1279 b (160 B), k_raw=512 b -> delta_seed = 2^-129
+  DRBG_board budget: 400 B/call (100 u32 words = 94 draws + 6 spares; Pr[>=1 rej]=4.651955e-07 exact [union sum 4.651956e-07, generic UB 1.04e-06]; Pr[refill >=7 rej]=1.43e-48 exact <= 3.85e-44 Binom UB)
+  DRBG_board calls : 10^5 sat. 30-rd sessions = 3,000,000 calls (>=2 periodic reseeds @ 2^20; unbiased refill on >6 rejections)
+
+[4] Exact Dual-Channel Mutual Information & Asymptotic Bounds (Thm. 5.3, unif. prior)
+  q= 1: Exact I =  0.000 b | asymp_lb= 0.00 b | (q-1)log2(5)= 0.00 b
+  q= 2: Exact I =  0.722 b | asymp_lb= 0.00 b | (q-1)log2(5)= 2.32 b
+  q= 3: Exact I =  1.963 b | asymp_lb= 0.06 b | (q-1)log2(5)= 4.64 b
+  q= 4: Exact I =  3.573 b | asymp_lb= 2.38 b | (q-1)log2(5)= 6.97 b
+  q= 5: Exact I =  5.438 b | asymp_lb= 4.70 b | (q-1)log2(5)= 9.29 b
+  q= 6: Exact I =  7.474 b | asymp_lb= 7.02 b | (q-1)log2(5)=11.61 b
+  q= 8: Exact I = 11.834 b | asymp_lb=11.67 b | (q-1)log2(5)=16.25 b
+  q=16: Exact I = 30.247 b | asymp_lb=30.24 b | (q-1)log2(5)=34.83 b
+  q=20: Exact I = 39.532 b | asymp_lb=39.53 b | (q-1)log2(5)=44.12 b
+  q=30: Exact I = 62.751 b | asymp_lb=62.75 b | (q-1)log2(5)=67.34 b
+  m=1 wrap queries same pos: E[F_m] = 18.0000
+  m=2 wrap queries same pos: E[F_m] = 3.4468
+  m=3 wrap queries same pos: E[F_m] = 0.6600
+  m=4 wrap queries same pos: E[F_m] = 0.1264
+  m=5 wrap queries same pos: E[F_m] = 0.0242
+  m=6 wrap queries same pos: E[F_m] = 0.0046
+
+[5] Multi-Session Exact 19-Term Inclusion-Exclusion vs. Indep. Approx. (Prop. 5.5)
+  n_obs=6, m=3 (known pi): exact=  1.56% | indep_approx=  1.88% | diff=-0.316 pp
+  n_obs=6, m=4 (known pi): exact= 46.44% | indep_approx= 46.82% | diff=-0.383 pp
+  n_obs=6, m=5 (known pi): exact= 86.45% | indep_approx= 86.48% | diff=-0.031 pp
+  n_obs=6, m=6 (known pi): exact= 97.26% | indep_approx= 97.26% | diff=-0.002 pp
+  Mixed [6,6,6,2,2,2]: pos0..2 exact=98.62% | pos3..5 exact=0.0003% (indep=0.0027%)
+  Offline Hamming-1 (n_obs=6, m=2): [3.666818e-02, 3.906729e-02]
+  Offline Hamming-6 (n_obs=6, m=2): [2.430725e-09, 4.950731e-07]
+
+[6] Active Chosen-Display Query Complexity (Prop. 2.1)
+  Balanced 5-way adaptive (known pi): ceil(log_5(95)) = 3; 4-rd SSH = 9.29 b | 2-hue binary: 7
+
+[7] Blind Guessing Exact Geometric Median (Thm. 5.6)
+  n= 4: m_med_exact = 433 (vs (ln 2)*5^n = 4.3322e+02)
+  n= 6: m_med_exact = 10,831 (vs (ln 2)*5^n = 1.0830e+04)
+  n=16: m_med_exact = 105,765,866,174 (vs (ln 2)*5^n = 1.0577e+11)
+  n=20: m_med_exact = 66,103,666,358,943 (vs (ln 2)*5^n = 6.6104e+13)
+  n=30: m_med_exact = 645,543,616,786,548,224,667 (vs (ln 2)*5^n = 6.4554e+20)
+
+[8] Frozen-State Dictionary Bounds: Pre-Committed vs. Board-Adaptive (Thm. 5.7)
+  Monochrome-hue counterexample (n=30): Pr[Acc|P*=P_act]=20.00% vs. p_rand(30)=0.8333% (24.00x)
+  Minimal n=2, M=2 counterexample     : pre_exact=0.040000 vs. adapt_exact=0.051999 (1.300x; UB=0.100000) | pre_total=0.060002 vs. adapt_total=0.072001 (1.200x)
+  Alnum-62 greedy-max adaptive coll.  : E[m_max]=14.7628 | exact ratio over 5^-n: 1.39x (n=16), 1.72x (n=20), 3.97x (n=30; k=5 term alone 1.56x)
+  Wrap-around L=1, n=2 (unif. P) break: E[D]=19, Var(D)=722/47 -> Pr[Accept] >= 757/18800 (0.040266) > 1/25 (0.040000)
+  n= 4: p_rand=2.4000% | T_fr=35.02 | T_sa=38.76 | FP_fr/sa=62.15%/36.61% | H_pre= 3.91b | H_adapt= 6.97b | r_ind_pre=1.02x
+  n= 6: p_rand=1.2928% | T_fr=50.68 | T_sa=51.80 | FP_fr/sa=33.59%/25.44% | H_pre= 7.66b | H_adapt=11.61b | r_ind_pre=1.04x
+  n=16: p_rand=0.8357% | T_fr=60.44 | T_sa=60.44 | FP_fr/sa=19.22%/19.19% | H_pre=30.25b | H_adapt=34.83b | r_ind_pre=1.10x
+  n=20: p_rand=0.8336% | T_fr=60.49 | T_sa=60.49 | FP_fr/sa=19.16%/19.15% | H_pre=39.53b | H_adapt=44.12b | r_ind_pre=1.13x
+  n=30: p_rand=0.8333% | T_fr=60.50 | T_sa=60.50 | FP_fr/sa=19.15%/19.15% | H_pre=62.75b | H_adapt=67.34b | r_ind_pre=1.21x
+
+[9] Dynamic Escalating Cost, Recovery & Worked VAULT Typo Trace (Thm. 5.8, Tabs. 11 & 13)
+  SSH  : blind=1.55e+05/1.07e+05y | pre=0.193%/5.94% | E[att]=58.86 | E[boot]=0.50h (max 1.04h) | rec=69 rds (2.3m) | p^n=72.4/85.1%
+  ADMIN: blind=1.81e+09/1.26e+09y | pre=0.008%/4.13% | E[att]=60.01 | E[boot]=9.58h (max 19.57h) | rec=85 rds (42.5m) | p^n=66.8/81.8%
+  VAULT: blind=1.06e+17/7.36e+16y | pre=0.008%/4.96% | E[att]=60.01 | E[boot]=56.74h (max 116.67h) | rec=101 rds (202.0m) | p^n=54.5/74.0%
+  VAULT typo trace: 1st slip -> f=1, n=7, boot=14m | 2nd slip -> f=2, n=9, boot=18m | 6 aborts -> 114.0m
+
+[10] Metadata Leakage Upper Bounds (Sec. 6.2)
+  SSH  : 13 distinct n values -> H(n) <= 3.70 b
+  ADMIN: 15 distinct n values -> H(n) <= 3.91 b
+  VAULT: 22 distinct n values -> H(n) <= 4.46 b
+  Full (f, d, tier): 126 tuples -> <= 6.98 b
+
+[11] Baochip-1x OWC Upper Bound (C_OWC=10,000/word), C_data Sensitivity & Cl.2 Wear (Table 15)
+  K= 1 (  32 B), E=  1:    10,000 OWC ceiling | ~  3,333 Cl.1 (~  0.9 y@10/d)
+  K=16 ( 512 B), E=  1:   160,000 OWC ceiling | ~ 53,333 Cl.1 (~ 14.6 y@10/d)
+  K=32 (1024 B), E=  1:   320,000 OWC ceiling | ~106,666 Cl.1 (~ 29.2 y@10/d)
+  K=64 (2048 B), E=  1:   640,000 OWC ceiling | ~213,333 Cl.1 (~ 58.4 y@10/d)
+  K= 1 (  32 B), E=256: 2,560,000 OWC ceiling | ~853,333 Cl.1 (~233.6 y@10/d)
+  K=16 ( 512 B), E= 16: 2,560,000 OWC ceiling | ~853,333 Cl.1 (~233.6 y@10/d)
+  C_data=  1,000/slot: S_min=320 slots (10,240 B) to match OWC bound | S=32 yields  2.9 y
+  C_data= 10,000/slot: S_min= 32 slots (1,024 B) to match OWC bound | S=32 yields 29.2 y
+  C_data=100,000/slot: S_min=  4 slots (  128 B) to match OWC bound | S=32 yields 29.2 y
+  Class 2 wear (+10 swaps/yr @ 4 ticks): 29.20 y -> 29.10 y (-0.36%)
+  Strict <10k cap (9,999/word, K=32): 319,968 commits (29.20 y vs 29.20 y; -0.01%)
+
+================================================================================================
+ALL NUMERICAL REPRODUCTION & COVERED MANUSCRIPT TABLE ASSERTIONS PASSED.
+================================================================================================
+
+
+### COMMAND 2: python3 verify_1p_star_fsm.py --option both --pp-mode both --d-max 6
+================================================================================================
+1P* Bounded Executable Model Checker — Abstract FSM & Striped OWC Pool (v1.0, F_MAX_GLOBAL=5)
+================================================================================================
+[Directed Cross-Tier Monotonicity Test] PASS (F_MAX_GLOBAL=5, 0 downgrades)
+
+--- SUITE A: Core 3-Tier State-Machine Exploration (Separated E=1 Path B / Path A / E>1) ---
+
+[Single-Tier SSH (4,16) [Opt 1A, strict-pp, E=1 Path B]]
+  Status                      : PASS (0 violations)
+  States / Transitions        : 2,656 / 9,816
+  Power-yanks (in SIGN)       : 2,656 (24)
+  Path-B recov. / E>1 rec.    : 168 / 0
+  Tamper(seq>owc) / OWC halts : 192 / 384
+  Torn writes / PP gates      : 672 / 192
+  Late rejects / READY        : 168 / 35
+  Max arithmetic recovery     : 6 clean logins (f_max_global=4, d_max=6)
+
+[Single-Tier ADMIN (6,20) [Opt 1A, strict-pp, E=1 Path B]]
+  Status                      : PASS (0 violations)
+  States / Transitions        : 2,656 / 9,816
+  Power-yanks (in SIGN)       : 2,656 (24)
+  Path-B recov. / E>1 rec.    : 168 / 0
+  Tamper(seq>owc) / OWC halts : 192 / 384
+  Torn writes / PP gates      : 672 / 192
+  Late rejects / READY        : 168 / 35
+  Max arithmetic recovery     : 6 clean logins (f_max_global=4, d_max=6)
+
+[Single-Tier VAULT (6,30) [Opt 1A, strict-pp, E=1 Path B]]
+  Status                      : PASS (0 violations)
+  States / Transitions        : 3,220 / 11,893
+  Power-yanks (in SIGN)       : 3,220 (30)
+  Path-B recov. / E>1 rec.    : 203 / 0
+  Tamper(seq>owc) / OWC halts : 233 / 466
+  Torn writes / PP gates      : 812 / 233
+  Late rejects / READY        : 203 / 42
+  Max arithmetic recovery     : 6 clean logins (f_max_global=5, d_max=6)
+
+[Full 3-Tier SSH+ADMIN+VAULT [Opt 1A, strict-pp, E=1 Path B]]
+  Status                      : PASS (0 violations)
+  States / Transitions        : 25,834 / 109,722
+  Power-yanks (in SIGN)       : 25,834 (177)
+  Path-B recov. / E>1 rec.    : 1,084 / 0
+  Tamper(seq>owc) / OWC halts : 1,172 / 2,344
+  Torn writes / PP gates      : 9,322 / 3,516
+  Late rejects / READY        : 2,493 / 124
+  Max arithmetic recovery     : 6 clean logins (f_max_global=5, d_max=6)
+
+[Full 3-Tier SSH+ADMIN+VAULT [Opt 1B, strict-pp, E=1 Path B]]
+  Status                      : PASS (0 violations)
+  States / Transitions        : 4,806 / 20,418
+  Power-yanks (in SIGN)       : 4,806 (90)
+  Path-B recov. / E>1 rec.    : 168 / 0
+  Tamper(seq>owc) / OWC halts : 198 / 396
+  Torn writes / PP gates      : 1,680 / 594
+  Late rejects / READY        : 504 / 42
+  Max arithmetic recovery     : 6 clean logins (f_max_global=5, d_max=6)
+
+[Single-Tier SSH (4,16) [Opt 1A, esc-pp, E=1 Path B]]
+  Status                      : PASS (0 violations)
+  States / Transitions        : 2,656 / 9,814
+  Power-yanks (in SIGN)       : 2,656 (24)
+  Path-B recov. / E>1 rec.    : 168 / 0
+  Tamper(seq>owc) / OWC halts : 192 / 384
+  Torn writes / PP gates      : 672 / 190
+  Late rejects / READY        : 168 / 35
+  Max arithmetic recovery     : 6 clean logins (f_max_global=4, d_max=6)
+
+[Single-Tier ADMIN (6,20) [Opt 1A, esc-pp, E=1 Path B]]
+  Status                      : PASS (0 violations)
+  States / Transitions        : 2,656 / 9,816
+  Power-yanks (in SIGN)       : 2,656 (24)
+  Path-B recov. / E>1 rec.    : 168 / 0
+  Tamper(seq>owc) / OWC halts : 192 / 384
+  Torn writes / PP gates      : 672 / 192
+  Late rejects / READY        : 168 / 35
+  Max arithmetic recovery     : 6 clean logins (f_max_global=4, d_max=6)
+
+[Single-Tier VAULT (6,30) [Opt 1A, esc-pp, E=1 Path B]]
+  Status                      : PASS (0 violations)
+  States / Transitions        : 3,220 / 11,893
+  Power-yanks (in SIGN)       : 3,220 (30)
+  Path-B recov. / E>1 rec.    : 203 / 0
+  Tamper(seq>owc) / OWC halts : 233 / 466
+  Torn writes / PP gates      : 812 / 233
+  Late rejects / READY        : 203 / 42
+  Max arithmetic recovery     : 6 clean logins (f_max_global=5, d_max=6)
+
+[Full 3-Tier SSH+ADMIN+VAULT [Opt 1A, esc-pp, E=1 Path B]]
+  Status                      : PASS (0 violations)
+  States / Transitions        : 25,834 / 109,720
+  Power-yanks (in SIGN)       : 25,834 (177)
+  Path-B recov. / E>1 rec.    : 1,084 / 0
+  Tamper(seq>owc) / OWC halts : 1,172 / 2,344
+  Torn writes / PP gates      : 9,322 / 3,514
+  Late rejects / READY        : 2,493 / 124
+  Max arithmetic recovery     : 6 clean logins (f_max_global=5, d_max=6)
+
+[Full 3-Tier SSH+ADMIN+VAULT [Opt 1B, esc-pp, E=1 Path B]]
+  Status                      : PASS (0 violations)
+  States / Transitions        : 4,806 / 20,416
+  Power-yanks (in SIGN)       : 4,806 (90)
+  Path-B recov. / E>1 rec.    : 168 / 0
+  Tamper(seq>owc) / OWC halts : 198 / 396
+  Torn writes / PP gates      : 1,680 / 592
+  Late rejects / READY        : 504 / 42
+  Max arithmetic recovery     : 6 clean logins (f_max_global=5, d_max=6)
+
+[Full 3-Tier SSH+ADMIN+VAULT [Opt 1A, strict-pp, E=1 Path A Fail-Stop]]
+  Status                      : PASS (0 violations)
+  States / Transitions        : 26,918 / 110,806
+  Power-yanks (in SIGN)       : 26,918 (177)
+  Path-B recov. / E>1 rec.    : 0 / 0
+  Tamper(seq>owc) / OWC halts : 1,172 / 3,428
+  Torn writes / PP gates      : 8,238 / 3,516
+  Late rejects / READY        : 2,493 / 124
+  Max arithmetic recovery     : 6 clean logins (f_max_global=5, d_max=6)
+
+[Full 3-Tier SSH+ADMIN+VAULT [Opt 1A, strict-pp, E>1 On-Die Profile]]
+  Status                      : PASS (0 violations)
+  States / Transitions        : 23,347 / 101,178
+  Power-yanks (in SIGN)       : 23,347 (177)
+  Path-B recov. / E>1 rec.    : 0 / 314
+  Tamper(seq>owc) / OWC halts : 0 / 1,486
+  Torn writes / PP gates      : 8,238 / 3,516
+  Late rejects / READY        : 2,493 / 124
+  Max arithmetic recovery     : 6 clean logins (f_max_global=5, d_max=6)
+
+--- SUITE B: 2-Caller Concurrent Init Interleaving ---
+  [Positive: atomic CAS]       : PASS (states=12, trans=12, violations=0)
+  [Negative: non-atomic check] : EXPECTED FAIL (witness: A:CHECK_SEES_FREE -> B:CHECK_SEES_FREE -> A:NONATOMIC_SET_LOCK_ENTER_CS -> B:NONATOMIC_SET_LOCK_ENTER_CS)
+
+--- SUITE C: Explicit Round-Index Progression (r = 1 .. n_sess) ---
+  [n_sess=4] : PASS (states=9, trans=17, dup=3, ooo=3, premature=3, late=4, violations=0)
+  [n_sess=6] : PASS (states=13, trans=27, dup=5, ooo=5, premature=5, late=6, violations=0)
+
+--- SUITE D: Scalar Numeric (seq, owc_epoch) Repeated Snapshot Restoration (seq <= 6) ---
+  [Negative: E=4 write-then-inc] : EXPECTED BYPASS FOUND (witness: FAIL_COMMIT(seq=1,f=1,owc=0) -> RESTORE_BYPASS(seq=0,f=0<max_f=1,owc=0))
+  [Positive: E=1 inc-before-act] : PASS (0 bypassed guesses) (states=34, trans=33, restores=21, halts=27)
+
+--- SUITE E: Vector K-Word Striped OWC Counter-Pool (K=3 words, C_OWC=2 writes/word) ---
+  [Positive: E=1 Path B Canonical + 2-Tick Fence]    : PASS (0 violations) | states=160, trans=244, rotations=11, pathB_recov=52, restores=114, cl2_t2_halts=12, exhaust_halts=34
+  [Positive: E=1 Path A Optional Fail-Stop Profile]  : PASS (0 violations) | states=896, trans=1,022, rotations=20, restores=642, exhaust_halts=128
+  [Negative: E=1 Path B WITHOUT 2-Tick Policy Fence] : EXPECTED FAIL (INV_E2_POLICY_ROLLBACK) | witness: CL2_POLICY_SWAP_1TICK(W=(1, 0, 0),seq=1,pver=2) -> RESTORE(seq=0,f=0,pver=1)->PATHB_PENALTY(seq=1,f=1)
+  [Positive: E=2 On-Die Striped Pool (No Snapshots)] : PASS (0 violations) | states=14, trans=13, rotations=2, lag_rec=6, exhaust_halts=1
+  [Negative: E=2 Striped Pool + Snapshot Replay]     : EXPECTED FAIL (INV_E_GT1_COUNTER_DOWNGRADE) | witness: E_GT1_COMMIT(W=(0, 0, 0),seq=1,f=1) -> E_GT1_RESTORE_BYPASS(seq=0,f=0<max_f=1)
+
+--- SUITE F.1: Stateful 3-Tier PresenceSignal, Immutable NeedPP Latch, & Class 2 abuse_latch ---
+  [Positive: strict-pp immutable NeedPP + binding]  : PASS (0 violations) | states=200, trans=1,904, valid_c1=12, busy(sess/pend)=6/840, rej(no/xTier/pay/exp/rep)=24/24/36/144/144, reb=198
+  [Positive: esc-pp + Class 2 persistent latch]     : PASS (0 violations) | states=378, trans=3,437, valid_c1=22, busy(sess/pend)=39/1432, latch(act/sshRej/vltRej/admCl2Clr/cl2Pres/t2Halt)=21/2/2/2/12/2
+  [Negative 1: unbound host Boolean (subst.)]       : EXPECTED FAIL (INV_F1_MISMATCHED_HINIT_COMMIT1) | witness: INIT(SSH,P1)->REJECT_NO_PP_NEEDPP -> PHYSICAL_PRESS(SSH,P1) -> INIT(SSH,P2)->COMMIT1_VIOLATION
+  [Negative 2: unchecked T_pp expiry (stale)]       : EXPECTED FAIL (INV_F2_EXPIRED_PP_COMMIT1) | witness: INIT(SSH,P1)->REJECT_NO_PP_NEEDPP -> PHYSICAL_PRESS(SSH,P1) -> EXPIRE_PP(SSH,P1) -> INIT(SSH,P1)->COMMIT1_VIOLATION
+  [Negative 3: non-consumed PP event (replay)]      : EXPECTED FAIL (INV_F3_REPLAYED_PP_COMMIT1) | witness: INIT(SSH,P1)->REJECT_NO_PP_NEEDPP -> PHYSICAL_PRESS(SSH,P1) -> INIT(SSH,P1)->VALID_PP_COMMIT1_CL1 -> CL1_AUTH_OK_COMMIT3(SSH) -> INIT(SSH,P1)->COMMIT1_VIOLATION
+  [Negative 4: un-wiped reboot PP press]            : EXPECTED FAIL (INV_F4_POST_REBOOT_STALE_PP_COMMIT1) | witness: INIT(SSH,P1)->REJECT_NO_PP_NEEDPP -> PHYSICAL_PRESS(SSH,P1) -> REBOOT_POWER_YANK@IDLE -> INIT(SSH,P1)->COMMIT1_VIOLATION
+  [Negative 5: mutable NeedPP replace (R1->R2)]     : EXPECTED FAIL (INV_F5_PENDING_PP_REPLACEMENT_COMMIT1) | witness: INIT(SSH,P1)->REJECT_NO_PP_NEEDPP -> INIT(SSH,P2)->REPLACE_PENDING(SSH,P1->SSH,P2)_NEEDPP -> PHYSICAL_PRESS(SSH,P2) -> INIT(SSH,P2)->COMMIT1_VIOLATION
+  [Negative 6: tier-omitted h_init (SSH->ADMIN)]    : EXPECTED FAIL (INV_F6_CROSS_TIER_PP_ESCALATION_COMMIT1) | witness: INIT(SSH,P1)->REJECT_NO_PP_NEEDPP -> PHYSICAL_PRESS(SSH,P1) -> INIT(ADMIN,P1)->COMMIT1_VIOLATION
+  [Negative 7: esc-pp dirty-clear NeedPP bypass]    : EXPECTED FAIL (INV_F7_PENDING_NEEDPP_BYPASS_NO_PP) | witness: INIT_ESCPP_CLEAN_SSH(P1)->COMMIT1 -> CL1_ABORT_OR_FAIL_REBOOT(SSH) -> INIT(SSH,P1)->REJECT_NO_PP_NEEDPP -> CLEAN_LOGIN_CLEAR_DIRTY -> INIT(SSH,P1)->COMMIT1_NO_PP_VIOLATION
+  [Negative 8: premature latch clear pre-Commit 3]  : EXPECTED FAIL (INV_F8_PREMATURE_LATCH_CLEAR_BEFORE_CL2_COMMIT3) | witness: INIT_ESCPP_CLEAN_SSH(P1)->COMMIT1 -> ESCPP_SSH_ABORT_ACTIVATE_ABUSE_LATCH -> INIT(ADMIN,P1)->REJECT_NO_PP_NEEDPP -> PHYSICAL_PRESS(ADMIN,P1) -> INIT(ADMIN,P1)->PREMATURE_CLEAR_AT_COMMIT1 -> CL2_ABORT_PRE_EVAL_REBOOT->LATCH_CLEARED_WITHOUT_AUTH
+
+--- SUITE F.2: Exact Eq. (1) Binary 9-Field Canonical SHA-256 h_init Binding ---
+  [Positive: Eq.(1) binary 9-field + validation]    : PASS (9/9 fields, 9/9 malformed rejected, 0 viol.) | total states=207, trans=945
+  [Negative: single-field omission (9/9 fields)]    : EXPECTED FAIL (9/9 fields caught: policy_ver, op_tier, key_slot, pp_policy, render_mode, rp_id, purpose, payload_digest, rp_nonce)
+
+================================================================================================
+OVERALL VERDICT: ALL SUITES PASSED (12 CORE MODELS + SUITES B/C/D/E/F POSITIVE & NEGATIVE CONTROLS)
+================================================================================================
