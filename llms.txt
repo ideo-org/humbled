@@ -125,12 +125,16 @@ humbled paste <HMBL1:...>       # Submit fallback BLE paste signature
 
 ## Documentation
 
-- [README](https://raw.githubusercontent.com/ideo-org/humbled/main/README.md): Project overview, architecture, quickstart
+- [README](https://raw.githubusercontent.com/ideo-org/humbled/main/README.md): Project overview, status, and 1P* paper
+- [Installation Guide](https://raw.githubusercontent.com/ideo-org/humbled/main/docs/INSTALLATION.md): Manual install, build from source, and troubleshooting
+- [Project Status](https://raw.githubusercontent.com/ideo-org/humbled/main/docs/humbled/status.md): Acceptance checklist and verification matrix
+- [Demo Runbook](https://raw.githubusercontent.com/ideo-org/humbled/main/docs/humbled/demo.md): Step-by-step evaluation and reproduction
 - [v2 Migration Guide](https://raw.githubusercontent.com/ideo-org/humbled/main/V2_MIGRATION.md): Standalone `humbled-enclave`, `HMBL-HID` v1, `HB03` KEK auto-unseal, ESP32 UART2, and bench bring-up
 - [Architecture](https://raw.githubusercontent.com/ideo-org/humbled/main/docs/humbled/architecture.md): System topology, state machine, HMBL protocol
 - [Development Setup](https://raw.githubusercontent.com/ideo-org/humbled/main/docs/DEV.md): `cp .env.example .env && just install-dev`
 - [Baochip Upstream Guide](https://raw.githubusercontent.com/ideo-org/humbled/main/docs/baochip/README-baochip.md): Baochip-1x / Dabao UF2 flashing, bootloaders (`boot0`/`boot1`), and security model
 - [Protocol Spec](https://raw.githubusercontent.com/ideo-org/humbled/main/docs/protocols/protocol.md): HMBL wire framing, opcodes (`0..28`), `HMBL-HID` v1
+- [1P* Research Paper (Zenodo)](https://doi.org/10.5281/zenodo.25626200): *"1P\*: Visual Challenge-Response Leakage Analysis, Retry-Escalating Protocol Specification, and a Hardware Feasibility Study"* (Hiro A.H, Dec 2026, CC BY 4.0)
 - [1P* Protocol](https://raw.githubusercontent.com/ideo-org/humbled/main/docs/protocols/1p-star-protocol.md): Visual authentication, exponential escalation, CVD-safe mode
 - [Hardware Setup](https://raw.githubusercontent.com/ideo-org/humbled/main/docs/humbled/hardware/README.md): Baochip USB-C HID & ESP32 BLE <-> UART2 wiring
 - [Threat Model](https://raw.githubusercontent.com/ideo-org/humbled/main/docs/humbled/threat-model.md): Security architecture
