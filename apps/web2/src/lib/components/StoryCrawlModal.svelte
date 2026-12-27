@@ -143,7 +143,7 @@
 				onclick={openWhitepapers}
 				class="px-4 py-2.5 rounded-xl border border-outline-variant/70 bg-surface-container-low/90 hover:border-primary/50 text-on-surface font-mono text-xs cursor-pointer transition-colors"
 			>
-				1P &amp; 1P* Whitepapers
+				1P* Research Paper
 			</button>
 
 			<button

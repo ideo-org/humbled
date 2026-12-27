@@ -67,7 +67,7 @@
 		{ href: '/sandbox-bao', label: 'Sandbox-Bao.app', subtitle: 'Physical Baochip lab', icon: 'sandbox-bao', isBao: true },
 		{ href: '/activity', label: 'Activity Monitor.app', subtitle: 'Year heatmap & difficulty', icon: 'activity', isActivity: true },
 		{ href: '/settings', label: 'Settings.app', subtitle: 'USB, BLE & 1P* policy', icon: 'settings' },
-		{ href: '/settings/about', label: 'About.app', subtitle: '1P & 1P* whitepapers', icon: 'about' },
+		{ href: '/settings/about', label: 'About.app', subtitle: '1P* paper & Zenodo DOI', icon: 'about' },
 		{
 			label: '1P* Guide',
 			subtitle: 'Interactive explainer',

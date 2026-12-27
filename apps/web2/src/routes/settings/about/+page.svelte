@@ -30,10 +30,10 @@
 </script>
 
 <svelte:head>
-	<title>Humbled — About Humbled, Motivation &amp; 1P* Whitepapers</title>
+	<title>Humbled — About Humbled, Motivation &amp; 1P* Research Paper</title>
 </svelte:head>
 
-<SettingsFrame title="About.app" subtitle="Motivation & 1P* Whitepapers">
+<SettingsFrame title="About.app" subtitle="Motivation & 1P* Research Paper">
 	<div class="space-y-6">
 		<!-- About This Enclave (macOS "About This Mac" Card) -->
 		<section class="rounded-2xl border border-outline-variant/60 bg-surface-container-low p-6 shadow-xl die-pattern">
@@ -82,15 +82,6 @@
 						class="px-3.5 py-2 rounded-xl border border-outline-variant/70 bg-surface-container hover:border-primary/50 text-on-surface font-mono text-xs flex items-center gap-1.5 transition-colors whitespace-nowrap"
 					>
 						<span>Zenodo DOI</span>
-						<Icon name="open_in_new" class="w-3.5 h-3.5 text-primary" />
-					</a>
-					<a
-						href="/docs/1p-whitepaper.pdf"
-						target="_blank"
-						rel="noopener noreferrer"
-						class="px-3.5 py-2 rounded-xl border border-outline-variant/70 bg-surface-container hover:border-primary/50 text-on-surface font-mono text-xs flex items-center gap-1.5 transition-colors whitespace-nowrap"
-					>
-						<span>1P Paper PDF</span>
 						<Icon name="open_in_new" class="w-3.5 h-3.5 text-primary" />
 					</a>
 				</div>
@@ -143,15 +134,15 @@
 			</article>
 		</section>
 
-		<!-- 1P & 1P* Whitepapers -->
+		<!-- 1P* Research Paper & History -->
 		<section id="whitepapers" class="rounded-2xl border border-outline-variant/60 bg-surface-container-low p-6 shadow-xl space-y-5 scroll-mt-16">
 			<div class="flex flex-col sm:flex-row sm:items-center justify-between gap-3 border-b border-outline-variant/40 pb-4">
 				<div class="space-y-1">
 					<span class="text-[11px] font-mono uppercase tracking-[0.18em] text-primary">
-						Protocol Research &amp; Whitepapers
+						Protocol Research &amp; Proofs
 					</span>
 					<h2 class="text-xl font-bold text-on-surface">
-						From 1P (2025) to Hardened 1P*
+						1P* Research Paper &amp; Specification
 					</h2>
 				</div>
 
@@ -187,7 +178,7 @@
 							? 'bg-primary/15 text-primary font-semibold'
 							: 'text-on-surface-variant hover:text-on-surface'}"
 					>
-						1P Whitepaper (2025)
+						1P Origin (2025)
 					</button>
 				</div>
 			</div>

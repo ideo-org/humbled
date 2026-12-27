@@ -479,7 +479,7 @@
 									onclick={() => desktopStore.closeAppleMenu()}
 									class="block px-3 py-1.5 rounded-lg hover:bg-primary/15 hover:text-primary transition-colors"
 								>
-									1P &amp; 1P* Whitepapers
+									1P* Research Paper
 								</a>
 								<div class="my-1 border-t border-outline-variant/50"></div>
 								<a

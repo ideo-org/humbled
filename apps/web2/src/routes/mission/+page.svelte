@@ -69,7 +69,7 @@
 					<span>Try Humbled Live (No Hardware Required)</span>
 				</div>
 				<p class="text-xs text-on-surface-variant">
-					Boot the real Rust enclave in WebAssembly inside <strong class="text-on-surface font-mono">Sandbox.app</strong>, or read the published 1P &amp; 1P* research papers.
+					Boot the real Rust enclave in WebAssembly inside <strong class="text-on-surface font-mono">Sandbox.app</strong>, or read the published 1P* research paper.
 				</p>
 			</div>
 
@@ -84,7 +84,7 @@
 					href="/settings/about#whitepapers"
 					class="px-3.5 py-2 rounded-lg border border-outline-variant/70 bg-surface-container hover:border-primary/50 text-on-surface transition-colors whitespace-nowrap"
 				>
-					1P &amp; 1P* Research Papers →
+					1P* Research Paper →
 				</a>
 			</div>
 		</div>
